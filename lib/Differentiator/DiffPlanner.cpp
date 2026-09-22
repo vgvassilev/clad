@@ -3645,10 +3645,45 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return true;
   }
 
+  /// The call `callable(args...)` that the std::thread constructed by \p E
+  /// runs, or nullptr if \p E does not launch a callable clad can resolve.
+  static CallExpr* BuildThreadWorkerCall(Sema& S, const CXXConstructExpr* E) {
+    if (!utils::isStdThreadLike(E->getConstructor()->getParent()) ||
+        E->getNumArgs() < 1)
+      return nullptr;
+    const FunctionDecl* callable =
+        utils::resolveThreadCallable(S, E->getArg(0));
+    if (!callable || isLambdaCallOperator(callable))
+      return nullptr;
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
+    auto* fn = const_cast<Expr*>(E->getArg(0));
+    if (auto* UO = dyn_cast<UnaryOperator>(fn->IgnoreParenImpCasts()))
+      fn = UO->getSubExpr();
+    llvm::SmallVector<Expr*, 4> args;
+    for (unsigned i = 1, e = E->getNumArgs(); i < e; ++i)
+      args.push_back(const_cast<Expr*>(E->getArg(i)));
+    // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
+    Sema::SFINAETrap Trap(S);
+    ExprResult call =
+        S.ActOnCallExpr(/*Scope=*/nullptr, fn, noLoc, args, noLoc);
+    if (Trap.hasErrorOccurred() || call.isInvalid())
+      return nullptr;
+    auto* CE = dyn_cast<CallExpr>(call.get());
+    if (!CE || !CE->getDirectCallee() ||
+        CE->getDirectCallee()->getCanonicalDecl() !=
+            callable->getCanonicalDecl())
+      return nullptr;
+    return CE;
+  }
+
   bool DiffCollector::VisitCXXConstructExpr(CXXConstructExpr* E) {
     // Don't visit CXXConstructExpr in outside differentiated functions.
     if (!m_TopMostReq)
       return true;
+
+    // The worker is differentiated as a call made where the thread is built.
+    if (CallExpr* workerCall = BuildThreadWorkerCall(m_Sema, E))
+      VisitCallExpr(workerCall);
 
     // FIXME: add support for the forward mode
     if ((m_ParentReq->Mode != DiffMode::reverse) &&
