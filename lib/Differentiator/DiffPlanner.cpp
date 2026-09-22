@@ -2703,6 +2703,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   bool DiffCollector::VisitCallExpr(CallExpr* E) {
+    bool threadWorker = std::exchange(m_PlansThreadWorker, false);
     // Check if we should look into this.
     DiffRequest request;
 
@@ -3084,8 +3085,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         request.EnableTBRAnalysis &&
         (request.Mode == DiffMode::pullback || isNonConstMethod) &&
         utils::hasMemoryTypeParams(request.Function) && request->isDefined();
+    // A std::thread worker runs its reverse_forw on the thread, where the
+    // caller cannot tape what it writes: its restore_tracker records it.
     bool shouldUseRestoreTracker =
-        utils::shouldUseRestoreTracker(request.Function);
+        threadWorker || utils::shouldUseRestoreTracker(request.Function);
     // Literal-only calls like log(2) are non-differentiable, so their
     // pushforward is never called. Builtin pushforwards use floating-point
     // types, so log<int> reports a type mismatch.
@@ -3186,7 +3189,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         analyzer.Analyze(request);
         m_ModifiedSummaries[FD] = modifiedParams[FD];
         m_UsedSummaries[FD] = usedParams[FD];
-        if (modifiedParams[FD].empty())
+        auto modifiedForFD = modifiedParams.find(FD);
+        if ((modifiedForFD == modifiedParams.end() ||
+             modifiedForFD->second.empty()) &&
+            !threadWorker)
           shouldUseRestoreTracker = false;
         Saved.get()->addFunctionModifiedParams(FD, modifiedParams[FD]);
         Saved.get()->addFunctionUsedParams(FD, usedParams[FD]);
@@ -3682,8 +3688,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       return true;
 
     // The worker is differentiated as a call made where the thread is built.
-    if (CallExpr* workerCall = BuildThreadWorkerCall(m_Sema, E))
+    if (CallExpr* workerCall = BuildThreadWorkerCall(m_Sema, E)) {
+      m_PlansThreadWorker = true;
       VisitCallExpr(workerCall);
+    }
 
     // FIXME: add support for the forward mode
     if ((m_ParentReq->Mode != DiffMode::reverse) &&
