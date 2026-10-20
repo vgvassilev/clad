@@ -72,6 +72,7 @@ endif()
 
 set(CLAD_TEST_PARAMS
   clad_site_config=${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg
+  clad_unit_site_config=${CMAKE_CURRENT_BINARY_DIR}/Unit/lit.site.cfg.py
   )
 
 # Unit tests
