@@ -388,6 +388,7 @@ VectorForwardModeVisitor::DifferentiateVarDecl(const VarDecl* VD) {
       "_d_vector_" + VD->getNameAsString(), initDx, /*DirectInit=*/true);
 
   m_Variables.emplace(VDClone, AdjointInfo{VDDerived});
+  m_DeclReplacements[VD] = VDClone;
   return DeclDiff<VarDecl>(VDClone, VDDerived);
 }
 

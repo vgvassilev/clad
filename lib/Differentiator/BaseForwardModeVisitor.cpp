@@ -274,9 +274,8 @@ void BaseForwardModeVisitor::SetupDerivativeParameters(
     if (PVD == m_IndependentVar)
       m_IndependentVar = newPVD;
 
-    // We can't use lookup-based replacements
-    if (PVD->getDeclName() != newPVD->getDeclName())
-      m_DeclReplacements[PVD] = newPVD;
+    // Captures need the clone even when the parameter's name is unchanged.
+    m_DeclReplacements[PVD] = newPVD;
 
     params.push_back(newPVD);
   }
@@ -2353,6 +2352,9 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 
   if (VDDerived)
     m_Variables.emplace(VDClone, AdjointInfo{VDDerived});
+  // Uses of the variable, also in a lambda that captures it, resolve to the
+  // clone by identity: its name can differ, or be shadowed in the derivative.
+  m_DeclReplacements[VD] = VDClone;
   return DeclDiff<VarDecl>(VDClone, VDDerived);
 }
 
@@ -2514,27 +2516,6 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   for (auto D : DS->decls()) {
     if (auto VD = dyn_cast<VarDecl>(D)) {
       DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
-      // Check if decl's name is the same as before. The name may be changed
-      // if decl name collides with something in the derivative body.
-      // This can happen in rare cases, e.g. when the original function
-      // has both y and _d_y (here _d_y collides with the name produced by
-      // the derivation process), e.g.
-      // double f(double x) {
-      //   double y = x;
-      //   double _d_y = x;
-      // }
-      // ->
-      // double f_darg0(double x) {
-      //   double _d_x = 1;
-      //   double _d_y = _d_x; // produced as a derivative for y
-      //   double y = x;
-      //   double _d__d_y = _d_x;
-      //   double _d_y = x; // copied from original funcion, collides with
-      //   _d_y
-      // }
-      // Recorded whether or not the name changed, as reverse mode does: a
-      // lambda capturing the variable finds its clone here.
-      m_DeclReplacements[VD] = VDDiff.getDecl();
       decls.push_back(VDDiff.getDecl());
       if (VDDiff.getDecl_dx())
         declsDiff.push_back(VDDiff.getDecl_dx());
