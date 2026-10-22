@@ -115,8 +115,11 @@ void InitTimers();
         assert(II->isStr("clad"));
 #endif
 
-        PP.Lex(PragmaTok);
-        llvm::StringRef OptionName = PragmaTok.getIdentifierInfo()->getName();
+        // The options are not subject to macro expansion.
+        PP.LexUnexpandedToken(PragmaTok);
+        llvm::StringRef OptionName;
+        if (PragmaTok.is(tok::identifier))
+          OptionName = PragmaTok.getIdentifierInfo()->getName();
         SourceLocation TokLoc = PragmaTok.getLocation();
         // Handle #pragma clad ON
         if (OptionName == "ON") {
@@ -137,7 +140,7 @@ void InitTimers();
         }
         // Handle #pragma clad checkpoint loop
         if (OptionName == "checkpoint") {
-          PP.Lex(PragmaTok);
+          PP.LexUnexpandedToken(PragmaTok);
           // Ensure the next token is `loop`
           if (PragmaTok.isNot(tok::identifier) ||
               PragmaTok.getIdentifierInfo()->getName() != "loop") {
