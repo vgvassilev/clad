@@ -2511,6 +2511,24 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       return true;
     }
 
+    // A compiler builtin such as __builtin_erf computes what the library
+    // function it stands for does, so it has that function's derivative.
+    const FunctionDecl* Lib =
+        utils::GetNumDiffTarget(m_Sema, request.Function, /*CE=*/nullptr);
+    if (Lib && Lib != request.Function) {
+      DiffRequest LibRequest = request;
+      LibRequest.Function = Lib;
+      LibRequest.BaseFunctionName = utils::ComputeEffectiveFnName(Lib);
+      // The parameters to differentiate, by position in Lib.
+      for (DiffInputVarInfo& I : LibRequest.DVI)
+        if (const auto* PVD = dyn_cast_or_null<ParmVarDecl>(I.param))
+          I.param = Lib->getParamDecl(PVD->getFunctionScopeIndex());
+      if (LookupCustomDerivativeDecl(LibRequest, foundAnyDecl)) {
+        request.CustomDerivative = LibRequest.CustomDerivative;
+        return true;
+      }
+    }
+
     return false;
   }
 
