@@ -500,6 +500,23 @@ StmtDiff BaseForwardModeVisitor::VisitAttributedStmt(const AttributedStmt* S) {
   return SubStmt == S ? VisitStmt(S) : Visit(SubStmt);
 }
 
+Expr* BaseForwardModeVisitor::BuildWithTangent(StmtDiff Diff) {
+  if (Diff.getExpr_dx() && !isUnusedResult(Diff.getExpr_dx()))
+    return BuildParens(BuildOp(BO_Comma, BuildParens(Diff.getExpr_dx()),
+                               BuildParens(Diff.getExpr())));
+  return BuildParens(Diff.getExpr());
+}
+
+StmtDiff BaseForwardModeVisitor::VisitCXXRewrittenBinaryOperator(
+    const CXXRewrittenBinaryOperator* RBO) {
+  // A comparison rewritten to operator<=> or operator== is differentiated as
+  // a builtin one: the operands' tangents are evaluated, the result has none.
+  Expr* L = BuildWithTangent(Visit(RBO->getLHS()));
+  Expr* R = BuildWithTangent(Visit(RBO->getRHS()));
+  return StmtDiff(BuildOp(RBO->getOperator(), L, R),
+                  getZeroInit(RBO->getType()));
+}
+
 StmtDiff BaseForwardModeVisitor::VisitCompoundStmt(const CompoundStmt* CS) {
   ScopeRAII compoundScope(*this, Scope::DeclScope);
   beginBlock();
@@ -2272,16 +2289,10 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
              BinOp->isComparisonOp() || opCode == BO_Rem) {
     // For (A && B) return ((dA, A) && (dB, B)) to ensure correct evaluation and
     // correct derivative execution.
-    auto buildOneSide = [this](StmtDiff& Xdiff) {
-      if (Xdiff.getExpr_dx() && !isUnusedResult(Xdiff.getExpr_dx()))
-        return BuildParens(BuildOp(BO_Comma, BuildParens(Xdiff.getExpr_dx()),
-                                   BuildParens(Xdiff.getExpr())));
-      return BuildParens(Xdiff.getExpr());
-    };
     // dLL = (dL, L)
-    Expr* dLL = buildOneSide(Ldiff);
+    Expr* dLL = BuildWithTangent(Ldiff);
     // dRR = (dR, R)
-    Expr* dRR = buildOneSide(Rdiff);
+    Expr* dRR = BuildWithTangent(Rdiff);
     opDiff = BuildOp(opCode, dLL, dRR);
 
     // Since the both parts are included in the opDiff, there's no point in
