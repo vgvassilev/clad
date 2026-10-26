@@ -21,6 +21,7 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclTemplate.h"
+#include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
@@ -937,7 +938,8 @@ StmtDiff BaseForwardModeVisitor::VisitMemberExpr(const MemberExpr* ME) {
     // without one: a scalar reads as 0, anything else stays without. The base
     // may alias varied data, so warn once per chain of members.
     if (!baseDx) {
-      if (!isa<MemberExpr>(ME->getBase()->IgnoreParenImpCasts())) {
+      if (!m_RecomputeOperands &&
+          !isa<MemberExpr>(ME->getBase()->IgnoreParenImpCasts())) {
         SourceLocation L = ME->getBeginLoc();
         diag(DiagnosticsEngine::Warning, L,
              "'%0' is accessed through an expression without a derivative; "
@@ -1358,9 +1360,113 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
   if (clad::utils::hasNonDifferentiableAttribute(CE)) {
     warnIfNumDiffDerivative(CE);
     // Calling the function without computing derivatives
+    struct ArgumentWrites : ConstEvaluatedExprVisitor<ArgumentWrites> {
+      llvm::SmallVector<const Expr*, 4> Writes;
+      explicit ArgumentWrites(ASTContext& C) : ConstEvaluatedExprVisitor(C) {}
+      // An integer has no derivative to update.
+      bool hasTangent(const Expr* E) {
+        return !E->getType()->isIntegralOrEnumerationType();
+      }
+      bool supportsOperand(const Expr* E) {
+        if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
+          if (const auto* BD = dyn_cast<BindingDecl>(DRE->getDecl()))
+            return BD->getBinding() && supportsOperand(BD->getBinding());
+          return true;
+        }
+        if (const auto* UO = dyn_cast<UnaryOperator>(E)) {
+          if (!UO->isArithmeticOp() && UO->getOpcode() != UO_Deref &&
+              UO->getOpcode() != UO_AddrOf && UO->getOpcode() != UO_Real &&
+              UO->getOpcode() != UO_Imag)
+            return false;
+        } else if (const auto* BO = dyn_cast<BinaryOperator>(E)) {
+          if (BO->isAssignmentOp() || BO->isPtrMemOp() ||
+              BO->getOpcode() == BO_Cmp)
+            return false;
+        } else if (!isa<ParenExpr, ImplicitCastExpr, CStyleCastExpr,
+                        CXXFunctionalCastExpr, CXXStaticCastExpr,
+                        ArraySubscriptExpr, MemberExpr, CXXThisExpr,
+                        ConditionalOperator, IntegerLiteral, FloatingLiteral,
+                        CharacterLiteral, CXXBoolLiteralExpr,
+                        CXXNullPtrLiteralExpr, ConstantExpr>(E)) {
+          return false;
+        }
+        return llvm::all_of(E->children(), [&](const Stmt* Child) {
+          const auto* Operand = dyn_cast_or_null<Expr>(Child);
+          return Operand && supportsOperand(Operand);
+        });
+      }
+      bool canRecompute(const Expr* E) {
+        return utils::ShouldRecompute(E, Context) && supportsOperand(E);
+      }
+      void VisitBinaryOperator(const BinaryOperator* E) {
+        if (E->isAssignmentOp() && hasTangent(E)) {
+          if (!E->getLHS()->getType().isVolatileQualified() &&
+              canRecompute(E->getLHS()) && canRecompute(E->getRHS()))
+            Writes.push_back(E);
+          // Do not update an inner write if the outer assignment is skipped;
+          // the outer write can overwrite the same variable or an alias.
+          return;
+        }
+        VisitStmt(E);
+      }
+      void VisitUnaryOperator(const UnaryOperator* E) {
+        if (E->isIncrementDecrementOp() && hasTangent(E)) {
+          if (!E->getSubExpr()->getType().isVolatileQualified() &&
+              canRecompute(E->getSubExpr()))
+            Writes.push_back(E);
+          return;
+        }
+        VisitStmt(E);
+      }
+      void VisitStmtExpr(const StmtExpr*) {}
+      // Replacing the common operand would leave the opaque value's source
+      // pointing at the old one.
+      void VisitBinaryConditionalOperator(const BinaryConditionalOperator* E) {
+        Visit(E->getFalseExpr());
+      }
+    };
     llvm::SmallVector<Expr*, 4> ClonedArgs;
-    for (unsigned i = 0, e = CE->getNumArgs(); i < e; ++i)
-      ClonedArgs.push_back(Clone(CE->getArg(i)));
+    for (const Expr* Arg : CE->arguments()) {
+      Expr* ClonedArg = Clone(Arg);
+      ArgumentWrites Finder(m_Context);
+      Finder.Visit(Arg);
+      if (Finder.Writes.empty()) {
+        ClonedArgs.push_back(ClonedArg);
+        continue;
+      }
+      // Pair the original and cloned child slots so updates stay at the write,
+      // including inside short-circuit operands and comma expressions.
+      auto addTangents = [&](auto&& Self, const Stmt* Original,
+                             Stmt* Cloned) -> Stmt* {
+        if (!Cloned || Original->getStmtClass() != Cloned->getStmtClass())
+          return Cloned;
+        if (llvm::is_contained(Finder.Writes, Original)) {
+          ScopeRAII WriteScope(*this, Scope::DeclScope);
+          llvm::SaveAndRestore<decltype(m_idCtr)> SavedIds(m_idCtr);
+          llvm::SaveAndRestore<bool> Recompute(m_RecomputeOperands, true);
+          beginBlock();
+          StmtDiff WriteDiff = Visit(Original);
+          CompoundStmt* Prelude = endBlock();
+          Expr* Tangent = WriteDiff.getExpr_dx();
+          if (Prelude->body_empty() && Tangent &&
+              Tangent->HasSideEffects(m_Context)) {
+            Expr* VoidTangent = BuildCStyleCast(
+                m_Context.getTrivialTypeSourceInfo(m_Context.VoidTy),
+                BuildParens(Tangent));
+            return BuildParens(BuildOp(BO_Comma, VoidTangent,
+                                       BuildParens(cast<Expr>(Cloned))));
+          }
+          return Cloned;
+        }
+        for (auto [Child, ClonedChild] :
+             llvm::zip(Original->children(), Cloned->children()))
+          if (Child)
+            ClonedChild = Self(Self, Child, ClonedChild);
+        return Cloned;
+      };
+      ClonedArgs.push_back(
+          cast<Expr>(addTangents(addTangents, Arg, ClonedArg)));
+    }
 
     Expr* Call =
         m_Sema
@@ -2162,10 +2268,12 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
          Expr::MLV_Valid) &&
         !isCladArrayType(Ldiff.getExpr_dx()->getType())) {
       SourceLocation L = BinOp->getBeginLoc();
-      diag(DiagnosticsEngine::Warning, L,
-           "derivative of an assignment attempts to assign to unassignable "
-           "expr, assignment ignored")
-          << L;
+      // An opaque argument already has its primal clone.
+      if (!m_RecomputeOperands)
+        diag(DiagnosticsEngine::Warning, L,
+             "derivative of an assignment attempts to assign to unassignable "
+             "expr, assignment ignored")
+            << L;
       opDiff = ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
     } else if (opCode == BO_Assign || opCode == BO_AddAssign ||
                opCode == BO_SubAssign) {
@@ -2185,7 +2293,10 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
       opDiff = BuildOp(opCode, derivedL, derivedR);
       if (opCode != BO_Assign)
         opDiff = KeepTangentNullness(BinOp->getLHS(), opDiff);
-    } else if (opCode == BO_MulAssign || opCode == BO_DivAssign) {
+    } else if ((opCode == BO_MulAssign || opCode == BO_DivAssign) &&
+               Ldiff.getExpr_dx()) {
+      if (!Rdiff.getExpr_dx())
+        Rdiff.updateStmtDx(getZeroInit(Rdiff.getExpr()->getType()));
       // if both original expression and derived expression and evaluatable,
       // then derived expression reference needs to be stored before
       // the original expression reference to correctly evaluate
