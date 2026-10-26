@@ -1292,6 +1292,18 @@ BaseForwardModeVisitor::VisitCXXMemberCallExpr(const CXXMemberCallExpr* CE) {
   return Res;
 }
 
+/// Whether \p S assigns, increments or decrements, outside a lambda body.
+static bool containsWrite(const Stmt* S) {
+  if (!S || isa<LambdaExpr>(S))
+    return false;
+  if (const auto* BO = dyn_cast<BinaryOperator>(S); BO && BO->isAssignmentOp())
+    return true;
+  if (const auto* UO = dyn_cast<UnaryOperator>(S);
+      UO && UO->isIncrementDecrementOp())
+    return true;
+  return llvm::any_of(S->children(), containsWrite);
+}
+
 StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
   // Pseudo and trivial destructors do nothing and there is no need to
   // differentiate or clone them.
@@ -1387,9 +1399,25 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
   if (clad::utils::hasNonDifferentiableAttribute(CE)) {
     warnIfNumDiffDerivative(CE);
     // Calling the function without computing derivatives
+    // The arguments are evaluated before the call. A write in one, such as
+    // `f(r *= u)`, changes the tangent of what it writes as it would anywhere
+    // else, so differentiate such an argument as an expression and do its
+    // tangent's work before the call.
     llvm::SmallVector<Expr*, 4> ClonedArgs;
-    for (unsigned i = 0, e = CE->getNumArgs(); i < e; ++i)
-      ClonedArgs.push_back(Clone(CE->getArg(i)));
+    for (const Expr* Arg : CE->arguments()) {
+      if (!containsWrite(Arg)) {
+        ClonedArgs.push_back(Clone(Arg));
+        continue;
+      }
+      StmtDiff ArgDiff = Visit(Arg);
+      if (!ArgDiff.getExpr()) {
+        ClonedArgs.push_back(Clone(Arg));
+        continue;
+      }
+      if (Expr* Dx = ArgDiff.getExpr_dx(); Dx && Dx->HasSideEffects(m_Context))
+        addToCurrentBlock(Dx);
+      ClonedArgs.push_back(ArgDiff.getExpr());
+    }
 
     Expr* Call =
         m_Sema
