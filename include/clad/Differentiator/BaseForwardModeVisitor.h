@@ -128,6 +128,8 @@ public:
   StmtDiff DifferentiateCallbackCall(const clang::CallExpr* CE,
                                      const clang::LambdaExpr* LE);
   StmtDiff VisitCXXMemberCallExpr(const clang::CXXMemberCallExpr* CE);
+  StmtDiff
+  VisitCXXRewrittenBinaryOperator(const clang::CXXRewrittenBinaryOperator* RBO);
   StmtDiff VisitCompoundStmt(const clang::CompoundStmt* CS);
   StmtDiff VisitConditionalOperator(const clang::ConditionalOperator* CO);
   StmtDiff VisitCXXBoolLiteralExpr(const clang::CXXBoolLiteralExpr* BL);
@@ -253,6 +255,10 @@ protected:
                           llvm::MutableArrayRef<clang::Expr*> derivedArgs);
 
 private:
+  /// Builds `(dx, x)`, which evaluates the tangent with the value, for an
+  /// operand of an operator whose result has no tangent, or `x` if the
+  /// tangent has nothing to evaluate.
+  clang::Expr* BuildWithTangent(StmtDiff Diff);
   /// Prepares the derivative function parameters.
   void
   SetupDerivativeParameters(llvm::SmallVectorImpl<clang::ParmVarDecl*>& params);
