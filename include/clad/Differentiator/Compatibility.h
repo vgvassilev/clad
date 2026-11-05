@@ -10,6 +10,7 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/QualTypeNames.h"
@@ -907,6 +908,21 @@ static inline clang::QualType getFullyQualifiedType(clang::ASTContext& C,
 #endif
   return clang::TypeName::getFullyQualifiedType(T, C,
                                                 /*WithGlobalNsPrefix=*/false);
+}
+
+// The name of the template \p TD written with the qualifier of \p SS. Clang 15
+// let a qualified template name hold any TemplateName, not only a
+// TemplateDecl.
+inline clang::TemplateName
+getQualifiedTemplateName(clang::ASTContext& C, const clang::CXXScopeSpec& SS,
+                         clang::TemplateDecl* TD) {
+#if CLANG_VERSION_MAJOR < 15
+  return C.getQualifiedTemplateName(SS.getScopeRep(),
+                                    /*TemplateKeyword=*/false, TD);
+#else
+  return C.getQualifiedTemplateName(SS.getScopeRep(), /*TemplateKeyword=*/false,
+                                    clang::TemplateName(TD));
+#endif
 }
 
 } // namespace clad_compat
