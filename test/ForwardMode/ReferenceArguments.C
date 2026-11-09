@@ -132,6 +132,18 @@ void tail(double x, double& out) {
   auto res = d_##fn.execute(__VA_ARGS__);                                      \
   printf("{%.2f}\n", res)
 
+void voidCallInner(double& r, double x) { r = x * x; }
+void voidCallWrapper(double& r, double x) { return voidCallInner(r, x); }
+
+// CHECK: void voidCallWrapper_pushforward(
+// CHECK:     return voidCallInner_pushforward(
+
+double voidCallReturned(double x, double y) {
+  double r = 0;
+  voidCallWrapper(r, x);
+  return r * y;
+}
+
 int main() {
     INIT(fn1, "i");
     
@@ -179,4 +191,7 @@ int main() {
     out = 0;
     printf("{%.2f}\n", d_tail.execute(3, out));       // CHECK-EXEC: {6.00}
     printf("{%.2f}\n", out);                          // CHECK-EXEC: {9.00}
+
+    auto d_void_call = clad::differentiate(voidCallReturned, "x");
+    printf("Result is = %.2f\n", d_void_call.execute(2, 3)); // CHECK-EXEC: Result is = 12.00
 }
