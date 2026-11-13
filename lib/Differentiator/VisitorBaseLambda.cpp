@@ -572,7 +572,7 @@ bool VisitorBase::diagnoseUnsupportedLambda(const clang::LambdaExpr* LE) {
   // The function, or the lambda, LE is written in.
   const auto* Enclosing =
       cast<FunctionDecl>(LE->getLambdaClass()->getDeclContext());
-  for (const LambdaCapture& Cap : LE->captures())
+  for (const LambdaCapture& Cap : LE->captures()) {
     if (!Cap.capturesVariable()) {
       diag(DiagnosticsEngine::Error, Cap.getLocation(),
            "differentiation of a lambda that captures %select{'this'|a "
@@ -580,6 +580,23 @@ bool VisitorBase::diagnoseUnsupportedLambda(const clang::LambdaExpr* LE) {
           << !Cap.capturesThis();
       return true;
     }
+    if (const ValueDecl* CapVD = Cap.getCapturedVar()) {
+      QualType CapQT = CapVD->getType().getNonReferenceType();
+      const CXXRecordDecl* CapRD = CapQT->getAsCXXRecordDecl();
+      if (CapRD && CapRD->isLambda()) {
+        diag(DiagnosticsEngine::Error, Cap.getLocation(),
+             "differentiation of a lambda capturing another lambda is not "
+             "supported yet");
+        return true;
+      }
+    }
+  }
+  if (LE->capture_size() && LE->isGenericLambda()) {
+    diag(DiagnosticsEngine::Error, CallOp->getLocation(),
+         "differentiation of a generic lambda with captures is not "
+         "supported yet");
+    return true;
+  }
   if (LE->capture_size() && m_DiffReq.Mode == DiffMode::vector_forward_mode) {
     diag(DiagnosticsEngine::Error, CallOp->getLocation(),
          "vector-mode differentiation of a lambda with captures is not "
