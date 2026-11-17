@@ -52,6 +52,16 @@ double fn_carried_while(double x) {
   return s;
 }
 
+double fn_carried_while_write(double x) {
+  double t = 1, s = 0, k = 3;
+  #pragma clad checkpoint loop
+  while ((k -= 1)) { // expected-error {{'#pragma clad checkpoint loop' recomputes each iteration of this loop from the values before it, but 't' carries a value from one iteration into the next; the gradient would be wrong}}
+    t = t * x; // expected-note {{'t' is read here before the iteration assigns it}}
+    s += t;
+  }
+  return s;
+}
+
 // A `do` carries the same way, and its body is the loop's own statement
 // rather than a compound one.
 double fn_carried_do(double x) {
@@ -91,6 +101,7 @@ int main() {
   clad::gradient(fn_carried);
   clad::gradient(fn_product);
   clad::gradient(fn_carried_while);
+  clad::gradient(fn_carried_while_write);
   clad::gradient(fn_carried_do);
   clad::gradient(fn_recomputable);
 }
