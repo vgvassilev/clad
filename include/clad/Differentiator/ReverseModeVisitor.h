@@ -97,6 +97,9 @@ namespace clad {
     clang::VarDecl* m_ReturnedAt = nullptr;
     /// The globals the reverse sweep puts back around the calls it replays.
     llvm::SetVector<const clang::VarDecl*> m_ReplayedGlobals;
+    /// An expression whose value is discarded and that is evaluated as a
+    /// whole statement, so a comma in it may emit its left operand first.
+    const clang::Expr* m_StandaloneExpr = nullptr;
     /// Storing expressions to delete/free memory in the reverse pass.
     Stmts m_DeallocExprs;
     /// A dfdx seed: eager expression, or a deferred builder materialized on
