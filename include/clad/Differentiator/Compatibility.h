@@ -891,14 +891,14 @@ static inline clang::QualType getFullyQualifiedType(clang::ASTContext& C,
                                   : C.getRValueReferenceType(P),
                               Quals);
   }
+  if (const auto* ST = llvm::dyn_cast<clang::SubstTemplateTypeParmType>(TP))
+    return getFullyQualifiedType(
+        C, C.getQualifiedType(ST->getReplacementType(), Quals));
   if (const auto* DT = llvm::dyn_cast<clang::DeducedType>(TP))
     if (DT->isDeduced())
       return getFullyQualifiedType(
           C, C.getQualifiedType(DT->getDeducedType(), Quals));
 #if CLANG_VERSION_MAJOR >= 22
-  if (const auto* ST = llvm::dyn_cast<clang::SubstTemplateTypeParmType>(TP))
-    return getFullyQualifiedType(
-        C, C.getQualifiedType(ST->getReplacementType(), Quals));
   // A decltype stays as written, the only spelling of an unnamed class.
   if (!llvm::isa<clang::TypedefType, clang::TagType,
                  clang::TemplateSpecializationType, clang::UsingType,
