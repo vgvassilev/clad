@@ -1240,6 +1240,9 @@ bool TBRAnalyzer::TraverseCXXConstructExpr(clang::CXXConstructExpr* CE) {
     if (passByRef) {
       // Mark the args as required for ref-type arguments.
       if (isa<DeclRefExpr>(B) || isa<MemberExpr>(B)) {
+        if (m_Request)
+          m_Request->recordMiss(AnalysisMiss::ConstructorTakesReference,
+                                arg->getBeginLoc(), arg);
         m_TBRLocs.insert(arg);
         setIsRequired(arg, /*isReq=*/false);
       }

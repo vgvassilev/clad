@@ -205,8 +205,10 @@ def CustomPullbackCallsUnseen : Miss<"its custom pullback calls a function "
                                      "clad cannot see into, so what it reads "
                                      "of the arguments is not known">;
 def CalleeIsMethod : Miss<"clad does not yet work out what the pullback of a "
-                          "method reads when the call is in code clad "
-                          "generated">;
+                          "method reads">;
+def ConstructorTakesReference : Miss<"the constructor takes this argument by "
+                                     "non-const reference, which clad does "
+                                     "not yet look into, so it saves it">;
 def CalleeOnCallCycle : Miss<"the callee calls back into a function whose "
                              "pullback is being worked out, so what its own "
                              "pullback reads is not known">;
@@ -473,7 +475,8 @@ def TransparentCall : Desc<TBR, 1004, "a call clad can look inside",
                             "reverse sweep"> {
   let Misses = [CalleeHasNoBody, CustomPullbackHasNoBody,
                 CustomPullbackNotMatched, CustomPullbackCallsUnseen,
-                CalleeIsMethod, CalleeOnCallCycle, CalleeHidesFromTBR];
+                CalleeIsMethod, CalleeOnCallCycle, CalleeHidesFromTBR,
+                ConstructorTakesReference];
   let Doc = [{
 A direct call to a function with a body in this file.
 

@@ -2,6 +2,9 @@
 // RUN: ./CalleePullbackReads.out | %filecheck_exec %s
 // RUN: %cladclang %s -I%S/../../include -fsyntax-only 2>&1 \
 // RUN:   | %filecheck --check-prefix=CHECK-RATIO %s
+// RUN: %cladclang -Xclang -plugin-arg-clad -Xclang -Rclad-analysis=tbr \
+// RUN:   -fsyntax-only %s -I%S/../../include 2>&1 | grep -m1 "method reads" \
+// RUN:   | %filecheck --check-prefix=CHECK-REMARK %s
 
 // The pullback of a pushforward clad generates is planned when it is asked
 // for, after the static walk: what the pullback of each function it calls
@@ -9,7 +12,8 @@
 // reads a and b, in the condition it evaluates again, and not the tangents
 // it returns, so the caller keeps c and not _d_c. The pushforward of
 // Scale::apply is a function like any other, whose pullback is worked out
-// too.
+// too. The pullback of a method called from the source it does not work out
+// yet: the call says why.
 
 #include "clad/Differentiator/Differentiator.h"
 
@@ -46,6 +50,12 @@ double f(double t, const double* x) {
 double f_darg0(double t, const double* x);
 static auto d = clad::differentiate(f, "t");
 
+double scaledTop(double x) {
+  Scale s{2};
+  return s.apply(x);
+  // CHECK-REMARK: :[[@LINE-1]]:10: note: clad does not yet work out what the pullback of a method reads
+}
+
 // The pullback of ratio stores n - 1, the divisor, and reads the copy in its
 // reverse sweep: it makes that copy from n, so it reads n, from the gradient
 // of ratioTop and from the pullback of ratioOut alike. i it reads linearly.
@@ -74,4 +84,7 @@ int main() {
   r = 0;
   clad::gradient(ratioNested, "x").execute(3, 5, &r);
   printf("%.2f\n", r); // CHECK-EXEC: 0.50
+  double ds = 0;
+  clad::gradient(scaledTop).execute(1.5, &ds);
+  printf("%.2f\n", ds); // CHECK-EXEC: 2.00
 }
