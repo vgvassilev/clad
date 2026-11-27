@@ -473,14 +473,12 @@ int main() {
 // CHECK-NEXT:     {{.*}}class_functions::push_back_reverse_forw(&vec, v, &_d_vec, *_d_v);
 // CHECK-NEXT:     double &_d_ref = _d_vec[0];
 // CHECK-NEXT:     double &ref = vec[0];
-// CHECK-NEXT:     double _t2 = ref;
 // CHECK-NEXT:     ref += u;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_vec[0] += 1;
 // CHECK-NEXT:         _d_vec[1] += 1;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         ref = _t2;
 // CHECK-NEXT:         double _r_d0 = _d_ref;
 // CHECK-NEXT:         *_d_u += _r_d0;
 // CHECK-NEXT:     }
@@ -501,15 +499,10 @@ int main() {
 // CHECK-NEXT:     double *ref1 = {};
 // CHECK-NEXT:     double *_d_ref2 = nullptr;
 // CHECK-NEXT:     double *ref2 = {};
-// CHECK-NEXT:     double _t1;
-// CHECK-NEXT:     double _t2;
-// CHECK-NEXT:     double _t3;
 // CHECK-NEXT:     double *_d_ref00 = nullptr;
 // CHECK-NEXT:     double *ref00 = {};
 // CHECK-NEXT:     double *_d_ref10 = nullptr;
 // CHECK-NEXT:     double *ref10 = {};
-// CHECK-NEXT:     double _t6;
-// CHECK-NEXT:     double _t7;
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = 0;
 // CHECK-NEXT:     std::vector<double> vec;
@@ -523,26 +516,21 @@ int main() {
 // CHECK-NEXT:         ref1 = &vec[1];
 // CHECK-NEXT:         _d_ref2 = &_d_vec[2];
 // CHECK-NEXT:         ref2 = &vec[2];
-// CHECK-NEXT:         _t1 = *ref0;
 // CHECK-NEXT:         *ref0 = u;
-// CHECK-NEXT:         _t2 = *ref1;
 // CHECK-NEXT:         *ref1 = v;
-// CHECK-NEXT:         _t3 = *ref2;
 // CHECK-NEXT:         *ref2 = u + v;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     res = vec[0] + vec[1] + vec[2];
-// CHECK-NEXT:     std::vector<double> _t4 = vec;
+// CHECK-NEXT:     std::vector<double> _t1 = vec;
 // CHECK-NEXT:     {{.*}}class_functions::clear_reverse_forw(&vec, &_d_vec);
-// CHECK-NEXT:     std::vector<double> _t5 = vec;
+// CHECK-NEXT:     std::vector<double> _t2 = vec;
 // CHECK-NEXT:     {{.*}}class_functions::resize_reverse_forw(&vec, 2, &_d_vec, 0);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_ref00 = &_d_vec[0];
 // CHECK-NEXT:         ref00 = &vec[0];
 // CHECK-NEXT:         _d_ref10 = &_d_vec[1];
 // CHECK-NEXT:         ref10 = &vec[1];
-// CHECK-NEXT:         _t6 = *ref00;
 // CHECK-NEXT:         *ref00 = u;
-// CHECK-NEXT:         _t7 = *ref10;
 // CHECK-NEXT:         *ref10 = u;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     res += vec[0] + vec[1];
@@ -554,25 +542,23 @@ int main() {
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         {
-// CHECK-NEXT:             *ref10 = _t7;
 // CHECK-NEXT:             double _r_d5 = *_d_ref10;
 // CHECK-NEXT:             *_d_ref10 = 0.;
 // CHECK-NEXT:             *_d_u += _r_d5;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
-// CHECK-NEXT:             *ref00 = _t6;
 // CHECK-NEXT:             double _r_d4 = *_d_ref00;
 // CHECK-NEXT:             *_d_ref00 = 0.;
 // CHECK-NEXT:             *_d_u += _r_d4;
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         vec = _t5;
+// CHECK-NEXT:         vec = _t2;
 // CHECK-NEXT:         {{.*}} _r1 = {{0U|0UL}};
 // CHECK-NEXT:         {{.*}}class_functions::resize_pullback(&vec, 2, &_d_vec, &_r1);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         vec = _t4;
+// CHECK-NEXT:         vec = _t1;
 // CHECK-NEXT:         clad::custom_derivatives::class_functions::clear_pullback(&vec, &_d_vec);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
@@ -584,20 +570,17 @@ int main() {
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         {
-// CHECK-NEXT:             *ref2 = _t3;
 // CHECK-NEXT:             double _r_d2 = *_d_ref2;
 // CHECK-NEXT:             *_d_ref2 = 0.;
 // CHECK-NEXT:             *_d_u += _r_d2;
 // CHECK-NEXT:             *_d_v += _r_d2;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
-// CHECK-NEXT:             *ref1 = _t2;
 // CHECK-NEXT:             double _r_d1 = *_d_ref1;
 // CHECK-NEXT:             *_d_ref1 = 0.;
 // CHECK-NEXT:             *_d_v += _r_d1;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
-// CHECK-NEXT:             *ref0 = _t1;
 // CHECK-NEXT:             double _r_d0 = *_d_ref0;
 // CHECK-NEXT:             *_d_ref0 = 0.;
 // CHECK-NEXT:             *_d_u += _r_d0;

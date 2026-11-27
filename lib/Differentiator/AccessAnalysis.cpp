@@ -1258,10 +1258,9 @@ private:
   /// What `&E` points to, for an lvalue \p E.
   PtrValue addressOf(const Expr* E) {
     E = stripNoOpCasts(E);
-    // A call returning a reference: where the callee says it points.
-    if (const auto* CE = dyn_cast<CallExpr>(E))
-      if (CE->isGLValue())
-        return returnedValue(CE);
+    // An element of a container, `v[i]`, before the call it is: the operator
+    // returns a reference into the elements, which the body of the operator,
+    // reaching them through the pointers of the container, does not say.
     if (const CXXOperatorCallExpr* OCE = elementSubscript(E)) {
       PtrValue V = addressOf(OCE->getArg(0));
       std::optional<Bound> D = affine(OCE->getArg(1));
@@ -1271,6 +1270,10 @@ private:
       }
       return V;
     }
+    // A call returning a reference: where the callee says it points.
+    if (const auto* CE = dyn_cast<CallExpr>(E))
+      if (CE->isGLValue())
+        return returnedValue(CE);
     if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
       const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
       if (!VD)

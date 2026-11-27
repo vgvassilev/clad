@@ -279,12 +279,12 @@ double t7(const double* x) {
 // directly. The range is replayed twice, as the tracker was: once before the
 // pullback, once after its own replay re-mutates the buffer.
 // CHECK: void t1_grad(const double *x, double *_d_x) {
-// CHECK: clad::record_range(_rec1, &buf[0], 2UL);
+// CHECK: clad::record_range(_rec0, &buf[0], 2UL);
 // CHECK: squarer(2, &{{.*}});
-// CHECK: clad::peek_range(_rec1, &buf[0], 2UL);
+// CHECK: clad::peek_range(_rec0, &buf[0], 2UL);
 // CHECK: squarer_pullback(2, &{{.*}});
-// CHECK: clad::peek_range(_rec1, &buf[0], 2UL);
-// CHECK-NEXT: clad::drop_range(_rec1, 2UL);
+// CHECK: clad::peek_range(_rec0, &buf[0], 2UL);
+// CHECK-NEXT: clad::drop_range(_rec0, 2UL);
 
 // CHECK: void t7_grad(const double *x, double *_d_x) {
 // CHECK-NOT: _tracker
