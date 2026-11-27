@@ -1,5 +1,7 @@
 // RUN: %cladclang %s -I%S/../../include -oCalleePullbackReads.out 2>&1 | %filecheck %s
 // RUN: ./CalleePullbackReads.out | %filecheck_exec %s
+// RUN: %cladclang %s -I%S/../../include -fsyntax-only 2>&1 \
+// RUN:   | %filecheck --check-prefix=CHECK-RATIO %s
 
 // The pullback of a pushforward clad generates is planned when it is asked
 // for, after the static walk: what the pullback of each function it calls
@@ -44,9 +46,32 @@ double f(double t, const double* x) {
 double f_darg0(double t, const double* x);
 static auto d = clad::differentiate(f, "t");
 
+// The pullback of ratio stores n - 1, the divisor, and reads the copy in its
+// reverse sweep: it makes that copy from n, so it reads n, from the gradient
+// of ratioTop and from the pullback of ratioOut alike. i it reads linearly.
+double ratio(double i, double n) { return 2 * i / (n - 1); }
+double ratioTop(double x, double n) { return ratio(x, n); }
+void ratioOut(double x, double n, double* out) { *out = ratio(x, n); }
+double ratioNested(double x, double n) {
+  double o;
+  ratioOut(x, n, &o);
+  return o;
+}
+// CHECK-RATIO: void ratioTop_grad_0(double x, double n, double *_d_x) {
+// CHECK-RATIO: ratio_pullback(x, n, 1, &_r0, &_r1);
+// CHECK-RATIO: void ratioOut_pullback(
+// CHECK-RATIO: ratio_pullback(x, n, _r_d0, &_r0, &_r1);
+
 int main() {
   // f_darg0 = 2 * min(x): its gradient is 2 at the smallest x.
   double x[3] = {3, 1, 2}, dx[3] = {0, 0, 0};
   clad::gradient(f_darg0, "x").execute(1.5, x, dx);
   printf("%.2f %.2f %.2f\n", dx[0], dx[1], dx[2]); // CHECK-EXEC: 0.00 2.00 0.00
+  // d/dx of 2 x / (n - 1) at n = 5.
+  double r = 0;
+  clad::gradient(ratioTop, "x").execute(3, 5, &r);
+  printf("%.2f\n", r); // CHECK-EXEC: 0.50
+  r = 0;
+  clad::gradient(ratioNested, "x").execute(3, 5, &r);
+  printf("%.2f\n", r); // CHECK-EXEC: 0.50
 }

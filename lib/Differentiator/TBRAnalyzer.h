@@ -128,6 +128,20 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   }
   /// Removes the last mode in the stack (retrieves the previous one).
   void resetMode() { m_ModeStack.pop_back(); }
+  /// How many operands the walk is inside whose stored copy the reverse
+  /// sweep reads. The pullback makes the copy from what the operand reads,
+  /// so those reads are reads of the pullback, linear or not.
+  unsigned m_InStoredCopy = 0;
+  /// Traverses the operand \p S of a product or a quotient, without the
+  /// non-linear bit if \p Stored, as the reverse sweep then reads a copy of
+  /// it; \p CopyRead says the copy is read, which makes what S reads read.
+  void traverseStored(clang::Stmt* S, bool Stored, bool CopyRead) {
+    if (CopyRead)
+      ++m_InStoredCopy;
+    traverseIn(S, Stored, m_ModeStack.back() & ~Mode::kNonLinearMode);
+    if (CopyRead)
+      --m_InStoredCopy;
+  }
   /// Traverses \p S, in \p Mode if \p Switch.
   void traverseIn(clang::Stmt* S, bool Switch, int Mode) {
     if (Switch)

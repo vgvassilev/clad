@@ -504,7 +504,7 @@ void TBRAnalyzer::noteUsedParams(const Expr* E) {
   if (Whole && isa<VarDecl>(Whole->getDecl()) &&
       Whole->getType()->isRealFloatingType() && !RetTy->isReferenceType() &&
       !RetTy->isPointerType() && !(m_ModeStack.back() & Mode::kNonLinearMode) &&
-      inReturnValue(E))
+      !m_InStoredCopy && inReturnValue(E))
     return;
   for (const LvalueTarget& T : Ts) {
     if (T.L.K == Loc::Unknown) {
@@ -823,6 +823,10 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     bool RHSIsStored =
         !utils::ShouldRecompute(R, m_AnalysisDC->getASTContext()) &&
         !readThroughReference(R);
+    // Where the reverse sweep reads a stored copy of a factor, the copy is
+    // made from it: what the factor reads is read.
+    bool LHSCopyRead = nonLinear && LHSIsStored;
+    bool RHSCopyRead = nonLinear && RHSIsStored;
     // A factor is read only by the adjoint of the other one, which a factor
     // that does not vary does not have -- unless what the product sits in
     // reads its value as well, as a call reads its arguments again for its
@@ -839,8 +843,8 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     // though, and the operand's own non-linear subexpressions read theirs:
     // keep marking on and drop only the non-linear bit. The same holds for a
     // stored numerator or denominator below.
-    traverseIn(L, LHSIsStored, m_ModeStack.back() & ~Mode::kNonLinearMode);
-    traverseIn(R, RHSIsStored, m_ModeStack.back() & ~Mode::kNonLinearMode);
+    traverseStored(L, LHSIsStored, LHSCopyRead);
+    traverseStored(R, RHSIsStored, RHSCopyRead);
 
     if (nonLinear)
       resetMode();
@@ -855,9 +859,9 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     bool LHSIsStored =
         !utils::ShouldRecompute(L, m_AnalysisDC->getASTContext()) &&
         !readThroughReference(L);
-    traverseIn(L, LHSIsStored, m_ModeStack.back() & ~Mode::kNonLinearMode);
+    traverseStored(L, LHSIsStored, nonLinear && LHSIsStored);
     bool RHSIsStored = utils::UsefulToStore(R) && !readThroughReference(R);
-    traverseIn(R, RHSIsStored, m_ModeStack.back() & ~Mode::kNonLinearMode);
+    traverseStored(R, RHSIsStored, nonLinear && RHSIsStored);
     if (nonLinear)
       resetMode();
   } else if (BinOp->isAssignmentOp()) {
