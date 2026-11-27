@@ -595,6 +595,25 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return true;
   }
 
+  /// Whether TBR takes the body of the callback lambda \p LE for that of a
+  /// loop, which it can only do for a body without control flow of its own.
+  static bool tbrTakesCallbackBody(const LambdaExpr* LE) {
+    return !utils::HasControlFlow(LE->getCallOperator()->getBody());
+  }
+
+  /// Whether \p S calls a function with a callback lambda TBR does not take
+  /// for the body of a loop: TBR of a function doing so is not known.
+  static bool hidesFromTBR(const Stmt* S) {
+    if (!S)
+      return false;
+    if (const auto* CE = dyn_cast<CallExpr>(S))
+      if (const LambdaExpr* LE = utils::GetCallbackLambda(CE))
+        if (!tbrTakesCallbackBody(LE))
+          return true;
+    return llvm::any_of(S->children(),
+                        [](const Stmt* C) { return hidesFromTBR(C); });
+  }
+
   bool DiffCollector::TraverseCallExpr(CallExpr* E) {
     const LambdaExpr* LE = m_ParentReq ? utils::GetCallbackLambda(E) : nullptr;
     if (!LE)
@@ -609,8 +628,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
     m_ParentReq->Enable##Id##Analysis = false;
 #include "clad/Differentiator/Analyses.def"
-    const Stmt* Body = LE->getCallOperator()->getBody();
-    m_ParentReq->EnableTBRAnalysis = TBR && !utils::HasControlFlow(Body);
+    m_ParentReq->EnableTBRAnalysis = TBR && tbrTakesCallbackBody(LE);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     auto* Lambda = const_cast<LambdaExpr*>(LE);
     return RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(Lambda);
@@ -788,6 +806,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     }
     if (isa<CXXMethodDecl>(Callee)) {
       Why = AnalysisMiss::CalleeIsMethod;
+      return std::nullopt;
+    }
+    // The walk leaves TBR off for such a body, and so does the summary.
+    if (hidesFromTBR(Def->getBody())) {
+      Why = AnalysisMiss::CalleeHidesFromTBR;
       return std::nullopt;
     }
     if (!m_SummariesInProgress.insert(Callee).second) {

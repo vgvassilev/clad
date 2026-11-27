@@ -207,6 +207,10 @@ def CalleeIsMethod : Miss<"clad does not yet work out what the pullback of a "
 def CalleeOnCallCycle : Miss<"the callee calls back into a function whose "
                              "pullback is being worked out, so what its own "
                              "pullback reads is not known">;
+def CalleeHidesFromTBR : Miss<"the callee passes a lambda with control flow "
+                              "of its own to a function, which the "
+                              "to-be-recorded analysis does not look into, "
+                              "so what its pullback reads is not known">;
 def UnreadCalleeHasNoBody : Miss<"the callee has no body in this file, so "
                                  "what else it changes is not known">;
 def CalleeWritesGlobal : Miss<"the callee, or a function it calls, writes a "
@@ -460,7 +464,8 @@ def TransparentCall : Desc<TBR, 1004, "a call clad can look inside",
                             "clad saves every argument of this call for the "
                             "reverse sweep"> {
   let Misses = [CalleeHasNoBody, CustomPullbackHasNoBody,
-                CustomPullbackCallsUnseen, CalleeIsMethod, CalleeOnCallCycle];
+                CustomPullbackCallsUnseen, CalleeIsMethod, CalleeOnCallCycle,
+                CalleeHidesFromTBR];
   let Doc = [{
 A direct call to a function with a body in this file.
 

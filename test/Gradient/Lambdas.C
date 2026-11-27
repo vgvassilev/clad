@@ -520,6 +520,24 @@ double f23(double x) {
   Pair c = scaledIf(a, x);
   return c[0] + c[1];
 }
+// The pullback of scaledIf multiplies by s, which TBR of scaledIf does not
+// see: what it reads of s is not known, and f24 passes it, not 0.
+double f24(double x) {
+  Pair a{{x, x}};
+  Pair c = scaledIf(a, 3);
+  return c[0] + c[1];
+}
+// The same from a pullback.
+void scaledOut(double x, double* out) {
+  Pair a{{x, x}};
+  Pair c = scaledIf(a, 3);
+  *out = c[0] + c[1];
+}
+double f25(double x) {
+  double o;
+  scaledOut(x, &o);
+  return o;
+}
 
 // CHECK: void scaledIf_pullback(const Pair &a, double s, Pair _d_y, Pair *_d_a, double *_d_s) {
 // CHECK: clad::push(_t{{[0-9]+}}, r);
@@ -639,4 +657,12 @@ int main() {
   auto d_f23 = clad::gradient(f23);
   d_f23.execute(3, &di);
   printf("%.2f\n", di);                       // CHECK-EXEC: 2.00
+  di = 0;
+  auto d_f24 = clad::gradient(f24);
+  d_f24.execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
+  di = 0;
+  auto d_f25 = clad::gradient(f25);
+  d_f25.execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
 }
