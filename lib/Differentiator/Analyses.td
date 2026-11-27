@@ -207,6 +207,11 @@ def CalleeIsMethod : Miss<"clad does not yet work out what the pullback of a "
 def CalleeOnCallCycle : Miss<"the callee calls back into a function whose "
                              "pullback is being worked out, so what its own "
                              "pullback reads is not known">;
+def ReadNotPlaced : Miss<"clad cannot tell which memory this reads">;
+def CallReadNotPlaced : Miss<"clad cannot tell which memory an argument of "
+                             "this call refers to, which the callee reads">;
+def CallWriteNotPlaced : Miss<"clad cannot tell which memory an argument of "
+                              "this call refers to, which the callee writes">;
 def CalleeHidesFromTBR : Miss<"the callee passes a lambda with control flow "
                               "of its own to a function, which the "
                               "to-be-recorded analysis does not look into, "
@@ -510,6 +515,27 @@ its declaration.
 }];
 }
 
+def PlacedAccess : Desc<TBR, 1008, "an access to memory clad can tell apart",
+                       "clad keeps values for the reverse sweep that this "
+                       "may read or write"> {
+  let Misses = [ReadNotPlaced, CallReadNotPlaced, CallWriteNotPlaced];
+  let Doc = [{
+A read or a call argument whose memory the access layer can name: a variable,
+an element of an array or of a container clad knows, or what a parameter
+points to.
+
+The to-be-recorded analysis keeps a value for the reverse sweep only where a
+read the reverse sweep needs may see it. A read of memory it cannot name may
+see any value, so every write it could reach keeps the value it overwrites,
+and a call that may write memory it cannot name keeps the values of
+everything it may reach. The remark points at that read or argument.
+
+Naming the memory directly, as an element of a std::vector or an array rather
+than through a pointer a function returns, is what lets the analysis tell it
+apart.
+}];
+}
+
 def UnreadCall : Desc<Liveness, 1006, "a call whose results nothing reads",
                       "clad runs this in the forward sweep, although "
                       "nothing reads what it computes there"> {
@@ -552,7 +578,7 @@ without side effects, such as sqrt.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
                       TransparentCall, ArrayRecord, UnreadCall,
-                      RecomputedValue];
+                      RecomputedValue, PlacedAccess];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,

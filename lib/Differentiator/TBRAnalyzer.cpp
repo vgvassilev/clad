@@ -105,7 +105,7 @@ bool TBRAnalyzer::layerTargets(const Expr* E,
 }
 
 void TBRAnalyzer::markNeeded(const Stmt* At, llvm::ArrayRef<LvalueTarget> Ts) {
-  m_GraphMarks.push_back({At, {Ts.begin(), Ts.end()}});
+  m_GraphMarks.push_back({At, {Ts.begin(), Ts.end()}, At});
 }
 
 /// Answers the store questions the walk asked, on the def-use graph: a
@@ -130,6 +130,12 @@ void TBRAnalyzer::decideOnGraph() {
       if (T.L == L || T.L.K == Loc::Unknown)
         return true;
     return false;
+  };
+  // Whether a mark hits \p L by naming it, not only as memory not known. A
+  // read or write of memory not known is named by nothing.
+  auto names = [](const Loc& L, llvm::ArrayRef<LvalueTarget> Ts) {
+    return L.K != Loc::Unknown &&
+           llvm::any_of(Ts, [&](const LvalueTarget& T) { return T.L == L; });
   };
   // Whether \p L is among \p Ts or what the pointers held there point to,
   // to a fixpoint: a callee reaches through an argument or the object what
@@ -199,17 +205,30 @@ void TBRAnalyzer::decideOnGraph() {
     if (!M.At)
       Wide.push_back(M);
   // The reads the reverse sweep needs, and the writes whose values they read.
+  // A read only a mark of memory not known needs is blamed on that mark.
   unsigned N = S.Events.size();
   std::vector<bool> NeededRead(N, false);
+  std::vector<const GraphMark*> Blame(N, nullptr);
   for (unsigned I = 0; I != N; ++I) {
     const AccessEvent& E = S.Events[I];
     if (E.Write || E.Dead)
       continue;
-    for (const GraphMark& M : m_GraphMarks)
-      if ((!M.At || covers(M.At, E.At)) && hits(E.L, M.Ts)) {
+    const GraphMark* Unknown = nullptr;
+    for (const GraphMark& M : m_GraphMarks) {
+      if ((M.At && !covers(M.At, E.At)) || !hits(E.L, M.Ts))
+        continue;
+      if (names(E.L, M.Ts)) {
         NeededRead[I] = true;
+        Unknown = nullptr;
         break;
       }
+      if (!Unknown)
+        Unknown = &M;
+    }
+    if (Unknown) {
+      NeededRead[I] = true;
+      Blame[I] = Unknown;
+    }
   }
 
   // A loop condition's read of what the reverse sweep needs elsewhere is
@@ -226,14 +245,33 @@ void TBRAnalyzer::decideOnGraph() {
   // A write needs a store when a needed read of what it overwrites comes
   // between the write before it and it, or a mark for the whole function
   // names it.
-  auto needsStore = [&](const AccessEvent& W) {
+  // Where every read or mark that needs it does so only as memory not
+  // known, \p Why says which mark.
+  auto needsStore = [&](const AccessEvent& W, const GraphMark*& Why) {
+    Why = nullptr;
+    bool Named = false;
     for (unsigned Rd : W.ReadsBefore)
-      if (NeededRead[Rd])
-        return true;
+      if (NeededRead[Rd]) {
+        if (!Blame[Rd])
+          Named = true;
+        else if (!Why)
+          Why = Blame[Rd];
+      }
     for (const GraphMark& M : Wide)
-      if (hits(W.L, M.Ts))
-        return true;
-    return false;
+      if (hits(W.L, M.Ts)) {
+        if (names(W.L, M.Ts))
+          Named = true;
+        else if (!Why)
+          Why = &M;
+      }
+    if (Named)
+      Why = nullptr;
+    return Named || Why;
+  };
+  // Says where a value is kept for memory not known.
+  auto report = [&](const Stmt* At, AnalysisMiss M) {
+    if (At && m_Request)
+      m_Request->recordMiss(M, At->getBeginLoc(), At);
   };
   std::set<const Stmt*> Store;
   for (const GraphQuestion& Q : m_GraphQuestions) {
@@ -273,6 +311,8 @@ void TBRAnalyzer::decideOnGraph() {
       // reference, is written where it is named.
       if (!same(W.At, QS) && (!Q.Call || W.At != Q.Call))
         continue;
+      // Whether the call may write W only as memory not known.
+      bool UnknownWrite = false;
       if (Q.Call) {
         auto AT = findStripped(S.ArgTargets, cast<Expr>(Q.S));
         llvm::SmallVector<LvalueTarget, 2> Ts;
@@ -282,9 +322,24 @@ void TBRAnalyzer::decideOnGraph() {
           continue;
         if (!reaches(Ts, W.L))
           continue;
+        llvm::SmallVector<LvalueTarget, 2> Known;
+        for (const LvalueTarget& T : Ts)
+          if (T.L.K != Loc::Unknown)
+            Known.push_back(T);
+        UnknownWrite = W.L.K != Loc::Unknown && !reaches(Known, W.L);
       }
-      if (needsStore(W)) {
+      const GraphMark* Why = nullptr;
+      if (needsStore(W, Why)) {
         Store.insert(QS);
+        if (UnknownWrite)
+          report(Q.S, AnalysisMiss::CallWriteNotPlaced);
+        else if (Why)
+          // A mark for the whole function has no place of its own: the
+          // value kept stands for it.
+          report(Why->Origin ? Why->Origin : Q.S,
+                 isa_and_nonnull<CallExpr>(Why->Origin)
+                     ? AnalysisMiss::CallReadNotPlaced
+                     : AnalysisMiss::ReadNotPlaced);
         break;
       }
     }

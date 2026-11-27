@@ -81,6 +81,8 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   struct GraphMark {
     const clang::Stmt* At;
     llvm::SmallVector<LvalueTarget, 2> Ts;
+    /// Where the mark was made, kept for the report when At is cleared.
+    const clang::Stmt* Origin = nullptr;
   };
   struct GraphQuestion {
     const clang::Stmt* S;
