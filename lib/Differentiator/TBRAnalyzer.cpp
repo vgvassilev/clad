@@ -6,6 +6,7 @@
 #include <cassert>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -234,14 +235,22 @@ void TBRAnalyzer::decideOnGraph() {
   // A loop condition's read of what the reverse sweep needs elsewhere is
   // needed: the reverse runs the loop back from the values it sees as the
   // loop exits, an index say.
-  std::set<Loc> NeededLocs;
+  // A location only blamed reads need carries their blame to the condition.
+  std::map<Loc, const GraphMark*> NeededLocs;
   for (unsigned I = 0; I != N; ++I)
-    if (NeededRead[I])
-      NeededLocs.insert(S.Events[I].L);
+    if (NeededRead[I]) {
+      auto [It, New] = NeededLocs.try_emplace(S.Events[I].L, Blame[I]);
+      if (!New && !Blame[I])
+        It->second = nullptr;
+    }
   for (unsigned I = 0; I != N; ++I)
-    if (S.Events[I].LoopCond && !S.Events[I].Write &&
-        NeededLocs.count(S.Events[I].L))
+    if (S.Events[I].LoopCond && !S.Events[I].Write && !NeededRead[I]) {
+      auto It = NeededLocs.find(S.Events[I].L);
+      if (It == NeededLocs.end())
+        continue;
       NeededRead[I] = true;
+      Blame[I] = It->second;
+    }
   // A write needs a store when a needed read of what it overwrites comes
   // between the write before it and it, or a mark for the whole function
   // names it.

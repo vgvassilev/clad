@@ -55,6 +55,20 @@ double callReadUnplaced(double x) {
   return r;
 }
 
+// *i reads through what begin() returns, memory clad cannot place. What
+// the loop condition reads of it is needed as the reverse sweep runs the
+// loop back, and res is kept for it: the report still points at *i.
+double overList(double x) {
+  double res = 0;
+  auto&& range = {1, 2, 3};
+  for (auto i = range.begin(); i != range.end(); i++)
+    res += x * (*i);
+  // CHECK: UnplacedAccessRemarks.cpp:[[@LINE-1]]:17: remark: clad keeps values for the reverse sweep that this may read or write
+  // CHECK: note: clad cannot tell which memory this reads
+  // CHECK: note: to avoid this, make it an access to memory clad can tell apart (CLAD1008)
+  return res;
+}
+
 // An element of a std::vector, passed by reference, is memory the layer
 // names: nothing is reported, and the sum after it keeps nothing.
 double vectorElement(double x) {
@@ -74,5 +88,6 @@ int main() {
   auto a = clad::gradient(readUnplaced);
   auto b = clad::gradient(writeUnplaced);
   auto d = clad::gradient(callReadUnplaced);
+  auto e = clad::gradient(overList);
   auto c = clad::gradient(vectorElement);
 }
