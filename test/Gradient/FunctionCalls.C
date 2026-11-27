@@ -530,7 +530,7 @@ double fn11(double x, double y) {
 }
 
 // CHECK: void fn11_grad(double x, double y, double *_d_x, double *_d_y) {
-// CHECK-NEXT:    clad::custom_derivatives::n1::sum_pullback(x, y, 1, _d_x, _d_y);
+// CHECK-NEXT:    clad::custom_derivatives::n1::sum_pullback(0., 0., 1, _d_x, _d_y);
 // CHECK-NEXT: }
 
 double do_nothing(double* u, double* v, double* w) {

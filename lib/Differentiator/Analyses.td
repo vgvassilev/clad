@@ -198,6 +198,9 @@ def CalleeHasNoBody : Miss<"this function has no body in this file, so there "
 def CustomPullbackHasNoBody : Miss<"its custom pullback has no body in this "
                                    "file, so what it reads of the arguments is "
                                    "not known">;
+def CustomPullbackNotMatched : Miss<"its custom pullback is declared, but "
+                                    "not for the parameters of this callee, "
+                                    "so what it reads is not known">;
 def CustomPullbackCallsUnseen : Miss<"its custom pullback calls a function "
                                      "clad cannot see into, so what it reads "
                                      "of the arguments is not known">;
@@ -469,8 +472,8 @@ def TransparentCall : Desc<TBR, 1004, "a call clad can look inside",
                             "clad saves every argument of this call for the "
                             "reverse sweep"> {
   let Misses = [CalleeHasNoBody, CustomPullbackHasNoBody,
-                CustomPullbackCallsUnseen, CalleeIsMethod, CalleeOnCallCycle,
-                CalleeHidesFromTBR];
+                CustomPullbackNotMatched, CustomPullbackCallsUnseen,
+                CalleeIsMethod, CalleeOnCallCycle, CalleeHidesFromTBR];
   let Doc = [{
 A direct call to a function with a body in this file.
 

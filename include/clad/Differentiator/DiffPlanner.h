@@ -591,6 +591,9 @@ public:
   /// UnresolvedLookupExpr or DeclRefExpr representing the custom derivative
   /// overload
   clang::Expr* CustomDerivative = nullptr;
+  /// The function of CustomDerivative whose type matched the derivative
+  /// clad needs, as a template deduced for it; null if not known.
+  clang::FunctionDecl* CustomDerivativeMatch = nullptr;
 
   /// The trailing clad::pullback_state\<S\> parameter a custom reverse_forw /
   /// pullback carries, already in argument form (by reference for a
@@ -1042,6 +1045,12 @@ public:
     /// Gives each planned request whose TBR runs when it is derived its
     /// callee summaries: the one place they come from for those requests.
     void giveSummariesToPlanned();
+    /// One pass of giveSummariesToPlanned over the graph.
+    void giveSummariesOnce();
+    /// Whether giveSummariesToPlanned is running, and whether planning it
+    /// caused asked for it again meanwhile.
+    bool m_GivingSummaries = false;
+    bool m_SummariesAskedAgain = false;
     /// The parameters of \p Callee, called at \p Call, whose values or
     /// pointees its pullback reads: those its custom pullback's body reads,
     /// or, when clad generates the pullback, what TBR of \p Callee's body

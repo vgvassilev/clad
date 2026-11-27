@@ -1506,7 +1506,8 @@ namespace clad {
     }
 
     Expr* MatchOverloadType(Sema& S, QualType FnTy, LookupResult& Overloads,
-                            TemplateSpecCandidateSet& FailedCandidates) {
+                            TemplateSpecCandidateSet& FailedCandidates,
+                            FunctionDecl** Matched) {
       CXXScopeSpec SS;
       ASTContext& C = S.getASTContext();
       // Check if any of the custom derivative signature satisfy the
@@ -1527,8 +1528,11 @@ namespace clad {
                                                Specialization, Info);
 
           // Instantiation with the required signature succeeded.
-          if (TDK == clad_compat::CLAD_COMPAT_TemplateSuccess)
+          if (TDK == clad_compat::CLAD_COMPAT_TemplateSuccess) {
+            if (Matched)
+              *Matched = Specialization;
             return BuildDeclarationNameExpr(S, SS, Overloads);
+          }
 
           FailedCandidates.addCandidate().set(
               I.getPair(), FTD->getTemplatedDecl(),
@@ -1537,15 +1541,21 @@ namespace clad {
           // Instantiation of parameters suceeded but clang doesn't consider
           // deduction successful because of the auto return type.
           if (Specialization && !Specialization->isTemplated() &&
-              Specialization->getReturnType()->isUndeducedAutoType())
+              Specialization->getReturnType()->isUndeducedAutoType()) {
+            if (Matched)
+              *Matched = Specialization;
             return BuildDeclarationNameExpr(S, SS, Overloads);
+          }
         }
         auto* FD = dyn_cast<FunctionDecl>(candidate);
         if (!FD)
           continue;
         // Overload is just a FunctionDecl, check if the signature matches.
-        if (MatchFunctionTypeWithQualifiedParams(S, FnTy, FD->getType()))
+        if (MatchFunctionTypeWithQualifiedParams(S, FnTy, FD->getType())) {
+          if (Matched)
+            *Matched = FD;
           return BuildDeclarationNameExpr(S, SS, Overloads);
+        }
       }
       return nullptr;
     }

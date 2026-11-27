@@ -831,6 +831,23 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   void DiffCollector::giveSummariesToPlanned() {
+    // Working out a summary can instantiate a custom pullback, which clad
+    // plans as it is defined, and that planning comes back here. Summaries
+    // worked out then would see the ones in progress as call cycles: note
+    // the request, and go over the graph again once this pass is done.
+    if (m_GivingSummaries) {
+      m_SummariesAskedAgain = true;
+      return;
+    }
+    llvm::SaveAndRestore<bool> Giving(m_GivingSummaries, true);
+    m_SummariesAskedAgain = true;
+    while (m_SummariesAskedAgain) {
+      m_SummariesAskedAgain = false;
+      giveSummariesOnce();
+    }
+  }
+
+  void DiffCollector::giveSummariesOnce() {
     for (DiffRequest& N : m_DiffRequestGraph.getNodes()) {
       if (N.CalleeSummariesGiven || N.HasTbrAnalysisRun() ||
           !N.EnableTBRAnalysis || !N.Function ||
@@ -878,18 +895,39 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       R.CallContext = const_cast<CallExpr*>(Call);
       R.BaseFunctionName = utils::ComputeEffectiveFnName(Def);
       R.UpdateDiffParamsInfo(m_Sema);
+      // The pullback of any call: of every parameter, as the walk plans it,
+      // not of the ones a caller happens to pass adjoints for. A custom
+      // pullback is looked up with that signature.
+      if (R.DVI.empty())
+        for (const ParmVarDecl* P : Def->parameters())
+          if (!utils::hasNonDifferentiableAttribute(P))
+            R.DVI.push_back(P);
       // A custom pullback reads what its body reads of the parameters it shares
       // with the callee. One declared that does not match is not known.
       bool Declared = false;
       bool Custom = LookupCustomDerivativeDecl(R, &Declared);
-      if (!Custom && Declared)
+      if (!Custom && Declared) {
+        Why = AnalysisMiss::CustomPullbackNotMatched;
         return std::nullopt;
+      }
       if (Custom) {
         const auto* DRE = dyn_cast_or_null<DeclRefExpr>(
             R.CustomDerivative ? R.CustomDerivative->IgnoreImplicit()
                                : nullptr);
-        const auto* Custom =
-            DRE ? dyn_cast<FunctionDecl>(DRE->getDecl()) : nullptr;
+        // The function lookup matched, for an overload set.
+        const FunctionDecl* Custom =
+            DRE ? dyn_cast<FunctionDecl>(DRE->getDecl())
+                : R.CustomDerivativeMatch;
+        // A custom pullback is often a template, as clad's own for std::max,
+        // whose specialization is defined only once something instantiates
+        // it: the call clad builds would, so instantiate it here, with what
+        // it calls in turn.
+        if (Custom && !Custom->getDefinition() &&
+            Custom->isTemplateInstantiation())
+          m_Sema.InstantiateFunctionDefinition(
+              // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+              Call->getBeginLoc(), const_cast<FunctionDecl*>(Custom),
+              /*Recursive=*/true);
         const FunctionDecl* CustomDef =
             Custom ? Custom->getDefinition() : nullptr;
         if (!CustomDef || !CustomDef->hasBody()) {
@@ -2830,8 +2868,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
     TemplateSpecCandidateSet FailedCandidates(Loc,
                                               /*ForTakingAddress=*/false);
-    if (Expr* overload =
-            utils::MatchOverloadType(S, dTy, Found, FailedCandidates))
+    if (Expr* overload = utils::MatchOverloadType(
+            S, dTy, Found, FailedCandidates, &R.CustomDerivativeMatch))
       return overload;
 
     // For an original that returns `const T&`, the expected pushforward
@@ -2864,8 +2902,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
               relaxedRetTy, FPT->getParamTypes(), FPT->getExtProtoInfo());
           TemplateSpecCandidateSet RelaxedCandidates(
               Loc, /*ForTakingAddress=*/false);
-          if (Expr* overload = utils::MatchOverloadType(S, relaxedDTy, Found,
-                                                        RelaxedCandidates))
+          if (Expr* overload = utils::MatchOverloadType(
+                  S, relaxedDTy, Found, RelaxedCandidates,
+                  &R.CustomDerivativeMatch))
             return overload;
         }
       }

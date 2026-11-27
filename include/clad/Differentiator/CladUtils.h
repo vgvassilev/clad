@@ -212,10 +212,13 @@ clang::Sema::SemaDiagnosticBuilder diag(
     ///\param[in] Overloads set of overloads
     ///\param[in] FailedCandidates set for accumulating failed overload
     /// candidates
+    ///\param[out] Matched if not null, the overload that matches: the
+    /// function, or the specialization a template deduces for the type
     clang::Expr*
     MatchOverloadType(clang::Sema& S, clang::QualType FnTy,
                       clang::LookupResult& Overloads,
-                      clang::TemplateSpecCandidateSet& FailedCandidates);
+                      clang::TemplateSpecCandidateSet& FailedCandidates,
+                      clang::FunctionDecl** Matched = nullptr);
 
     /// Produces note-diagnostics about type mismatches between user-provided
     /// functions and the required signature.
