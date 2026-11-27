@@ -768,15 +768,14 @@ public:
   /// to-be-recorded analysis lists such a parameter as written, or, without
   /// its summary of \p FD, any such parameter counts.
   bool writesThroughValueParam(const clang::FunctionDecl* FD) const;
-  void addFunctionModifiedParams(const clang::FunctionDecl* FD,
-                                 const ParamSet& params) {
-    m_TbrRunInfo.m_ModifiedParams[FD] = params;
-  }
   ParamInfo& getUsedParams() const { return m_TbrRunInfo.m_UsedParams; }
   void addFunctionUsedParams(const clang::FunctionDecl* FD,
                              const ParamSet& params) {
     m_TbrRunInfo.m_UsedParams[FD] = params;
   }
+  /// Whether the planner gave it what the derivatives of its callees read
+  /// and write (DiffCollector::giveCalleeSummaries), for its TBR.
+  bool CalleeSummariesGiven = false;
   void addVariedDecl(const clang::VarDecl* init) {
     m_ActivityRunInfo.VariedDecls.insert(init);
   }
@@ -1036,6 +1035,13 @@ public:
     /// parameters, from the access layer, and what the pullback of each
     /// callee reads of them (calleePullbackReads).
     void giveCalleeSummaries(DiffRequest& R, const clang::FunctionDecl* Def);
+    /// Runs TBR on \p R, which differentiates \p FD, with its callee
+    /// summaries. \returns what R reads of FD's parameters, the summary the
+    /// TBR of FD's callers takes, and keeps it for them.
+    ParamSet analyzeTBR(DiffRequest& R, const clang::FunctionDecl* FD);
+    /// Gives each planned request whose TBR runs when it is derived its
+    /// callee summaries: the one place they come from for those requests.
+    void giveSummariesToPlanned();
     /// The parameters of \p Callee, called at \p Call, whose values or
     /// pointees its pullback reads: those its custom pullback's body reads,
     /// or, when clad generates the pullback, what TBR of \p Callee's body

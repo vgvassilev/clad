@@ -25,7 +25,7 @@
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
 // CHECK-NEXT:         double _r2 = 0.;
-// CHECK-NEXT:         f_pullback(theta_0, theta_1, x, _d_f_x, &_r0, &_r1, &_r2);
+// CHECK-NEXT:         f_pullback(0., theta_1, x, _d_f_x, &_r0, &_r1, &_r2);
 // CHECK-NEXT:         *_d_theta_0 += _r0;
 // CHECK-NEXT:         *_d_theta_1 += _r1;
 // CHECK-NEXT:         *_d_x += _r2;

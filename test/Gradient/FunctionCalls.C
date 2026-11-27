@@ -427,7 +427,7 @@ double fn8(double x, double y) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         char _r1 = 0;
-// CHECK-NEXT:         check_and_return_pullback(x, 'a', "aa", 1 * _t0 * _t1 * y, &_r0, &_r1, "");
+// CHECK-NEXT:         check_and_return_pullback(0., 'a', "aa", 1 * _t0 * _t1 * y, &_r0, &_r1, "");
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:         *_d_y += _t2 * 1 * _t0 * _t1;
 // CHECK-NEXT:     }
@@ -608,13 +608,9 @@ double fn15(double x, double y) {
 }
 
 //CHECK: void fn15_grad(double x, double y, double *_d_x, double *_d_y) {
-//CHECK-NEXT:     double _t0 = y;
 //CHECK-NEXT:     A::constantFn(y += x);
 //CHECK-NEXT:     *_d_y += 1;
-//CHECK-NEXT:     {
-//CHECK-NEXT:         y = _t0;
-//CHECK-NEXT:         *_d_x += *_d_y;
-//CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += *_d_y;
 //CHECK-NEXT: }
 
 double recFun (double x, double y) {
@@ -682,25 +678,23 @@ double fn17 (double x, const double* y) {
 }
 
 //CHECK: void fn17_grad_0(double x, const double *y, double *_d_x) {
-//CHECK-NEXT:     double _t0 = x;
 //CHECK-NEXT:     x = add(x, y);
-//CHECK-NEXT:     double _t1 = x;
+//CHECK-NEXT:     double _t0 = x;
 //CHECK-NEXT:     x = add(x, &x);
 //CHECK-NEXT:     *_d_x += 1;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         x = _t1;
+//CHECK-NEXT:         x = _t0;
 //CHECK-NEXT:         double _r_d1 = *_d_x;
 //CHECK-NEXT:         *_d_x = 0.;
 //CHECK-NEXT:         double _r1 = 0.;
-//CHECK-NEXT:         add_pullback(x, &x, _r_d1, &_r1, _d_x);
+//CHECK-NEXT:         add_pullback(0., &x, _r_d1, &_r1, _d_x);
 //CHECK-NEXT:         *_d_x += _r1;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
-//CHECK-NEXT:         x = _t0;
 //CHECK-NEXT:         double _r_d0 = *_d_x;
 //CHECK-NEXT:         *_d_x = 0.;
 //CHECK-NEXT:         double _r0 = 0.;
-//CHECK-NEXT:         add_pullback(x, y, _r_d0, &_r0);
+//CHECK-NEXT:         add_pullback(0., y, _r_d0, &_r0);
 //CHECK-NEXT:         *_d_x += _r0;
 //CHECK-NEXT:     }
 //CHECK-NEXT: }
@@ -845,7 +839,7 @@ double fn23(double x) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         bool _r1 = false;
-// CHECK-NEXT:         identity_with_bool_pullback(x, true, 1, &_r0, &_r1);
+// CHECK-NEXT:         identity_with_bool_pullback(0., false, 1, &_r0, &_r1);
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }

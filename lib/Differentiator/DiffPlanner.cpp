@@ -384,6 +384,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         TraverseDecl(D);
     }
     m_DeferredDGRs.clear();
+    giveSummariesToPlanned();
     dropUnneededTrackers();
   }
 
@@ -723,7 +724,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           ADC = m_AllAnalysisDC.back().get();
         }
         request.m_AnalysisDC = ADC;
-        giveCalleeSummaries(request, Def);
       }
       // Its callees are planned as a top-level request's are; a pullback's as
       // a gradient's.
@@ -741,6 +741,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     request.EnableTBRAnalysis =
         request.EnableTBRAnalysis && request.m_AnalysisDC != nullptr;
     m_DiffRequestGraph.addNode(request, /*isSource=*/true);
+    giveSummariesToPlanned();
   }
 
   /// The reverse_forw request of a call whose pullback request is \p Pullback.
@@ -768,9 +769,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
   void DiffCollector::giveCalleeSummaries(DiffRequest& R,
                                           const FunctionDecl* Def) {
+    R.CalleeSummariesGiven = true;
     ParamInfo& Modified = R.getModifiedParams();
     ParamInfo& Used = R.getUsedParams();
+    // Its own entry, also under the declaration TBR knows it by, in the
+    // parameters of that declaration.
     Modified[Def] = layerModifiedParams(Def);
+    if (R.Function && R.Function != Def)
+      Modified[R.Function] = layerModifiedParams(R.Function);
     const AccessSummary& S =
         AccessAnalysis::forContext(Def->getASTContext()).get(Def);
     for (const CallSite& CS : S.Calls) {
@@ -785,11 +791,57 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       AnalysisMiss Why = AnalysisMiss::None;
       std::optional<ParamSet> Reads = calleePullbackReads(Callee, CS.Call, Why);
       // Why TBR of R then takes every argument of the call as read. A call
-      // with no argument has none to take.
-      if (!Reads && Why != AnalysisMiss::None && CS.Call->getNumArgs())
+      // with no argument has none to take, and one that does not return, as
+      // __assert_fail, has no reverse sweep to keep them for.
+      if (!Reads && Why != AnalysisMiss::None && CS.Call->getNumArgs() &&
+          !Callee->isNoReturn())
         R.recordMiss(Why, CS.Call->getBeginLoc());
       if (Reads)
         Used[Callee] = *Reads;
+    }
+  }
+
+  ParamSet DiffCollector::analyzeTBR(DiffRequest& R, const FunctionDecl* FD) {
+    const FunctionDecl* Def = FD->getDefinition();
+    giveCalleeSummaries(R, Def);
+    // As the caller knows the function, when that is another declaration.
+    R.getModifiedParams()[FD] = layerModifiedParams(FD);
+    TBRAnalyzer Analyzer(R.m_AnalysisDC, R.getToBeRecorded(),
+                         &R.getModifiedParams(), &R.getUsedParams());
+    Analyzer.Analyze(R);
+    ParamSet& Reads = R.getUsedParams()[R.Function];
+    // The pullback re-runs the function from the caller's values. It reads
+    // nothing of a pointee the function writes before it reads it, so the
+    // caller need not restore that pointee.
+    const AccessSummary& S =
+        AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+    for (unsigned I = 0, E = Def->getNumParams(); I != E && !S.Recursive; ++I) {
+      const ParmVarDecl* DP = Def->getParamDecl(I);
+      if (DP->getType()->isPointerType() && S.pointee(S.In, DP).Empty)
+        Reads.erase(R.Function->getParamDecl(I));
+    }
+    // In FD's own parameters, which the TBR of its callers asks about.
+    ParamSet Out;
+    for (const ParmVarDecl* P : Reads)
+      Out.insert(P && P->getFunctionScopeIndex() < FD->getNumParams()
+                     ? FD->getParamDecl(P->getFunctionScopeIndex())
+                     : P);
+    m_UsedSummaries[FD] = Out;
+    return Out;
+  }
+
+  void DiffCollector::giveSummariesToPlanned() {
+    for (DiffRequest& N : m_DiffRequestGraph.getNodes()) {
+      if (N.CalleeSummariesGiven || N.HasTbrAnalysisRun() ||
+          !N.EnableTBRAnalysis || !N.Function ||
+          (N.Mode != DiffMode::reverse && N.Mode != DiffMode::pullback &&
+           N.Mode != DiffMode::jacobian &&
+           N.Mode != DiffMode::reverse_mode_forward_pass))
+        continue;
+      const FunctionDecl* Def = N.Function->getDefinition();
+      if (!Def || !Def->hasBody())
+        continue;
+      giveCalleeSummaries(N, Def);
     }
   }
 
@@ -873,29 +925,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       R.m_AnalysisDC = m_AllAnalysisDC.back().get();
       R.CustomDerivative = nullptr;
       R.EnableTBRAnalysis = true;
-      giveCalleeSummaries(R, Def);
-      TBRAnalyzer Analyzer(R.m_AnalysisDC, R.getToBeRecorded(),
-                           &R.getModifiedParams(), &R.getUsedParams());
-      Analyzer.Analyze(R);
-      ParamSet Reads = R.getUsedParams()[Def];
-      // The pullback re-runs the function from the caller's values. It reads
-      // nothing of a pointee the function writes before it reads it.
-      const AccessSummary& S =
-          AccessAnalysis::forContext(Def->getASTContext()).get(Def);
-      for (unsigned I = 0, E = Def->getNumParams(); I != E && !S.Recursive;
-           ++I) {
-        const ParmVarDecl* DP = Def->getParamDecl(I);
-        if (DP->getType()->isPointerType() && S.pointee(S.In, DP).Empty)
-          Reads.erase(DP);
-      }
-      // In the callee's own parameters, which the caller's TBR asks about.
-      ParamSet Out;
-      for (const ParmVarDecl* P : Reads)
-        Out.insert(P && P->getFunctionScopeIndex() < Callee->getNumParams()
-                       ? Callee->getParamDecl(P->getFunctionScopeIndex())
-                       : P);
-      m_UsedSummaries[Callee] = Out;
-      return Out;
+      return analyzeTBR(R, Callee);
     };
     std::optional<ParamSet> Out = Compute();
     m_SummariesInProgress.erase(Callee);
@@ -1950,6 +1980,12 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
     if (!m_TbrRunInfo.HasAnalysisRun && !isLambdaCallOperator(Function) &&
         Function->isDefined() && m_AnalysisDC) {
+      // The planner gives every request it plans what the derivatives of its
+      // callees read and write, before anything asks this; without them TBR
+      // would take every call to read and write all its arguments.
+      assert(CalleeSummariesGiven &&
+             "TBR runs before the planner gave the "
+             "callee summaries (giveSummariesToPlanned)");
       TimedAnalysisRegion R("TBR " + BaseFunctionName);
       TBRAnalyzer analyzer(m_AnalysisDC, getToBeRecorded(),
                            &getModifiedParams(), &getUsedParams());
@@ -3587,46 +3623,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
       if (requestTBR) {
         TimedAnalysisRegion R("TBR " + request.BaseFunctionName);
-        ParamInfo& modifiedParams = request.getModifiedParams();
-        ParamInfo& usedParams = request.getUsedParams();
-        // What the function and each callee with a body may write of their
-        // parameters, as the caller sees it: from the access layer. A callee
-        // without a body has no entry, and TBR assumes it writes them all.
-        // What each callee's pullback reads is worked out here when the walk
-        // left none, as for a callee whose parameters are all values, whose
-        // own TBR the walk skips.
-        modifiedParams[FD] = layerModifiedParams(FD);
-        giveCalleeSummaries(request, FD->getDefinition());
-        TBRAnalyzer analyzer(request.m_AnalysisDC, request.getToBeRecorded(),
-                             &modifiedParams, &usedParams);
-        analyzer.Analyze(request);
-        // The pullback re-runs the function from the caller's values. It
-        // reads nothing of a pointee the function writes before it reads it,
-        // so the caller need not restore that pointee.
-        if (const FunctionDecl* Def = FD->getDefinition())
-          if (Def->hasBody()) {
-            const AccessSummary& S =
-                AccessAnalysis::forContext(Def->getASTContext()).get(Def);
-            for (unsigned I = 0, E = FD->getNumParams(); I != E && !S.Recursive;
-                 ++I) {
-              const ParmVarDecl* DP = Def->getParamDecl(I);
-              if (DP->getType()->isPointerType() && S.pointee(S.In, DP).Empty)
-                usedParams[FD].erase(FD->getParamDecl(I));
-            }
-          }
-        m_UsedSummaries[FD] = usedParams[FD];
-        if (modifiedParams[FD].empty())
+        analyzeTBR(request, FD);
+        if (request.getModifiedParams()[FD].empty())
           shouldUseRestoreTracker = false;
-        Saved.get()->addFunctionModifiedParams(FD, modifiedParams[FD]);
-        Saved.get()->addFunctionUsedParams(FD, usedParams[FD]);
-      } else if (request.EnableTBRAnalysis &&
-                 (request.Mode == DiffMode::pullback ||
-                  request.Mode == DiffMode::reverse) &&
-                 FD->getDefinition() && FD->getDefinition()->hasBody()) {
-        // TBR runs on it when it is derived, out of shouldBeRecorded(): it
-        // needs what the pullbacks of its callees read and write as much.
-        request.getModifiedParams()[FD] = layerModifiedParams(FD);
-        giveCalleeSummaries(request, FD->getDefinition());
       }
 
       if (request.Mode == DiffMode::hessian ||
