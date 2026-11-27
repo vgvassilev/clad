@@ -230,8 +230,8 @@ double t15(const double* x) {
   return r;
 }
 
-// The same container, not classified: data() is a call TBR knows nothing
-// about, so the elements it may write are recorded.
+// The same container, not classified: data() is followed into its body,
+// which returns e without reading it, so nothing is recorded either.
 struct Raw {
   double e[2];
   double* data() { return e; }
@@ -321,8 +321,8 @@ double t7(const double* x) {
 // CHECK: fillfrom(k.size(), x, {{.*}});
 
 // CHECK: void t16_grad(const double *x, double *_d_x) {
-// CHECK: clad::record_range(_rec0, k.data(), 2UL);
-// CHECK-NEXT: fillfrom(2, x, {{.*}});
+// CHECK-NOT: record_range
+// CHECK: fillfrom(2, x, {{.*}});
 
 // CHECK: void t18_grad(const double *x, double *_d_x) {
 // CHECK: clad::record_range(_rec0, k.begin(), 2UL);

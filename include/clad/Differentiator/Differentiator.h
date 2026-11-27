@@ -26,6 +26,7 @@
 #include "Matrix.h"
 #include "NumericalDiff.h"
 #include "RestoreTracker.h"
+#include "SkippedStoreCheck.h"
 #include "Tape.h"
 
 #include <array>
@@ -1121,6 +1122,27 @@ template <class T> std::false_type is_range(...);
     return CladFunction<
         DerivedFnType>(derivedFn /* will be replaced by estimation code*/,
                        code);
+  }
+
+  /// Generates the checked clone of \p f: the same function, with every load
+  /// and store it and the functions it calls make checked against the access
+  /// summary clad's analysis computed for each of them. A violation is
+  /// printed to stderr and counted in clad::access_check::Violations. The
+  /// runtime is in clad/Differentiator/AccessCheck.h, which a program that
+  /// uses this includes.
+  ///
+  /// \param[in] f the function to check, a free function with a body.
+  /// \returns `CladFunction` object whose execute runs the checked clone.
+  template <typename ArgSpec = const char*, typename F,
+            typename DerivedFnType = F,
+            typename = typename std::enable_if<
+                !std::is_class<remove_reference_and_pointer_t<F>>::value>::type>
+  constexpr CladFunction<DerivedFnType> __attribute__((annotate("A")))
+  check_access(F f, ArgSpec args = "",
+               DerivedFnType derivedFn = static_cast<DerivedFnType>(nullptr),
+               const char* code = "") {
+    return CladFunction<DerivedFnType>(
+        derivedFn /* will be replaced by the checked clone*/, code);
   }
 
 #ifdef _OPENMP

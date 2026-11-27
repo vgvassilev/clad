@@ -34,6 +34,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -55,6 +56,7 @@ namespace clad {
 /// The loop analysis lives in lib/, so a request names its results without
 /// seeing how they are built.
 struct FunctionLoopFacts;
+class AccessAnalysis;
 /// The analyses describe what they look for in lib/Differentiator, and a
 /// request only names their verdicts: the enumerators have a fixed underlying
 /// type so that naming them here needs no definition.
@@ -223,6 +225,7 @@ private:
   /// instead of storing. A property of the Function, so worked out once.
   mutable struct RecomputeInfo {
     llvm::SmallPtrSet<const clang::VarDecl*, 8> Locals;
+    llvm::DenseMap<const clang::VarDecl*, AnalysisMiss> Why;
     bool HasAnalysisRun = false;
   } m_RecomputeInfo;
 
@@ -233,6 +236,13 @@ private:
     bool HasAnalysisRun = false;
   } m_UnreadCallInfo;
 
+  /// The stores of outputs the pullback's forward sweep leaves out
+  /// (isDeadOutputStore), worked out once.
+  mutable struct DeadStoreInfo {
+    std::set<const clang::Stmt*> Dead;
+    bool HasAnalysisRun = false;
+  } m_DeadStoreInfo;
+  void findDeadOutputStores() const;
   /// The calls of the primal's body that write their arguments inside a
   /// larger expression. A property of the Function, so worked out once.
   mutable struct CallInExpressionInfo {
@@ -327,19 +337,34 @@ public:
   /// expression has the same value anywhere in the body. Globals do not
   /// qualify: a callee can write them without the body showing it.
   bool readsOnlyUnwrittenParams(const clang::Expr* E) const;
-  /// Whether the function stores only to its own locals and makes no call,
-  /// construction or allocation that could store elsewhere. If so, memory it
-  /// loads from is not changed by the function.
+  /// Whether the function, and what it calls, stores only to its own locals
+  /// and to blocks it allocates, as the access layer finds, and calls
+  /// nothing it cannot see into. If so, memory it loads from is not changed
+  /// by the function.
   bool writesOnlyLocals() const;
   /// Whether the reverse pass can compute the initial value of \p VD, a local
   /// declared in the body of a loop, again when it enters an iteration,
   /// instead of storing it (see findRecomputableLocals).
   bool isRecomputableInLoop(const clang::VarDecl* VD) const;
+  /// Why the reverse sweep does not compute \p VD again, a local declared
+  /// directly in a counted loop's body; None if it does or is no such local.
+  AnalysisMiss whyNotRecomputed(const clang::VarDecl* VD) const;
 
   /// Whether \p S, a statement of the primal's body, is a call whose results
   /// nothing reads, so the forward sweep need not run it. False where the
   /// liveness analysis is off.
   bool isUnreadCall(const clang::Stmt* S) const;
+  /// Whether \p Arg is an argument of a call whose callee leaves what it
+  /// points to as it found it, so that nothing has to put that back.
+  bool calleePutsBack(const clang::Expr* Arg) const;
+  /// Whether \p S, in a pullback, is `p[i] = e` storing an output nothing
+  /// reads: p a __restrict parameter the function does not put back, TBR
+  /// stores nothing for it, and every read of the function that sees the
+  /// store is a term of such a store's right side, which its reverse does
+  /// not need the value of. The forward sweep of the pullback may leave it
+  /// out: a caller that needs what p points to after the pullback puts it
+  /// back itself, as it does for any call writing there.
+  bool isDeadOutputStore(const clang::Stmt* S) const;
   /// Whether \p CE writes its arguments and its value is an operand of
   /// another expression, not a whole statement, an initializer or the
   /// right-hand side of an assignment.
@@ -353,12 +378,22 @@ public:
   /// The extent each parameter of Function is written over, in parameter
   /// order, or empty when there is no Function to look at.
   llvm::ArrayRef<WrittenExtent> getWrittenExtents() const;
+  /// Prints, for each call in this request's function, whether its pullback
+  /// needs saved state and whether the call contributes nothing.
+  void printCallEdges(llvm::raw_ostream& OS) const;
+  /// Whether shouldBeRecorded() answers from TBR's results: TBR is on and has
+  /// run, or can run now. Otherwise its answer says nothing.
+  bool hasRecordedAnswers() const {
+    return EnableTBRAnalysis &&
+           (m_TbrRunInfo.HasAnalysisRun || m_AnalysisDC != nullptr);
+  }
 
   /// Files what an analysis looked for at \p At and did not find.
   ///
   /// The same record twice is a data-flow analysis reaching the same
   /// statement again, not two things to report, so the second is dropped.
-  void recordMiss(AnalysisMiss M, clang::SourceLocation At) const;
+  void recordMiss(AnalysisMiss M, clang::SourceLocation At,
+                  const clang::Stmt* S = nullptr) const;
   llvm::ArrayRef<AnalysisMissRecord> getAnalysisMisses() const;
 
   /// Function to be differentiated.
@@ -407,6 +442,10 @@ public:
   /// reverse_forw hands it no pullback_state and shapes no adjoint buffer. The
   /// forward sweep may leave such a call out when nothing reads its results.
   std::set<const clang::Expr*> ReplayableCalls;
+  /// Whether clad plans this derivative after it generates the function it
+  /// differentiates, or one that calls it, which leaves the activity and the
+  /// useful analyses off for it.
+  bool Nested = false;
   /// Calls in this function that have a user-provided pullback but no
   /// reverse_forw. The pullback may not re-execute the callee, so the caller
   /// saves and restores the memory the call writes.
@@ -499,6 +538,9 @@ public:
   /// A flag specifying whether this differentiation is to be used
   /// for error estimation.
   bool EnableErrorEstimation = false;
+  /// Whether the reverse sweep checks, at run time, that each value it reads
+  /// is the one the forward sweep had (-fcheck-tbr).
+  bool CheckTBR = false;
   /// Assemble the hessian from hessian-vector products -- one pushforward of
   /// the function and one pullback of it -- instead of one second-order
   /// function per direction. The planner decides this (and schedules the
@@ -754,6 +796,9 @@ public:
   /// another direction -- as the hessian reuses one forward request per row --
   /// has to be analyzed from scratch.
   void resetActivityInfo() const { m_ActivityRunInfo = ActivityRunInfo(); }
+  /// Drops what varied analysis found of the calls, for an analysis that
+  /// replaces it.
+  void clearCallActivity() const { m_ActivityRunInfo.VariedCalls.clear(); }
 
   /// Widens what the analyses found of this request with what they found of
   /// \p other, an equal request planned for another call. The two compare
@@ -843,13 +888,45 @@ public:
     /// each get a walk: what it records goes to the request walked.
     std::vector<DiffRequest> m_Traversed;
 
-    /// What each function TBR analysed so far writes and reads of its
-    /// parameters. That depends on the function alone, and a request that
+    /// What each function TBR analysed so far reads of its parameters (what
+    /// it writes comes from the access layer). That depends on the function
+    /// alone, and a request that
     /// was not walked -- a recursive call met inside the walk of an equal
     /// request -- has no other way to learn it of the functions it calls:
     /// each analysis starts from those of its direct callees.
-    ParamInfo m_ModifiedSummaries;
     ParamInfo m_UsedSummaries;
+    /// The functions calleePullbackReads is working out, against a call
+    /// cycle.
+    std::set<const clang::FunctionDecl*> m_SummariesInProgress;
+
+    /// The memory accesses of each function, for the cross-check against the
+    /// analyses below and for the call-edge queries.
+    std::unique_ptr<AccessAnalysis> m_Access;
+    /// A call whose callee got a reverse_forw with a restore_tracker.
+    struct TrackerSite {
+      const clang::FunctionDecl* Callee;
+      const clang::CallExpr* Call;
+      const clang::FunctionDecl* Caller;
+      DiffMode CallerMode;
+    };
+    std::vector<TrackerSite> m_TrackerSites;
+    /// How many of m_TrackerSites the last dropUnneededTrackers() saw.
+    size_t m_TrackerSitesSeen = 0;
+    /// Drops the restore_tracker of each reverse_forw that no call needs it
+    /// for. A tracker puts back what the callee overwrote. Nothing needs that
+    /// when the callee writes each pointee before it reads it (its pullback
+    /// replays it from the other inputs), and TBR records none of the
+    /// overwritten arguments at any call (no caller reverse reads the old
+    /// values). Decided over all calls planned so far, so it is redone after
+    /// each walk.
+    void dropUnneededTrackers();
+    std::set<const clang::FunctionDecl*> m_AccessChecked;
+    /// Compares the access layer with collectWrittenVars, the written extents
+    /// and the global-access collector for \p R's function, and reports the
+    /// call edges that need no saved state or contribute nothing. Runs only
+    /// when /tmp/clad-access-check.on exists; writes to
+    /// /tmp/clad-access-check.log.
+    void crossCheckAccess(const DiffRequest& R);
 
     /// The globals a function's own body reads and assigns, and the functions
     /// it calls directly.
@@ -903,6 +980,7 @@ public:
     DiffCollector(DiffInterval& Interval, const CheckpointPragmas& Pragmas,
                   clad::DynamicGraph<DiffRequest>& requestGraph, clang::Sema& S,
                   Options& opts, OwnedAnalysisContexts& AllAnalysisDC);
+    ~DiffCollector();
     /// Run the static planning pass over a group of top-level declarations,
     /// populating the request graph. A no-op when the clad-enabled interval is
     /// empty. Re-entrant calls (e.g. module decls deserialized during a
@@ -952,6 +1030,21 @@ public:
     /// Plans \p request as a top-level request is planned: what it calls
     /// first, then itself.
     void PlanAsTopMost(DiffRequest& request);
+    /// Gives \p R, a request for \p Def whose TBR runs lazily on a body the
+    /// static walk did not plan, what the walk gives a planned one: what
+    /// \p Def and each function it calls with a body may write of their
+    /// parameters, from the access layer, and what the pullback of each
+    /// callee reads of them (calleePullbackReads).
+    void giveCalleeSummaries(DiffRequest& R, const clang::FunctionDecl* Def);
+    /// The parameters of \p Callee, called at \p Call, whose values or
+    /// pointees its pullback reads: those its custom pullback's body reads,
+    /// or, when clad generates the pullback, what TBR of \p Callee's body
+    /// finds. None when neither can be seen, a body missing or calling what
+    /// the layer cannot see into: TBR then takes every parameter as read, and
+    /// \p Why says why.
+    std::optional<ParamSet>
+    calleePullbackReads(const clang::FunctionDecl* Callee,
+                        const clang::CallExpr* Call, AnalysisMiss& Why);
     /// Walks the body of the function of \p request, once for each request.
     bool TraverseFunctionDeclOnce(const DiffRequest& request);
     /// Records in \p request the operator[] calls in its body whose custom

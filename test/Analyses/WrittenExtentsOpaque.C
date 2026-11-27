@@ -28,7 +28,8 @@ void inner(int n, double* out) {
 // CHECK: written-extent: inner: n = none
 // CHECK-NEXT: written-extent: inner: out = [0, n)
 
-// `out` is written only inside inner, so its extent is not visible here.
+// `out` is also written inside inner, whose own extent [0, n) maps to this
+// function's n at the call.
 void viaCall(int n, const double* x, double* out) {
   for (int i = 0; i < n; i++)
     out[i] = x[i];
@@ -36,7 +37,7 @@ void viaCall(int n, const double* x, double* out) {
 }
 // CHECK: written-extent: viaCall: n = none
 // CHECK-NEXT: written-extent: viaCall: x = none
-// CHECK-NEXT: written-extent: viaCall: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-4]])
+// CHECK-NEXT: written-extent: viaCall: out = [0, n)
 
 // The same call shape, but the buffer handed over belongs to this function, so
 // nothing the callee does to it can reach `out`, and neither can the writes
@@ -71,6 +72,21 @@ void bump(double& r) { r = r + 1; }
 void viaReference(double* out) { bump(out[0]); }
 // CHECK: written-extent: viaReference: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-1]])
 
+// Only some runs of the callee write p[2], so it proves nothing about p's
+// length, and its extent stays unknown. The call writes inside an extent the
+// callee does not have, so the caller's is unknown too, rather than the
+// [0, 3) that the hull of the callee's writes would claim.
+void condCallee(bool c, double* p) {
+  p[0] = 1;
+  if (c)
+    p[2] = 3;
+}
+// CHECK: written-extent: condCallee: c = none
+// CHECK-NEXT: written-extent: condCallee: p = unknown (two writes here cover ranges that are not one range at line [[@LINE-3]])
+void viaCondCall(bool c, double* out) { condCallee(c, out); }
+// CHECK: written-extent: viaCondCall: c = none
+// CHECK-NEXT: written-extent: viaCondCall: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-2]])
+
 double f(const double* x) {
   double a[3] = {0, 0, 0};
   double b[3] = {0, 0, 0};
@@ -81,6 +97,8 @@ double f(const double* x) {
     box.v[i] = x[i];
   viaMemberCall(&box);
   viaReference(a);
+  double c[3] = {0, 0, 0};
+  viaCondCall(x[0] > 0, c);
   return a[0] * a[0] + a[1] * a[1] + a[2] * a[2] + b[0] + b[1] + b[2] +
          box.v[0];
 }
@@ -100,6 +118,6 @@ int main() {
 
 // What the same refusal reads like when the user asks about it: the cost is
 // on the write, and the note says what a caller would have needed.
-// CHECK-WHY: WrittenExtentsOpaque.C:[[# @LINE - 68]]:12: remark: 'out': clad watches every address written here instead of copying one range
+// CHECK-WHY: WrittenExtentsOpaque.C:[[# @LINE - 55]]:30: remark: 'b': clad watches every address written here instead of copying one range
 // CHECK-WHY: note: this writes through a pointer that cannot be traced back to a parameter
 // CHECK-WHY: note: to avoid this, make it a bounded write (CLAD1003)

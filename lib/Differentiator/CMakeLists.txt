@@ -62,11 +62,13 @@ llvm_add_library(cladDifferentiator
   Options.cpp
   PushForwardModeVisitor.cpp
   ReverseModeForwPassVisitor.cpp
+  AccessCheckVisitor.cpp
   ReverseModeVisitor.cpp
   ReverseModeVisitorEnzyme.cpp
   ReverseModeVisitorLambda.cpp
   ReverseModeVisitorOpenMP.cpp
   TBRAnalyzer.cpp
+  TBRCheckHandler.cpp
   Timers.cpp
   StmtClone.cpp
   UsefulAnalyzer.cpp
@@ -76,6 +78,8 @@ llvm_add_library(cladDifferentiator
   VisitorBase.cpp
   VisitorBaseLambda.cpp
   LivenessAnalyzer.cpp
+  AccessAnalysis.cpp
+  RestoreAnalysis.cpp
   LoopAnalyzer.cpp
   ${version_inc}
   )

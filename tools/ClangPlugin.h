@@ -156,10 +156,16 @@ class CladExternalSource : public clang::ExternalSemaSource {
       /// were written on no line at all.
       const clang::FunctionDecl* Original = nullptr;
       clang::SourceLocation RequestedAt;
+      /// The call that asked for it, which may be in a derivative clad
+      /// generated, where its own location says nothing.
+      const clang::Stmt* RequestedBy = nullptr;
       /// Whether the to-be-recorded analysis ran, which decides the reason a
       /// remark gives for a value being kept.
       bool AnalysisRan = false;
       DiffMode Mode = DiffMode::unknown;
+      /// Whether the activity and the useful analyses ran, and whether clad
+      /// planned it after it generated the function it differentiates.
+      bool VariedRan = false, UsefulRan = false, Nested = false;
     };
 
     /// The derivatives produced here, in the order they were produced.
@@ -302,6 +308,10 @@ class CladExternalSource : public clang::ExternalSemaSource {
     /// Reports what an analysis left behind, at the generated code it left it
     /// in.
     void emitAnalysisRemarks(const Generated& G);
+    void emitNotRunRemarks(const Generated& G);
+    /// Notes where \p G was asked for: in the printout of the derivative the
+    /// call is in, else where the call is written.
+    void noteRequested(const Generated& G);
 
     void ProcessTopLevelDecl(clang::Decl* D) {
       DelayedCallInfo DCI{CallKind::HandleTopLevelDecl, D};

@@ -13,7 +13,10 @@ enum class DiffMode {
   hessian,
   hessian_diagonal,
   jacobian,
-  reverse_mode_forward_pass
+  reverse_mode_forward_pass,
+  /// Not a derivative: the function itself, with each memory access checked
+  /// against its access summary (clad::check_access).
+  access_check
 };
 
 /// Convert enum value to string.
@@ -39,6 +42,8 @@ inline const char* DiffModeToString(DiffMode mode) {
     return "jacobian";
   case DiffMode::reverse_mode_forward_pass:
     return "reverse_forw";
+  case DiffMode::access_check:
+    return "access_check";
   default:
     return "unknown";
   }

@@ -29,7 +29,7 @@ void boundViaCallee(int d, double* out) {
     out[i] = out[i] * out[i];
 }
 // CHECK: written-extent: boundViaCallee: d = none
-// CHECK-NEXT: written-extent: boundViaCallee: out = unknown (no counted loop steps the index of this write at line [[@LINE-3]])
+// CHECK-NEXT: written-extent: boundViaCallee: out = unknown (the bound is neither a parameter nor a constant, so a caller cannot work it out at line [[@LINE-3]])
 
 double f(double x) {
   double a[8] = {x, x, x, x, x, x, x, x};

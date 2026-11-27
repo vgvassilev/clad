@@ -771,6 +771,24 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// For an expr E, decides if we should recompute it or store it.
     /// This is the central point for checkpointing.
     bool ShouldRecompute(const clang::Expr* E, const clang::ASTContext& C);
+
+    /// Debugging aid for the memory a derivative keeps. Each site that keeps
+    /// an arithmetic value \p E per iteration, on a tape or in a
+    /// restore_tracker, gets the next number. Under CLAD_STORE_SITES set
+    /// when clad runs, the number is printed with \p Kind, the function
+    /// \p Fn and \p E. Returns whether the site is the one CLAD_POISON_SITE
+    /// names, which keeps a poisoned value instead (clad::poisoned_value,
+    /// clad::store_poisoned): a run whose result does not change shows the
+    /// site keeps memory nothing needs.
+    bool poisonStoreSite(const clang::Expr* E, const char* Kind,
+                         llvm::StringRef Fn, const clang::ASTContext& C);
+
+    /// Under CLAD_STORE_BYTES set when clad runs, what to call the site that
+    /// keeps \p E per iteration, of any type, in clad::counted_store: \p Kind,
+    /// the function \p Fn, \p E and its type. Empty otherwise.
+    std::string countedStoreSite(const clang::Expr* E, const char* Kind,
+                                 llvm::StringRef Fn,
+                                 const clang::ASTContext& C);
     /// For an expr E, decides if it is useful to store it in a temporary
     /// variable and replace E's further usage by a reference to that variable
     /// to avoid recomputation.
@@ -795,14 +813,6 @@ clang::Sema::SemaDiagnosticBuilder diag(
     bool isCUDABuiltinVariable(const clang::Expr* E,
                                const clang::ASTContext& Context);
 
-    /// Adds to \p Written every variable \p S may write. "Write" is meant
-    /// broadly, as anything that can change a value: an assignment, an
-    /// increment, a taken address, or a bind to a non-const reference.
-    /// Over-approximates on purpose -- callers ask whether a variable is
-    /// provably left alone, and a name that only might be written is no use
-    /// to them.
-    void collectWrittenVars(clang::Stmt* S,
-                            std::set<const clang::VarDecl*>& Written);
     } // namespace utils
     } // namespace clad
 

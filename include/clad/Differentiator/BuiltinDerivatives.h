@@ -61,6 +61,14 @@ ValueAndPushforward<T, U> make_value_and_pushforward(T value, U pushforward) {
   return {value, pushforward};
 }
 
+/// \p X with its pushforward left out, for a record of it whose reader needs
+/// only the value: what computed the pushforward then has no other use.
+template <typename T, typename U>
+CUDA_HOST_DEVICE ValueAndPushforward<T, U>
+keep_value(const ValueAndPushforward<T, U>& X) {
+  return {X.value, U()};
+}
+
 template <typename T, typename U> struct ValueAndAdjoint {
   T value;
   U adjoint;

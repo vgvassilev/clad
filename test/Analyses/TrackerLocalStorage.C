@@ -20,11 +20,13 @@
 
 // Nothing records that storage: with the records dead, the nested call has no
 // reason to go through a reverse_forw at all, so it is emitted as the primal.
-// Storage the caller can still see -- `*err` -- is recorded as before.
+// `*err`, the storage the caller can still see, is only assigned, and the
+// pullback assigns it again from the same values: nothing records it either.
 // CHECK: void innerAddrOf_reverse_forw(
 // CHECK-NOT: twice_reverse_forw
 // CHECK: twice(2, x, {{.*}});
-// CHECK: _tracker0.store(*err);
+// CHECK-NOT: _tracker0.store(*err);
+// CHECK: *err = s * squaresum(
 
 void twice(int n, const double* x, double* out) {
   for (int i = 0; i < n; i++)

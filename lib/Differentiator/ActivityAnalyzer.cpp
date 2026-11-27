@@ -1,5 +1,5 @@
 #include "ActivityAnalyzer.h"
-#include "AnalysisBase.h"
+#include "AccessAnalysis.h"
 
 #include "clad/Differentiator/CladUtils.h"
 
@@ -7,538 +7,258 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/OperationKinds.h"
+#include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
-#include "clang/AST/StmtCXX.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/LLVM.h"
 
-#include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
 
-#include <cstddef>
-#include <memory>
+#include <algorithm>
+#include <functional>
 #include <set>
-#include <utility>
+#include <vector>
 
 using namespace clang;
 
 namespace clad {
 
 void VariedAnalyzer::Analyze() {
-  m_BlockData.resize(m_AnalysisDC->getCFG()->size());
-  // Set current block ID to the ID of entry the block.
+  // What the request holds before: the inputs it is seeded with, and what
+  // its callers found varied.
+  const std::set<const VarDecl*> BaseDecls = m_DiffReq.getVariedDecls();
+  const std::set<const Stmt*> BaseStmts = m_ResSet;
+  const FunctionDecl* FD = m_DiffReq.Function;
+  const FunctionDecl* Def = FD ? FD->getDefinition() : nullptr;
+  if (!Def || !Def->hasBody())
+    return;
+  ASTContext& C = Def->getASTContext();
+  const AccessSummary& S = AccessAnalysis::forContext(C).get(Def);
 
-  CFGBlock& entry = m_AnalysisDC->getCFG()->getEntry();
-  m_CurBlockID = entry.getBlockID();
+  // The inputs that vary: the parameters seeded, by position, since the
+  // request may name another declaration of the function, and the object
+  // of a method other than a constructor.
+  std::set<const VarDecl*> Seeds;
+  for (unsigned I = 0, N = Def->getNumParams(); I != N; ++I)
+    if (BaseDecls.count(Def->getParamDecl(I)) ||
+        BaseDecls.count(FD->getParamDecl(I)))
+      Seeds.insert(Def->getParamDecl(I));
+  const auto* MD = dyn_cast<CXXMethodDecl>(Def);
+  bool ThisSeeded = MD && MD->isInstance() && !isa<CXXConstructorDecl>(Def);
+  auto seeded = [&](const Loc& L) {
+    if (L.K == Loc::Unknown)
+      return !Seeds.empty() || ThisSeeded;
+    if (!L.VD)
+      return ThisSeeded && L.K != Loc::Var;
+    return Seeds.count(L.VD) != 0 && L.K != Loc::Heap;
+  };
+  std::vector<bool> V = AccessAnalysis::variedEvents(S, seeded);
 
-  m_BlockData[m_CurBlockID] = std::make_unique<VarsData>();
-
-  const auto* MD = dyn_cast<CXXMethodDecl>(m_DiffReq.Function);
-  if (MD && !MD->isStatic()) {
-    VarData& thisData = getCurBlockVarsData()[nullptr];
-    thisData = VarData(MD->getThisType(), /*forceInit=*/true);
-    if (!isa<CXXConstructorDecl>(m_DiffReq.Function))
-      setIsRequired(&thisData);
-  }
-
-  for (const auto* i : m_DiffReq.getVariedDecls()) {
-    addVar(i, /*forceInit=*/true);
-    setIsRequired(getVarDataFromDecl(i));
-  }
-
-  if (const auto* CD = dyn_cast<CXXConstructorDecl>(m_DiffReq.Function))
-    for (auto* CI : CD->inits())
-      TraverseStmt(CI->getInit());
-
-  auto paramsRef = m_DiffReq.Function->parameters();
-  // If parameter was not marked as varied, add it's VarData and mark
-  // non-varied.
-  for (const auto& par : paramsRef) {
-    if (m_DiffReq.getVariedDecls().find(par) ==
-        m_DiffReq.getVariedDecls().end()) {
-      addVar(par, /*forceInit=*/true);
-      setIsRequired(getVarDataFromDecl(par), /*isReq=*/false);
-    }
-  }
-
-  // Add the entry block to the queue.
-  m_CFGQueue.insert(m_CurBlockID);
-  // Visit CFG blocks in the queue until it's empty.
-  while (!m_CFGQueue.empty()) {
-    auto IDIter = std::prev(m_CFGQueue.end());
-    m_CurBlockID = *IDIter;
-    m_CFGQueue.erase(IDIter);
-    CFGBlock& nextBlock = *getCFGBlockByID(m_AnalysisDC, m_CurBlockID);
-    AnalyzeCFGBlock(nextBlock);
-  }
-}
-
-bool VariedAnalyzer::TraverseCXXDefaultArgExpr(CXXDefaultArgExpr* E) {
-  // RecursiveASTVisitor skips the underlying default expression unless
-  // shouldVisitImplicitCode() is enabled.
-  return TraverseStmt(E->getExpr());
-}
-
-bool VariedAnalyzer::TraverseCXXDefaultInitExpr(CXXDefaultInitExpr* E) {
-  // RecursiveASTVisitor skips the underlying default initializer unless
-  // shouldVisitImplicitCode() is enabled.
-  return TraverseStmt(E->getExpr());
-}
-
-void VariedAnalyzer::TraverseAllStmtInsideBlock(const CFGBlock& block) {
-  for (const clang::CFGElement& Element : block) {
-    if (Element.getKind() == clang::CFGElement::Statement) {
-      const clang::Stmt* S = Element.castAs<clang::CFGStmt>().getStmt();
-      // The const_cast is inevitable, since there is no
-      // ConstRecusiveASTVisitor.
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-      TraverseStmt(const_cast<clang::Stmt*>(S));
-    }
-  }
-}
-void VariedAnalyzer::AnalyzeCFGBlock(const CFGBlock& block) {
-  // Visit all the statements inside the block.
-  TraverseAllStmtInsideBlock(block);
-
-  for (clang::CFGBlock::AdjacentBlock succ : block.succs()) {
-    if (!succ)
+  // What varies: the locations of varied events, the variables they are,
+  // and the expressions they are attributed to.
+  std::set<Loc> VariedLocs;
+  std::set<const VarDecl*> Decls;
+  std::set<const Stmt*> Exprs;
+  for (unsigned I = 0, N = S.Events.size(); I != N; ++I) {
+    if (!V[I])
       continue;
-    while (succ->empty() && succ->succ_size() == 1)
-      succ = *succ->succ_begin();
-    auto& succData = m_BlockData[succ->getBlockID()];
-
-    // Create VarsData for the succ branch if it hasn't been done previously.
-    // If the successor doesn't have a VarsData, assign it and attach the
-    // current block as previous.
-    if (!succData) {
-      succData = std::make_unique<VarsData>();
-      succData->m_Prev = m_BlockData[block.getBlockID()].get();
-    }
-    if (succData->m_Prev == m_BlockData[block.getBlockID()].get()) {
-      m_CFGQueue.insert(succ->getBlockID());
-    } else {
-      if (const Stmt* TS = succ->getTerminatorStmt())
-        if (isa<CXXForRangeStmt>(TS) || isa<ForStmt>(TS) ||
-            isa<WhileStmt>(TS) || isa<DoStmt>(TS))
-          TraverseAllStmtInsideBlock(*succ);
-      if (merge(succData.get(), m_BlockData[block.getBlockID()].get()))
-        m_CFGQueue.insert(succ->getBlockID());
-    }
+    const AccessEvent& E = S.Events[I];
+    VariedLocs.insert(E.L);
+    if (E.L.VD)
+      Decls.insert(E.L.VD);
+    if (E.At)
+      Exprs.insert(E.At);
   }
-}
-
-void VariedAnalyzer::addVariedDeclWithAliases(const VarDecl* VD) {
-  llvm::SmallVector<const VarDecl*, 4> worklist{VD};
-  // What has been queued already. Two pointers initialised from the same
-  // variable reconverge on it, so a declaration can be reached by more than
-  // one path; admitting each one once is what bounds the walk.
-  llvm::SmallPtrSet<const VarDecl*, 4> seen{VD};
-  while (!worklist.empty()) {
-    const VarDecl* cur = worklist.pop_back_val();
-    m_DiffReq.addVariedDecl(cur);
-    // setIsRequired already walks a REF_TYPE's targets to set their varied
-    // bit; this walks the same edges to reach the request's varied-decl set,
-    // which is what decides whether a declaration is given an adjoint.
-    auto Reached = m_ReachedThrough.find(cur);
-    if (Reached != m_ReachedThrough.end())
-      for (const VarDecl* target : Reached->second)
-        if (seen.insert(target).second)
-          worklist.push_back(target);
-    const VarData* data = getVarDataFromDecl(cur);
-    if (data && data->m_Type == VarData::REF_TYPE)
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-      for (const VarDecl* target : *data->m_Val.m_RefData)
-        if (target && seen.insert(target).second)
-          worklist.push_back(target);
+  // The inputs are varied as they are, before any access.
+  for (const VarDecl* P : Seeds) {
+    VariedLocs.insert(Loc{Loc::Var, P});
+    VariedLocs.insert(Loc{Loc::Pointee, P});
   }
-}
-
-void VariedAnalyzer::setVaried(const clang::Expr* E, bool isVaried) {
-  llvm::SmallVector<ProfileID, 2> IDSequence;
-  const VarDecl* VD = nullptr;
-  bool sequenceFound = getIDSequence(E, VD, IDSequence);
-  std::set<const clang::VarDecl*> vars;
-  if (sequenceFound)
-    vars.insert(VD);
-  else if (isVaried)
-    getDependencySet(E, vars);
-  // Make sure the current branch has a copy of VarDecl for VD
-  auto& curBranch = getCurBlockVarsData();
-  for (const VarDecl* iterVD : vars) {
-    if (isVaried || sequenceFound) {
-      if (curBranch.find(iterVD) == curBranch.end()) {
-        if (VarData* data = getVarDataFromDecl(iterVD))
-          curBranch[iterVD] = data->copy();
-        else
-          // If this variable was not found in predecessors, add it.
-          addVar(iterVD);
-      }
-
-      VarData* data = getVarDataFromDecl(iterVD);
-      setIsRequired(data, isVaried, IDSequence);
-    }
-  }
-}
-
-bool VariedAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
-  Expr* L = BinOp->getLHS();
-  Expr* R = BinOp->getRHS();
-  const auto opCode = BinOp->getOpcode();
-  if (BinOp->isAssignmentOp()) {
-    m_Varied = false;
-    TraverseStmt(R);
-    m_Marking = true;
-    TraverseStmt(L);
-    m_Marking = false;
-    // `p = a` and `b.p = a` make p and b reach a, as an initializer does:
-    // writing through them then writes a. What they reached before, they
-    // may still.
-    const Expr* Root = L->IgnoreParenImpCasts();
-    while (const auto* ME = dyn_cast<MemberExpr>(Root))
-      Root = ME->getBase()->IgnoreParenImpCasts();
-    const auto* RootRef = dyn_cast<DeclRefExpr>(Root);
-    const auto* RootVD =
-        RootRef ? dyn_cast<VarDecl>(RootRef->getDecl()) : nullptr;
-    QualType LTy = L->getType();
-    if (opCode == BO_Assign && RootVD &&
-        (LTy->isPointerType() || LTy->isArrayType())) {
-      std::set<const VarDecl*> Named;
-      getDependencySet(R, Named);
-      for (const VarDecl* N : Named)
-        if (N && N != RootVD &&
-            (N->getType()->isArrayType() || N->getType()->isPointerType()))
-          m_ReachedThrough[RootVD].insert(N);
-    }
-  } else if (opCode == BO_Add || opCode == BO_Sub || opCode == BO_Mul ||
-             opCode == BO_Div) {
-    TraverseStmt(L);
-    TraverseStmt(R);
-  }
-  return false;
-}
-
-bool VariedAnalyzer::TraverseCompoundAssignOperator(
-    clang::CompoundAssignOperator* CAO) {
-  VariedAnalyzer::TraverseBinaryOperator(CAO);
-  return false;
-}
-
-bool VariedAnalyzer::TraverseConditionalOperator(ConditionalOperator* CO) {
-  TraverseStmt(CO->getCond());
-  TraverseStmt(CO->getTrueExpr());
-  TraverseStmt(CO->getFalseExpr());
-  return false;
-}
-bool VariedAnalyzer::TraverseCXXOperatorCallExpr(
-    clang::CXXOperatorCallExpr* CE) {
-  FunctionDecl* FD = CE->getDirectCallee();
-  const auto* MD = dyn_cast<CXXMethodDecl>(FD);
-  bool isMethodOperatorCall = MD && isa<CXXOperatorCallExpr>(CE);
-  Expr* baseOriginalE = CE->getArg(0);
-  bool hasVariedArg = false;
-  bool variedBefore = m_Varied;
-
-  for (std::size_t i = static_cast<std::size_t>(isMethodOperatorCall),
-                   e = CE->getNumArgs();
-       i != e; ++i) {
-    Expr* arg = CE->getArg(i);
-    const auto* PVD =
-        FD->getParamDecl(i - static_cast<unsigned long>(isMethodOperatorCall));
-
-    m_Varied = false;
-    TraverseStmt(arg);
-    if (m_Varied) {
-      hasVariedArg = true;
-      markExpr(arg);
-      m_DiffReq.addVariedDecl(PVD);
-    }
-  }
-
-  if (hasVariedArg || variedBefore) {
-    m_Varied = true;
-    m_Marking = true;
-  }
-
-  TraverseStmt(baseOriginalE);
-
-  m_Varied = false;
-  m_Marking = false;
-
-  m_Varied = hasVariedArg || variedBefore || m_DiffReq.isVaried(baseOriginalE);
-  return false;
-}
-
-bool VariedAnalyzer::TraverseCUDAKernelCallExpr(CUDAKernelCallExpr* KCE) {
-  return TraverseCallExpr(KCE);
-}
-
-bool VariedAnalyzer::TraverseCallExpr(CallExpr* CE) {
-  if (utils::isNoOpDestructorCall(CE))
+  if (ThisSeeded)
+    VariedLocs.insert(Loc{Loc::Pointee, nullptr});
+  // A variable that may point to varied memory is varied: its adjoint points
+  // to that memory's. Until nothing more is found, for a pointer to it.
+  AccessAnalysis::closeOverPointers(S, VariedLocs, Decls);
+  auto namesVaried = [&](const Expr* E) {
+    auto It = S.Lvalues.find(E);
+    if (It == S.Lvalues.end())
+      It = S.Lvalues.find(E->IgnoreParens());
+    if (It == S.Lvalues.end())
+      return false;
+    for (const LvalueTarget& T : It->second)
+      if (T.L.K == Loc::Unknown ? !VariedLocs.empty() : VariedLocs.count(T.L))
+        return true;
     return false;
+  };
 
-  bool variedBefore = m_Varied;
-  bool hasVariedArg = false;
-  FunctionDecl* FD = CE->getDirectCallee();
-  // A call through a function pointer has no declaration to inspect: assume
-  // its arguments and result are varied, and record nothing.
-  if (!FD) {
-    for (Expr* arg : CE->arguments()) {
-      m_Varied = true;
-      m_Marking = true;
-      TraverseStmt(arg);
-      markExpr(arg);
+  // A local reference or pointer varies with what an access through it
+  // reaches; an argument, with what is read in it or named by it.
+  class Walk : public RecursiveASTVisitor<Walk> {
+  public:
+    std::function<void(const Expr*)> OnExpr;
+    std::function<void(const CallExpr*)> OnCall;
+    std::function<void(const CXXConstructExpr*)> OnConstruct;
+    bool shouldVisitImplicitCode() const { return true; }
+    bool VisitExpr(Expr* E) {
+      OnExpr(E);
+      if (const auto* CE = dyn_cast<CallExpr>(E))
+        OnCall(CE);
+      if (const auto* CE = dyn_cast<CXXConstructExpr>(E))
+        OnConstruct(CE);
+      return true;
     }
-    m_Marking = false;
-    m_Varied = true;
-    return false;
-  }
-  bool noHiddenParam = (CE->getNumArgs() == FD->getNumParams());
-  if (noHiddenParam) {
-    MutableArrayRef<ParmVarDecl*> FDparam = FD->parameters();
-    for (std::size_t i = 0, e = CE->getNumArgs(); i != e; ++i) {
-      clang::Expr* arg = CE->getArg(i);
-
-      QualType parType = FDparam[i]->getType();
-      QualType innerMostType = parType;
-
-      while (innerMostType->isPointerType())
-        innerMostType = innerMostType->getPointeeType();
-      m_Varied = false;
-      if ((utils::isArrayOrPointerType(parType) &&
-           !innerMostType.isConstQualified()) ||
-          (parType->isReferenceType() &&
-           !parType.getNonReferenceType().isConstQualified())) {
-        m_Marking = true;
-        m_Varied = true;
+  } W;
+  auto collectVars = [](const Expr* E, std::set<const VarDecl*>& Out) {
+    class Names : public RecursiveASTVisitor<Names> {
+    public:
+      std::set<const VarDecl*>* Out = nullptr;
+      bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+        if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
+          Out->insert(VD);
+        return true;
       }
-
-      TraverseStmt(arg);
-
-      if (m_Varied) {
-        markExpr(arg);
-        hasVariedArg = true;
-        m_DiffReq.addVariedDecl(FDparam[i]);
+    } N;
+    N.Out = &Out;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    N.TraverseStmt(const_cast<Expr*>(E));
+  };
+  W.OnExpr = [&](const Expr* E) {
+    if (!namesVaried(E))
+      return;
+    Exprs.insert(E);
+    std::set<const VarDecl*> Named;
+    collectVars(E, Named);
+    // What can hold a pointer or be bound to the varied memory: anything
+    // but a number, an index say.
+    for (const VarDecl* VD : Named)
+      if (!VD->getType()->isArithmeticType() &&
+          !VD->getType()->isEnumeralType())
+        Decls.insert(VD);
+  };
+  struct CallVerdict {
+    const CallExpr* CE;
+    bool Varied;
+  };
+  std::vector<CallVerdict> Calls;
+  std::set<const Stmt*> Args;
+  std::set<const VarDecl*> CalleeParams;
+  // An argument in which something varies.
+  auto variesIn = [&](const Expr* Arg) {
+    class Inside : public RecursiveASTVisitor<Inside> {
+    public:
+      const std::set<const Stmt*>* Exprs = nullptr;
+      const std::set<const VarDecl*>* Decls = nullptr;
+      bool Found = false;
+      bool shouldVisitImplicitCode() const { return true; }
+      bool VisitStmt(Stmt* St) {
+        Found = Found || Exprs->count(St);
+        if (const auto* DRE = dyn_cast<DeclRefExpr>(St))
+          if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
+            Found = Found || Decls->count(VD);
+        return !Found;
       }
-
-      m_Marking = false;
-      m_Varied = false;
-    }
-    // Forward mode asks this to decide whether the call needs a pushforward.
-    m_DiffReq.recordCallActivity(CE, hasVariedArg);
-    m_Varied = hasVariedArg || variedBefore;
-  }
-  return false;
-}
-
-bool VariedAnalyzer::TraverseDeclStmt(DeclStmt* DS) {
-  for (Decl* D : DS->decls()) {
-    if (auto* VD = dyn_cast<VarDecl>(D)) {
-      addVar(VD);
-      if (Expr* init = cast<VarDecl>(D)->getInit()) {
-        m_Varied = false;
-        m_Marking = false;
-        TraverseStmt(init);
-
-        if (m_Varied) {
-          m_DiffReq.addVariedDecl(VD);
-          setIsRequired(getVarDataFromDecl(VD));
-        } else {
-          setIsRequired(getVarDataFromDecl(VD), /*isReq=*/false);
-        }
-
-        auto* VDExpr = &getCurBlockVarsData()[VD];
-        QualType VDType = VD->getType();
-        // `Buf b{s}` keeps a pointer to s in b: writing through b.p writes s.
-        if (VDType->isRecordType() &&
-            !utils::reachesNoOtherMemory(m_AnalysisDC->getASTContext(),
-                                         VDType)) {
-          std::set<const VarDecl*> Named;
-          getDependencySet(init, Named);
-          for (const VarDecl* N : Named)
-            if (N &&
-                (N->getType()->isArrayType() || N->getType()->isPointerType()))
-              m_ReachedThrough[VD].insert(N);
-        }
-        // if the declared variable is ref type attach its VarData to the
-        // VarData of the RHS variable.
-        if (VDExpr->m_Type == VarData::REF_TYPE || VDType->isPointerType()) {
-          init = init->IgnoreParenCasts();
-          std::set<const VarDecl*> Targets;
-          getDependencySet(init, Targets);
-          // A pointer to storage no variable names, such as `new T[2]`, is
-          // all there is of it: it keeps its own bit, which an alias of
-          // nothing would drop.
-          if (VDExpr->m_Type == VarData::REF_TYPE || !Targets.empty()) {
-            // addVar already gave a reference-typed VDExpr an (empty) REF
-            // set; resetAsRef frees it before installing a fresh one rather
-            // than placement-new'ing over the live member and leaking it.
-            VDExpr->resetAsRef();
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-            *VDExpr->m_Val.m_RefData = std::move(Targets);
-          }
-        }
+    } In;
+    In.Exprs = &Exprs;
+    In.Decls = &Decls;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    In.TraverseStmt(const_cast<Expr*>(Arg));
+    return In.Found;
+  };
+  W.OnCall = [&](const CallExpr* CE) {
+    const FunctionDecl* Callee = CE->getDirectCallee();
+    // A member operator's object is argument 0 and has no parameter.
+    unsigned Shift =
+        isa<CXXOperatorCallExpr>(CE) && isa_and_nonnull<CXXMethodDecl>(Callee)
+            ? 1
+            : 0;
+    bool Any = false;
+    for (unsigned I = Shift, N = CE->getNumArgs(); I != N; ++I) {
+      const Expr* Arg = CE->getArg(I);
+      const ParmVarDecl* P = Callee && I - Shift < Callee->getNumParams()
+                                 ? Callee->getParamDecl(I - Shift)
+                                 : nullptr;
+      bool Varied = !P;
+      bool Forced = false;
+      if (P) {
+        QualType T = P->getType();
+        QualType Inner = T;
+        while (Inner->isPointerType())
+          Inner = Inner->getPointeeType();
+        // What the callee may write through is varied, as the walk has it.
+        Varied =
+            (utils::isArrayOrPointerType(T) && !Inner.isConstQualified()) ||
+            (T->isReferenceType() &&
+             !T.getNonReferenceType().isConstQualified());
+        Forced = Varied;
       }
+      if (!Varied)
+        Varied = variesIn(Arg);
+      if (!Varied)
+        continue;
+      // Handed to what may write through it: what it names varies.
+      if (Forced)
+        collectVars(Arg, Decls);
+      Any = true;
+      Args.insert(Arg);
+      if (P)
+        CalleeParams.insert(P);
     }
+    // A member call needs its object's adjoint, which the restore tracker
+    // of the call works with; a member operator, when an argument varies.
+    const Expr* Obj = nullptr;
+    if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE))
+      Obj = MCE->getImplicitObjectArgument();
+    else if (Shift && Any)
+      Obj = CE->getArg(0);
+    if (Obj) {
+      Exprs.insert(Obj);
+      collectVars(Obj, Decls);
+    }
+    if (CE->getStmtClass() == Stmt::CallExprClass && Callee &&
+        CE->getNumArgs() == Callee->getNumParams())
+      Calls.push_back({CE, Any});
+  };
+  // A constructor's argument for a pointer, an array or an lvalue reference
+  // is varied, as the walk has it, and any other in which something varies;
+  // its parameter is then varied, for the constructor's pullback.
+  W.OnConstruct = [&](const CXXConstructExpr* CE) {
+    const CXXConstructorDecl* CD = CE->getConstructor();
+    if (!CD)
+      return;
+    for (unsigned I = 0, N = std::min(CE->getNumArgs(), CD->getNumParams());
+         I != N; ++I) {
+      const Expr* Arg = CE->getArg(I);
+      QualType T = CD->getParamDecl(I)->getType();
+      bool Forced =
+          utils::isArrayOrPointerType(T) || T->isLValueReferenceType();
+      if (!Forced && !variesIn(Arg))
+        continue;
+      // What it names is handed to the constructor, which may write it.
+      if (Forced)
+        collectVars(Arg, Decls);
+      Args.insert(Arg);
+      CalleeParams.insert(CD->getParamDecl(I));
+    }
+  };
+  // Twice: what a reference or pointer found varied in the first pass makes
+  // the arguments that name it varied in the second.
+  for (int Pass = 0; Pass < 2; ++Pass) {
+    Calls.clear();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    W.TraverseStmt(const_cast<Stmt*>(Def->getBody()));
   }
-  return false;
-}
+  std::set<const VarDecl*> GraphDecls = BaseDecls;
+  GraphDecls.insert(Seeds.begin(), Seeds.end());
+  GraphDecls.insert(Decls.begin(), Decls.end());
+  GraphDecls.insert(CalleeParams.begin(), CalleeParams.end());
+  std::set<const Stmt*> GraphStmts = BaseStmts;
+  GraphStmts.insert(Exprs.begin(), Exprs.end());
+  GraphStmts.insert(Args.begin(), Args.end());
 
-bool VariedAnalyzer::TraverseCXXConstructExpr(clang::CXXConstructExpr* CE) {
-  CXXConstructorDecl* CD = CE->getConstructor();
-  auto parCD = CD->parameters();
-  bool variedBefore = m_Varied;
-  bool hasVariedArg = false;
-  for (unsigned i = 0; i < CE->getNumArgs(); ++i) {
-    m_Varied = false;
-    clang::Expr* argExpr = CE->getArg(i);
-
-    QualType parType = parCD[i]->getType();
-    m_Varied = false;
-    if ((utils::isArrayOrPointerType(parType)) ||
-        (parType->isLValueReferenceType())) {
-      m_Marking = true;
-      m_Varied = true;
-    }
-
-    TraverseStmt(argExpr);
-
-    if (m_Varied) {
-      hasVariedArg = true;
-      markExpr(argExpr);
-      m_DiffReq.addVariedDecl(parCD[i]);
-    }
-  }
-
-  m_Varied = variedBefore || hasVariedArg;
-  return false;
-}
-
-bool VariedAnalyzer::TraverseCXXThisExpr(clang::CXXThisExpr* TE) {
-  markExpr(TE);
-  setVaried(TE);
-  // Report the stored `this` data the way TraverseDeclRefExpr reports a
-  // variable: a member can carry the derivative (`c = x; return sq(c);`)
-  // and must not read as constant.
-  if (VarData* data = getVarDataFromDecl(/*VD=*/nullptr))
-    if (findReq(*data))
-      m_Varied = true;
-  return false;
-}
-
-bool VariedAnalyzer::TraverseCXXMemberCallExpr(clang::CXXMemberCallExpr* CE) {
-  if (utils::isCUDABuiltinVariable(
-          CE->getImplicitObjectArgument()->IgnoreParenImpCasts(),
-          m_AnalysisDC->getASTContext())) {
-    m_Varied = false;
-    return false;
-  }
-
-  const CXXMethodDecl* Method = CE->getMethodDecl();
-  auto params = Method->parameters();
-
-  for (std::size_t i = 0, e = CE->getNumArgs(); i != e; ++i) {
-    Expr* arg = CE->getArg(i);
-
-    QualType parType = params[i]->getType();
-    QualType innerMostType = parType;
-
-    while (innerMostType->isPointerType())
-      innerMostType = innerMostType->getPointeeType();
-    m_Varied = false;
-    if ((utils::isArrayOrPointerType(parType) &&
-         !innerMostType.isConstQualified()) ||
-        (parType->isReferenceType() &&
-         !parType.getNonReferenceType().isConstQualified())) {
-      m_Marking = true;
-      m_Varied = true;
-    }
-
-    TraverseStmt(arg);
-
-    if (m_Varied) {
-      markExpr(arg);
-      m_DiffReq.addVariedDecl(params[i]);
-    }
-    m_Varied = false;
-    m_Marking = false;
-  }
-
-  // Since we now support restore tracker for member functions, the adjoint of
-  // the object is needed either way.
-  m_Varied = true;
-  m_Marking = true;
-
-  TraverseStmt(CE->getImplicitObjectArgument());
-
-  m_Varied = false;
-  m_Marking = false;
-
-  m_Varied = true;
-  return false;
-}
-
-bool VariedAnalyzer::TraverseMemberExpr(clang::MemberExpr* ME) {
-  TraverseStmt(ME->getBase());
-  if (m_Varied) {
-    markExpr(ME);
-    setVaried(ME);
-  }
-  return false;
-}
-
-bool VariedAnalyzer::TraverseInitListExpr(clang::InitListExpr* ILE) {
-  bool hasVariedEntry = false;
-  bool variedBefore = m_Varied;
-  for (auto* init : ILE->inits()) {
-    m_Varied = false;
-    TraverseStmt(init);
-    if (m_Varied) {
-      hasVariedEntry = true;
-      markExpr(ILE);
-    }
-  }
-  m_Varied = hasVariedEntry || variedBefore;
-  return false;
-}
-
-bool VariedAnalyzer::TraverseUnaryOperator(UnaryOperator* UnOp) {
-  Expr* E = UnOp->getSubExpr();
-  TraverseStmt(E);
-  return false;
-}
-
-bool VariedAnalyzer::TraverseDeclRefExpr(DeclRefExpr* DRE) {
-  if (utils::isCUDABuiltinVariable(DRE, m_AnalysisDC->getASTContext()))
-    return false;
-  // A reference to something that is not a variable -- a function passed as an
-  // argument, an enumerator -- carries no varied state of its own.
-  auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
-  if (!VD)
-    return false;
-
-  if (m_Varied && m_Marking) {
-    setVaried(DRE);
-    addVariedDeclWithAliases(VD);
-    markExpr(DRE);
-  } else if (m_Marking)
-    setVaried(DRE, false);
-
-  if (VarData* data = getVarDataFromDecl(VD))
-    if (findReq(*data))
-      m_Varied = true;
-  // A read through it reads what it reaches, `b.p[0]` the s of `Buf b{s}`,
-  // and its adjoint is how the derivative gets back there.
-  auto Reached = m_ReachedThrough.find(VD);
-  if (Reached != m_ReachedThrough.end())
-    for (const VarDecl* Target : Reached->second) {
-      VarData* data = getVarDataFromDecl(Target);
-      if (data && findReq(*data)) {
-        m_Varied = true;
-        m_DiffReq.addVariedDecl(VD);
-      }
-    }
-  return false;
+  m_DiffReq.getVariedDecls() = GraphDecls;
+  m_ResSet = GraphStmts;
+  m_DiffReq.clearCallActivity();
+  for (const CallVerdict& CV : Calls)
+    m_DiffReq.recordCallActivity(CV.CE, CV.Varied);
 }
 } // namespace clad

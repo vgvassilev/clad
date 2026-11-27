@@ -571,12 +571,7 @@ StmtDiff BaseForwardModeVisitor::VisitIfStmt(const IfStmt* If) {
       StmtDiff BranchDiff = Visit(Branch);
       return BranchDiff.getStmt();
     } else {
-      beginBlock();
-      ScopeRAII branchScope(*this, Scope::DeclScope);
-      StmtDiff BranchDiff = Visit(Branch);
-      for (Stmt* S : BranchDiff.getBothStmts())
-        addToCurrentBlock(S);
-      CompoundStmt* Block = endBlock();
+      CompoundStmt* Block = VisitInNewBlockAndScope(Branch);
       if (Block->size() == 1)
         return Block->body_front();
       else
@@ -646,9 +641,7 @@ StmtDiff BaseForwardModeVisitor::VisitConditionalOperator(
                                        Sema::ConditionKind::Boolean)
                        .get()
                        .second;
-    addToCurrentBlock(clad_compat::IfStmt_Create(
-        m_Context, noLoc, /*IsConstexpr=*/false, /*Init=*/nullptr,
-        /*Var=*/nullptr, ifCond, noLoc, noLoc, thenS, noLoc, elseS));
+    addToCurrentBlock(BuildIf(ifCond, thenS, elseS));
     return StmtDiff(BuildDeclRef(value), BuildDeclRef(tangent));
   }
   // FIXME: an arm whose statements cannot be lowered as above still runs
@@ -784,15 +777,7 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
     // ```
     // which will then get differentiated normally as a for-loop with a
     // differentiable condition in the next section.
-    DeclDiff<VarDecl> condVarResult =
-        DifferentiateVarDecl(condVarDecl, /*ignoreInit=*/true);
-    VarDecl* condVarClone = condVarResult.getDecl();
-    if (condVarResult.getDecl_dx())
-      addToCurrentBlock(BuildDeclStmt(condVarResult.getDecl_dx()));
-    auto condInit = condVarClone->getInit();
-    SetDeclInit(condVarClone);
-    cond = BuildOp(BO_Assign, BuildDeclRef(condVarClone), condInit);
-    addToCurrentBlock(BuildDeclStmt(condVarClone));
+    cond = HoistConditionVariable(condVarDecl);
   }
 
   // Condition differentiation.
@@ -860,16 +845,8 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
   }
 
   // Build the derived for loop body.
-  const Stmt* body = FS->getBody();
-  Stmt* bodyResult = nullptr;
-  {
-    ScopeRAII bodyScope(*this, Scope::DeclScope);
-    beginBlock();
-    StmtDiff bodyVisited = Visit(body);
-    for (Stmt* S : bodyVisited.getBothStmts())
-      addToCurrentBlock(S);
-    bodyResult = utils::unwrapIfSingleStmt(endBlock());
-  }
+  Stmt* bodyResult =
+      utils::unwrapIfSingleStmt(VisitInNewBlockAndScope(FS->getBody()));
 
   Stmt* forStmtDiff = new (m_Context)
       ForStmt(m_Context, initDiff.getStmt(), cond, /*condVar=*/nullptr,
@@ -1342,10 +1319,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
       (FD->getName() == "move" || FD->getName() == "forward")) {
     StmtDiff argDiff = Visit(CE->getArg(0));
     llvm::SmallVector<Expr*, 1> args{argDiff.getExpr()};
-    Expr* call = m_Sema
-                     .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()),
-                                    validLoc, args, validLoc)
-                     .get();
+    Expr* call = BuildPrimalCall(CE, args, /*CUDAExecConfig=*/nullptr);
     Expr* callDx = argDiff.getExpr_dx();
     if (CE->isXValue() && callDx->isGLValue()) {
       llvm::SmallVector<Expr*, 1> dxArgs{callDx};
@@ -1362,11 +1336,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
     for (unsigned i = 0, e = CE->getNumArgs(); i < e; ++i)
       ClonedArgs.push_back(Clone(CE->getArg(i)));
 
-    Expr* Call =
-        m_Sema
-            .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()), validLoc,
-                           ClonedArgs, validLoc, CUDAExecConfig)
-            .get();
+    Expr* Call = BuildPrimalCall(CE, ClonedArgs, CUDAExecConfig);
     // Creating a zero derivative
     auto* zero =
         ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
@@ -1637,12 +1607,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
           }
       }
       if (!contributes) {
-        Expr* call =
-            m_Sema
-                .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()),
-                               validLoc, llvm::MutableArrayRef<Expr*>(CallArgs),
-                               validLoc, CUDAExecConfig)
-                .get();
+        Expr* call = BuildPrimalCall(CE, CallArgs, CUDAExecConfig);
         return StmtDiff(call, getZeroInit(CE->getType()));
       }
     }
@@ -1679,12 +1644,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
     // no tangent; it needs no definition and is not called.
     if (pushforwardFD && utils::hasNoopDerivativeAttribute(pushforwardFD) &&
         !isa<CXXOperatorCallExpr>(CE) && !isa<CXXMemberCallExpr>(CE)) {
-      Expr* call =
-          m_Sema
-              .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()),
-                             validLoc, llvm::MutableArrayRef<Expr*>(CallArgs),
-                             validLoc, CUDAExecConfig)
-              .get();
+      Expr* call = BuildPrimalCall(CE, CallArgs, CUDAExecConfig);
       if (CE->getType()->isVoidType())
         return StmtDiff(call);
       return StmtDiff(call, getZeroInit(CE->getType()));
@@ -1857,12 +1817,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
     if (NumDiffViable)
       m_Builder.noteFallbackDecision();
     NumDiffViable = NumDiffViable && Enabled;
-    Expr* call =
-        m_Sema
-            .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()), validLoc,
-                           llvm::MutableArrayRef<Expr*>(CallArgs), validLoc,
-                           CUDAExecConfig)
-            .get();
+    Expr* call = BuildPrimalCall(CE, CallArgs, CUDAExecConfig);
     // The tangent of the call is each partial derivative times the tangent of
     // its argument, summed over the arguments that have one.
     if (NumDiffViable) {
@@ -1959,14 +1914,49 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
 
   if (FD->getReturnType()->isVoidType())
     return StmtDiff(callDiff, nullptr);
-  auto valueAndPushforward =
-      StoreAndRef(callDiff, "_t", /*forceDeclCreation=*/true);
-  Expr* returnValue = utils::BuildResultMember(m_Sema, getCurrentScope(),
-                                               valueAndPushforward, "value");
+  return SplitValueAndPushforward(
+      StoreAndRef(callDiff, "_t", /*forceDeclCreation=*/true));
+}
+
+StmtDiff BaseForwardModeVisitor::SplitValueAndPushforward(Expr* VP) {
+  Expr* Value =
+      utils::BuildResultMember(m_Sema, getCurrentScope(), VP, "value");
   // Clone the base so `.value` and `.pushforward` own distinct nodes.
-  Expr* pushforward = utils::BuildResultMember(
-      m_Sema, getCurrentScope(), CloneNode(valueAndPushforward), "pushforward");
-  return StmtDiff(returnValue, pushforward);
+  Expr* Pushforward = utils::BuildResultMember(m_Sema, getCurrentScope(),
+                                               CloneNode(VP), "pushforward");
+  return StmtDiff(Value, Pushforward);
+}
+
+Expr* BaseForwardModeVisitor::HoistConditionVariable(const VarDecl* CondVar) {
+  DeclDiff<VarDecl> CondVarDiff =
+      DifferentiateVarDecl(CondVar, /*ignoreInit=*/true);
+  VarDecl* CondVarClone = CondVarDiff.getDecl();
+  if (CondVarDiff.getDecl_dx())
+    addToCurrentBlock(BuildDeclStmt(CondVarDiff.getDecl_dx()));
+  Expr* CondInit = CondVarClone->getInit();
+  SetDeclInit(CondVarClone);
+  Expr* Cond = BuildOp(BO_Assign, BuildDeclRef(CondVarClone), CondInit);
+  addToCurrentBlock(BuildDeclStmt(CondVarClone));
+  return Cond;
+}
+
+CompoundStmt* BaseForwardModeVisitor::VisitInNewBlockAndScope(const Stmt* S) {
+  ScopeRAII bodyScope(*this, Scope::DeclScope);
+  beginBlock();
+  StmtDiff Result = Visit(S);
+  for (Stmt* SS : Result.getBothStmts())
+    addToCurrentBlock(SS);
+  return endBlock();
+}
+
+Expr* BaseForwardModeVisitor::BuildPrimalCall(const CallExpr* CE,
+                                              llvm::MutableArrayRef<Expr*> Args,
+                                              Expr* CUDAExecConfig) {
+  SourceLocation Loc = CE->getBeginLoc();
+  return m_Sema
+      .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()), Loc, Args, Loc,
+                     CUDAExecConfig)
+      .get();
 }
 
 StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
@@ -2113,6 +2103,17 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
     return BuildOp(BO_Div, BuildParens(nominator), BuildParens(denominator));
   };
 
+  // In pointer arithmetic ComputeEffectiveDOperands feeds the primal scalar
+  // operand (getExpr()) through as the derived operand; clone it so the
+  // derivative op does not share the node with the primal `op` built below.
+  auto effectiveDOperands = [&](Expr*& derivedL, Expr*& derivedR) {
+    ComputeEffectiveDOperands(Ldiff, Rdiff, derivedL, derivedR);
+    if (derivedL == Ldiff.getExpr())
+      derivedL = CloneNode(derivedL);
+    if (derivedR == Rdiff.getExpr())
+      derivedR = CloneNode(derivedR);
+  };
+
   if (opCode == BO_Mul || opCode == BO_Div) {
     // A term of the product/quotient rule guarded by a constant-zero tangent
     // is dead. Use the folder's own zero predicate to decide which terms to
@@ -2145,14 +2146,7 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
   } else if (opCode == BO_Add || opCode == BO_Sub) {
     Expr* derivedL = nullptr;
     Expr* derivedR = nullptr;
-    ComputeEffectiveDOperands(Ldiff, Rdiff, derivedL, derivedR);
-    // In pointer arithmetic ComputeEffectiveDOperands feeds the primal scalar
-    // operand (getExpr()) through as the derived operand; clone it so the
-    // derivative op does not share the node with the primal `op` built below.
-    if (derivedL == Ldiff.getExpr())
-      derivedL = CloneNode(derivedL);
-    if (derivedR == Rdiff.getExpr())
-      derivedR = CloneNode(derivedR);
+    effectiveDOperands(derivedL, derivedR);
     if (opCode == BO_Sub)
       derivedR = BuildParens(derivedR);
     opDiff = BuildOp(opCode, derivedL, derivedR);
@@ -2171,13 +2165,7 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
                opCode == BO_SubAssign) {
       Expr* derivedL = nullptr;
       Expr* derivedR = nullptr;
-      ComputeEffectiveDOperands(Ldiff, Rdiff, derivedL, derivedR);
-      // See the BO_Add/BO_Sub note: clone the reused primal scalar operand so
-      // the derived assignment does not share it with the primal `op`.
-      if (derivedL == Ldiff.getExpr())
-        derivedL = CloneNode(derivedL);
-      if (derivedR == Rdiff.getExpr())
-        derivedR = CloneNode(derivedR);
+      effectiveDOperands(derivedL, derivedR);
       // `q = xlArr + 1` carries the arithmetic on the right; `q += 1` performs
       // it on the tangent itself, so there the whole update is guarded.
       if (opCode == BO_Assign)
@@ -2400,6 +2388,19 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
       // operator() body -- into the derivative. Rebuild it with a fresh closure
       // instead; the call's pushforward is regenerated for that closure in
       // VisitCallExpr, so it still resolves.
+
+      // Rebuilds the declaration \p Var of the lambda \p LE on a fresh
+      // closure; the rebuilt declaration replaces \p Var.
+      auto cloneLambdaVar = [this](const VarDecl* Var,
+                                   const LambdaExpr* LE) -> VarDecl* {
+        Expr* ClonedLambda = buildClonedLambda(LE);
+        QualType AutoTy = m_Context.getAutoDeductType();
+        TypeSourceInfo* TSI = m_Context.getTrivialTypeSourceInfo(AutoTy);
+        VarDecl* NewVD = BuildVarDecl(AutoTy, Var->getNameAsString(),
+                                      ClonedLambda, Var->isDirectInit(), TSI);
+        m_DeclReplacements[Var] = NewVD;
+        return NewVD;
+      };
 #if CLANG_VERSION_MAJOR > 16
       // Synthesize a captureless primal and its pushforward.
       if (typeDecl->isLambda() &&
@@ -2447,12 +2448,7 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
           lambdaReq.Function = LE->getCallOperator();
           lambdaReq.Functor = LE->getLambdaClass();
 
-          Expr* primalE = buildClonedLambda(LE);
-          QualType AutoTy = m_Context.getAutoDeductType();
-          TypeSourceInfo* TSI = m_Context.getTrivialTypeSourceInfo(AutoTy);
-          VarDecl* g = BuildVarDecl(AutoTy, VD->getNameAsString(), primalE,
-                                    VD->isDirectInit(), TSI);
-          m_DeclReplacements[VD] = g;
+          VarDecl* g = cloneLambdaVar(VD, LE);
 
           DiffRequest pushforwardReq = lambdaReq;
           pushforwardReq.Mode = GetPushForwardMode();
@@ -2476,14 +2472,7 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
         if (typeDecl->isLambda() && VDecl->getInit())
           if (const auto* InnerLE =
                   dyn_cast<LambdaExpr>(VDecl->getInit()->IgnoreImplicit())) {
-            Expr* ClonedLambda = buildClonedLambda(InnerLE);
-            QualType AutoTy = m_Context.getAutoDeductType();
-            TypeSourceInfo* TSI = m_Context.getTrivialTypeSourceInfo(AutoTy);
-            VarDecl* NewVD =
-                BuildVarDecl(AutoTy, VDecl->getNameAsString(), ClonedLambda,
-                             VDecl->isDirectInit(), TSI);
-            m_DeclReplacements[VDecl] = NewVD;
-            decls.push_back(NewVD);
+            decls.push_back(cloneLambdaVar(VDecl, InnerLE));
             continue;
           }
         // A lambda without a direct initializer (or any other
@@ -2726,24 +2715,14 @@ StmtDiff BaseForwardModeVisitor::VisitWhileStmt(const WhileStmt* WS) {
                                   Scope::DeclScope | Scope::ControlScope);
 
   const VarDecl* condVar = WS->getConditionVariable();
-  VarDecl* condVarClone = nullptr;
-  DeclDiff<VarDecl> condVarRes;
 
   StmtDiff condDiff = Clone(WS->getCond());
   Expr* cond = condDiff.getExpr();
 
   // Check if the condition contais a variable declaration and create a
   // declaration of both the variable and it's adjoint before the while-loop.
-  if (condVar) {
-    condVarRes = DifferentiateVarDecl(condVar, /*ignoreInit=*/true);
-    condVarClone = condVarRes.getDecl();
-    if (condVarRes.getDecl_dx())
-      addToCurrentBlock(BuildDeclStmt(condVarRes.getDecl_dx()));
-    auto* condInit = condVarClone->getInit();
-    SetDeclInit(condVarClone);
-    cond = BuildOp(BO_Assign, BuildDeclRef(condVarClone), condInit);
-    addToCurrentBlock(BuildDeclStmt(condVarClone));
-  }
+  if (condVar)
+    cond = HoistConditionVariable(condVar);
   // Assignments in the condition are allowed, differentiate.
   if (cond) {
     cond = cond->IgnoreParenImpCasts();
@@ -2780,18 +2759,8 @@ StmtDiff BaseForwardModeVisitor::VisitWhileStmt(const WhileStmt* WS) {
                                   Sema::ConditionKind::Boolean);
 
   const Stmt* body = WS->getBody();
-  Stmt* bodyResult = nullptr;
-  if (isa<CompoundStmt>(body)) {
-    bodyResult = Visit(body).getStmt();
-  } else {
-    ScopeRAII bodyScope(*this, Scope::DeclScope);
-    beginBlock();
-    StmtDiff Result = Visit(body);
-    for (Stmt* S : Result.getBothStmts())
-      addToCurrentBlock(S);
-    CompoundStmt* Block = endBlock();
-    bodyResult = Block;
-  }
+  Stmt* bodyResult = isa<CompoundStmt>(body) ? Visit(body).getStmt()
+                                             : VisitInNewBlockAndScope(body);
 
   Stmt* WSDiff =
       m_Sema
@@ -2811,19 +2780,8 @@ StmtDiff BaseForwardModeVisitor::VisitDoStmt(const DoStmt* DS) {
   ScopeRAII doScope(*this, Scope::ContinueScope | Scope::BreakScope);
   Expr* clonedCond = DS->getCond() ? Clone(DS->getCond()) : nullptr;
   const Stmt* body = DS->getBody();
-
-  Stmt* bodyResult = nullptr;
-  if (isa<CompoundStmt>(body)) {
-    bodyResult = Visit(body).getStmt();
-  } else {
-    ScopeRAII bodyScope(*this, Scope::DeclScope);
-    beginBlock();
-    StmtDiff Result = Visit(body);
-    for (Stmt* S : Result.getBothStmts())
-      addToCurrentBlock(S);
-    CompoundStmt* Block = endBlock();
-    bodyResult = Block;
-  }
+  Stmt* bodyResult = isa<CompoundStmt>(body) ? Visit(body).getStmt()
+                                             : VisitInNewBlockAndScope(body);
 
   Stmt* S = m_Sema
                 .ActOnDoStmt(/*DoLoc=*/noLoc, bodyResult, /*WhileLoc=*/noLoc,
@@ -3179,16 +3137,8 @@ BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
       zeroObj
           ? nullptr
           : BuildCustomDerivativeConstructorPFCall(CE, clonedArgs, derivedArgs);
-  if (pushforwardCall) {
-    auto valueAndPushforwardE = StoreAndRef(pushforwardCall);
-    Expr* valueE = utils::BuildResultMember(m_Sema, getCurrentScope(),
-                                            valueAndPushforwardE, "value");
-    // Clone the base so `.value` and `.pushforward` own distinct nodes.
-    Expr* pushforwardE = utils::BuildResultMember(
-        m_Sema, getCurrentScope(), CloneNode(valueAndPushforwardE),
-        "pushforward");
-    return StmtDiff(valueE, pushforwardE);
-  }
+  if (pushforwardCall)
+    return SplitValueAndPushforward(StoreAndRef(pushforwardCall));
 
   // An integer has no derivative to construct the tangent with. One the
   // constructor only counts with -- stores in integer members, compares --

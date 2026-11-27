@@ -72,7 +72,7 @@ void viaLocalPointer(double k, double* out) {
   out[0] = k * out[0];
 }
 // CHECK: written-extent: viaLocalPointer: k = none
-// CHECK-NEXT: written-extent: viaLocalPointer: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-4]])
+// CHECK-NEXT: written-extent: viaLocalPointer: out = [0, 2)
 
 // A local struct whose member points elsewhere is no different.
 struct Ref {
@@ -86,7 +86,8 @@ void viaPointerMember(double k, double* out) {
 // CHECK: written-extent: viaPointerMember: k = none
 // CHECK-NEXT: written-extent: viaPointerMember: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-4]])
 
-// A local reference names an object that is not this frame's.
+// A local reference names an object that is not this frame's. It is b's
+// pointee, which says nothing about out.
 void viaLocalReference(double k, Pair* b, double* out) {
   Pair& r = *b;
   r.v[1] = k * r.v[1];
@@ -94,7 +95,7 @@ void viaLocalReference(double k, Pair* b, double* out) {
 }
 // CHECK: written-extent: viaLocalReference: k = none
 // CHECK-NEXT: written-extent: viaLocalReference: b = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-4]])
-// CHECK-NEXT: written-extent: viaLocalReference: out = unknown (this writes through a pointer that cannot be traced back to a parameter at line [[@LINE-5]])
+// CHECK-NEXT: written-extent: viaLocalReference: out = [0, 1)
 
 double f(double k) {
   double r[4] = {k, k, k, k};
@@ -112,12 +113,12 @@ double f(double k) {
 }
 
 // With the extent proven, the call records the range it writes instead of
-// tracking every address; the negative cases keep the tracker.
+// tracking every address; the cases still unknown keep the tracker.
 // CHECK: void f_grad(double k, double *_d_k) {
 // CHECK: clad::record_range(_rec0, r, 4UL);
 // CHECK: clad::record_range(_rec1, s, 2UL);
 // CHECK: viaPointerArray_reverse_forw(
-// CHECK: viaLocalPointer_reverse_forw(
+// CHECK: clad::record_range(_rec2, b, 2UL);
 // CHECK: viaPointerMember_reverse_forw(
 // CHECK: viaLocalReference_reverse_forw(
 

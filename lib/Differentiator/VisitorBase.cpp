@@ -711,6 +711,12 @@ namespace clad {
     return E;
   }
 
+  IfStmt* VisitorBase::BuildIf(Expr* Cond, Stmt* Then, Stmt* Else) {
+    return clad_compat::IfStmt_Create(m_Context, noLoc, /*IsConstexpr=*/false,
+                                      /*Init=*/nullptr, /*Var=*/nullptr, Cond,
+                                      noLoc, noLoc, Then, noLoc, Else);
+  }
+
   Expr* VisitorBase::StoreAndRef(clang::Expr* E, llvm::StringRef prefix,
                                  bool forceDeclCreation) {
     return StoreAndRef(E, getCurrentBlock(), prefix, forceDeclCreation);
@@ -758,6 +764,15 @@ namespace clad {
   }
   Stmt* VisitorBase::CloneNode(const clang::Stmt* S) {
     return S ? m_Builder.m_NodeCloner->Clone(S) : nullptr;
+  }
+
+  llvm::SmallVector<Expr*, 16>
+  VisitorBase::CloneNodes(llvm::ArrayRef<Expr*> Es) {
+    llvm::SmallVector<Expr*, 16> Clones;
+    Clones.reserve(Es.size());
+    for (Expr* E : Es)
+      Clones.push_back(CloneNode(E));
+    return Clones;
   }
 
   clang::Stmt* StmtDiff::materialize(clang::Stmt*& Slot,
@@ -833,6 +848,12 @@ namespace clad {
 
   Expr* VisitorBase::getZeroInit(QualType T) {
     return utils::getZeroInit(T, m_Sema);
+  }
+
+  Expr* VisitorBase::BuildNullDerefPlaceholder(QualType T) {
+    QualType PtrTy =
+        m_Context.getPointerType(T.getUnqualifiedType().getNonReferenceType());
+    return BuildOp(UO_Deref, getZeroInit(PtrTy));
   }
 
   Expr* VisitorBase::BuildDereferenceablePlaceholder(
@@ -1275,8 +1296,9 @@ namespace clad {
     NumDiffArgs.push_back(ConstantFolder::synthesizeLiteral(m_Context.IntTy,
                                                             m_Context,
                                                             printErrorInf));
-    for (unsigned i = 0; i < numArgs; ++i)
-      NumDiffArgs.push_back(CloneNode(args[i]));
+    llvm::append_range(
+        NumDiffArgs,
+        CloneNodes(llvm::ArrayRef<Expr*>(args).take_front(numArgs)));
     // Return the found overload.
     // A vector of tangents gets the partial alone, which the caller multiplies
     // by it.

@@ -14,6 +14,10 @@
 #include <cstdint>
 #include <utility>
 
+namespace clang {
+class Stmt;
+} // namespace clang
+
 namespace clad {
 
 /// The analyses clad can run, one per entry in Analyses.td.
@@ -141,6 +145,9 @@ struct AnalysisMissRecord {
   AnalysisMiss Why = AnalysisMiss::None;
   /// The token that missed, which is also where the cost of missing it lands.
   clang::SourceLocation At;
+  /// The statement that missed, when the miss is in a body clad generated:
+  /// its line is known only once the code is printed, at the end of the unit.
+  const clang::Stmt* S = nullptr;
 
   bool operator==(const AnalysisMissRecord& O) const {
     return Why == O.Why && At == O.At;

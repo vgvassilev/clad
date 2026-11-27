@@ -51,8 +51,8 @@ double byAssignment(double x) {
 // CHECK:     S *_t1 = clad_addressof(arr[1 + j]);
 // CHECK-NEXT:     S *_t2 = clad_addressof(_d_arr[1 + j]);
 // CHECK-NEXT:     j += 1;
-// CHECK:     S *_t5 = clad_addressof(arr[0]);
-// CHECK-NEXT:     S *_t6 = clad_addressof(_d_arr[0]);
+// CHECK:     S *_t4 = clad_addressof(arr[0]);
+// CHECK-NEXT:     S *_t5 = clad_addressof(_d_arr[0]);
 // CHECK-NEXT:     j = 0;
 
 // A member and an index that writes nothing on the way are fine too.

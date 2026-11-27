@@ -45,17 +45,20 @@ void bumpIndex(double* out) {
 // CHECK-NEXT:     _tracker0.store(out[i]);
 // CHECK-NEXT:     out[i] = out[i] * out[i];
 
+// p reads a[1] before bumpLocal overwrites it: the call keeps what it writes
+// of a, and its reverse_forw records it.
 double f(double x) {
   double a[8] = {x, x, x, x, x, x, x, x};
+  double p = a[1] * a[1];
   bumpLocal(a);
   bumpIndex(a);
-  return a[1] + a[2] + a[5];
+  return p + a[1] + a[2] + a[5];
 }
 
 int main() {
   double dx = 0;
   clad::gradient(f).execute(1.5, &dx);
-  // a[1] = 6x, and the loop squares a[2] and a[5]: 6 + 4x.
-  std::printf("%.4f\n", dx); // CHECK-EXEC: 12.0000
+  // p = x^2, a[1] = 6x, and the loop squares a[2] and a[5]: 2x + 6 + 4x.
+  std::printf("%.4f\n", dx); // CHECK-EXEC: 15.0000
   return 0;
 }

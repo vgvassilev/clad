@@ -2478,6 +2478,7 @@ double fn39(double x) {
 //CHECK: void fn39_grad(double x, double *_d_x) {
 //CHECK-NEXT:     int *_d_i = nullptr;
 //CHECK-NEXT:     {{const int *\*|const_iterator }}i = nullptr;
+//CHECK-NEXT:     clad::tape<double> _t1 = {};
 //CHECK-NEXT:     double _d_res = 0.;
 //CHECK-NEXT:     double res = 0;
 //CHECK-NEXT:     clad::array<int> _d_range = {{3U|3UL}};
@@ -2486,6 +2487,7 @@ double fn39(double x) {
 //CHECK-NEXT:     _d_i = std::begin(_d_range);
 //CHECK-NEXT:     for (i = std::begin(range); i != std::end(range); _d_i++ , i++) {
 //CHECK-NEXT:         _t0++;
+//CHECK-NEXT:         clad::push(_t1, res);
 //CHECK-NEXT:         res += x * *i;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _d_res += 1;
@@ -2495,6 +2497,7 @@ double fn39(double x) {
 //CHECK-NEXT:             _d_i--;
 //CHECK-NEXT:     }
 //CHECK-NEXT:         {
+//CHECK-NEXT:             res = clad::pop(_t1);
 //CHECK-NEXT:             double _r_d0 = _d_res;
 //CHECK-NEXT:             *_d_x += _r_d0 * *i;
 //CHECK-NEXT:             *_d_i += x * _r_d0;
@@ -2994,10 +2997,7 @@ double fn49(double x, double y) {
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _d_s += _d_y;
 //CHECK-NEXT:     for (; _t0; _t0--) {
-//CHECK-NEXT:         {
-//CHECK-NEXT:             --p;
-//CHECK-NEXT:             --_d_p;
-//CHECK-NEXT:         }
+//CHECK-NEXT:         --_d_p;
 //CHECK-NEXT:         double _r_d0 = _d_s;
 //CHECK-NEXT:         *_d_p += _r_d0;
 //CHECK-NEXT:     }

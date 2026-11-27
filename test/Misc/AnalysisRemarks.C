@@ -147,3 +147,14 @@ int main() {
   hf.execute(2, &h);
   return 0;
 }
+
+// Nor is a forward-mode derivative, which has no reverse sweep to keep a
+// value for: its pushforward names x - y, which it uses twice, as _t0 and
+// _t1, and keeps neither.
+// CHECK-NOKEEP-NOT: in the derivative of 'sq' requested here
+double sq(double x, double y) { return (x - y) * (x - y); }
+
+void forward() {
+  auto ds = clad::differentiate(sq, "x");
+  ds.execute(2, 1);
+}

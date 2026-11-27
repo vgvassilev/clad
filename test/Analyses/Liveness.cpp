@@ -13,6 +13,7 @@
 
 #include "clad/Differentiator/Differentiator.h"
 
+#include <cmath>
 #include <cstdio>
 
 struct S {
@@ -78,18 +79,87 @@ double sideEffect(double x) {
 // CHECK: {{step|step_reverse_forw}}(s,
 // CHECK: step_pullback(s,
 
-// Each of these keeps its call, and says why.
+// What a call writes is followed through pointers and references: nothing
+// reads what these write after the call, so each is left out.
 double escapes(double x) {
   S s{x, 2};
   S* p = &s;
   double r = p->a * x;
   step(s, x);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the function takes the address of something this call writes, so a read through it cannot be ruled out
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
+// CHECK: void escapes_grad(double x, double *_d_x) {
+// CHECK: double r = p->a * x;
+// CHECK-NOT: {{step|step_reverse_forw}}(s, x
+// CHECK: _d_r += 1;
+
+void copyOut(S& s, double* out) { *out = s.a; }
+
+double pointer(double x) {
+  S s{x, 2};
+  double o = 0;
+  double* po = &o;
+  double r = s.a * x;
+  copyOut(s, po);
+  return r;
+}
+
+// po points to o, which nothing reads after the call.
+// CHECK: void pointer_grad(double x, double *_d_x) {
+// CHECK: double r = s.a * x;
+// CHECK-NOT: copyOut(s, po);
+// CHECK: _d_r += 1;
+
+// A builtin that only computes its value, such as sqrt, changes nothing.
+void rootStep(S& s) { s.a = std::sqrt(s.a * s.b); }
+
+double builtin(double x) {
+  S s{x, 2};
+  double r = s.a * x;
+  rootStep(s);
+  return r;
+}
+
+// CHECK: void builtin_grad(double x, double *_d_x) {
+// CHECK: double r = s.a * x;
+// CHECK-NOT: {{rootStep|rootStep_reverse_forw}}(s
+// CHECK: _d_r += 1;
+
+// The assignment of a class with an array member copies it with memcpy,
+// which writes only what its arguments point to.
+struct Arr {
+  double m[2];
+};
+void copyIn(Arr& a, const Arr& b) { a = b; }
+
+double arrays(double x) {
+  Arr a{{x, 2}}, b{{x, 3}};
+  double r = a.m[0] * x;
+  copyIn(a, b);
+  return r;
+}
+
+// CHECK: void arrays_grad(double x, double *_d_x) {
+// CHECK: double r = a.m[0] * x;
+// CHECK-NOT: {{copyIn|copyIn_reverse_forw}}(a, b
+// CHECK: _d_r += 1;
+
+// A read through the pointer after the call keeps it.
+double escapesRead(double x) {
+  S s{x, 2};
+  S* p = &s;
+  step(s, x);
+  return p->a * x;
+}
+
+// CHECK: void escapesRead_grad(double x, double *_d_x) {
+// CHECK: {{step|step_reverse_forw}}(s, x
+// CHECK: *_d_x += p->a * 1;
+
+// Each of these keeps its call, and says why.
+
+// A method called on q may change where q.p points.
 struct Q {
   double v;
   double* p;
@@ -101,8 +171,8 @@ double holds(double x) {
   Q q{x, &y};
   double r = y * x;
   q.scale(x);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: this call writes into an object that holds a pointer, so it may change memory outside it
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-2]]:3: note: this call writes through a pointer whose target is not known, such as one an object holds
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
@@ -117,22 +187,8 @@ double global(double x) {
   S s{x, 2};
   double r = s.a * x;
   count(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
   // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
-  return r;
-}
-
-void copyOut(S& s, double* out) { *out = s.a; }
-
-double pointer(double x) {
-  S s{x, 2};
-  double o = 0;
-  double* po = &o;
-  double r = s.a * x;
-  copyOut(s, po);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee writes through a pointer argument
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
@@ -151,18 +207,19 @@ double address(double x) {
 // CHECK-NOT: copyOut(s, &o);
 // CHECK: _d_r += 1;
 
-// The address of o is also taken outside the call, so o may be read later.
+// The address of o is also taken outside the call, and *q reads o after it:
+// the call stays.
 double addressTwice(double x) {
   S s{x, 2};
   double o = 0;
   double* q = &o;
   double r = s.a * x;
   copyOut(s, &o);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the function takes the address of something this call writes, so a read through it cannot be ruled out
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r + *q;
 }
+
+// CHECK: void addressTwice_grad(double x, double *_d_x) {
+// CHECK: copyOut(s, &o);
 
 void cube(double x, double* out) { *out = x * x * x; }
 
@@ -190,8 +247,8 @@ double indirect(double x) {
   S s{x, 2};
   double r = s.a * x;
   callHook(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer, so what it writes is not known
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
@@ -206,8 +263,37 @@ double noBody(double x) {
   S s{x, 2};
   double r = s.a * x;
   opaque(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
   // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee has no body in this file, so what else it changes is not known
+  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  return r;
+}
+
+// A function without a body further down, and a virtual call.
+void report(double v);
+namespace clad::custom_derivatives {
+void report_pullback(double v, double* d_v) {}
+} // namespace clad::custom_derivatives
+void stepAndReport(S& s) {
+  s.a *= 2;
+  report(s.a);
+}
+struct Stepper {
+  virtual void run(S& s) { s.a *= 2; }
+};
+void stepVirtually(Stepper& st, S& s) { st.run(s); }
+
+double unseen(double x) {
+  S s{x, 2}, t{x, 2};
+  Stepper st;
+  double r = s.a * t.a * x;
+  stepAndReport(s);
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls a function with no body in this file, so what else it does is not known
+  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  stepVirtually(st, t);
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
@@ -234,19 +320,19 @@ double globals(double x) {
   S a{x, 2}, b{x, 2}, c{x, 2}, d{x, 2};
   double r = a.a * b.a * c.a * d.a * x;
   viaArray(a);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
   // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaPointer(b);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes through a pointer whose target is not known
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaMember(c);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
   // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaArgument(d);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this call in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
   // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
   // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
@@ -332,7 +418,8 @@ double useScaleOut(double a) {
 
 double twice(double v) { return 2 * v; }
 
-// A call or a side effect in a stored value keeps the stores.
+// A call or a side effect in a stored value keeps the store. A store with
+// neither, which nothing in the pullback reads, is left out.
 void callOut(const double* __restrict__ x, double* __restrict__ out) {
   out[0] = twice(x[0]);
 }
@@ -365,7 +452,8 @@ double useStepOut(double a) {
 // CHECK-NEXT:     int k = 1;
 // CHECK-NEXT:     double _t0 = k++;
 // CHECK-NEXT:     out[0] = x[0] * _t0;
-// CHECK-NEXT:     out[1] = x[1] * k;
+// CHECK-NOT:      out[1] = x[1] * k;
+// CHECK:          _d_out[1] = 0.;
 
 int main() {
   double dx = 0;
@@ -389,6 +477,15 @@ int main() {
   dx = 0;
   clad::gradient(pointer).execute(3, &dx);
   printf("%.2f\n", dx); // CHECK-EXEC: 6.00
+  dx = 0;
+  clad::gradient(builtin).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 6.00
+  dx = 0;
+  clad::gradient(arrays).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 6.00
+  dx = 0;
+  clad::gradient(escapesRead).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 12.00
   dx = 0;
   clad::gradient(address).execute(3, &dx);
   printf("%.2f\n", dx); // CHECK-EXEC: 6.00
@@ -428,6 +525,7 @@ int main() {
   printf("%.2f\n", dx); // CHECK-EXEC: 12.00
 #ifdef REMARKS
   clad::gradient(noBody);
+  clad::gradient(unseen);
   clad::gradient(globals);
 #endif
 }

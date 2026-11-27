@@ -94,7 +94,8 @@ DerivativeAndOverload JacobianModeVisitor::Derive() {
     IdentifierInfo* derivedPVDII = CreateUniqueIdentifier(derivedPVDName);
     VarDecl* adjointDecl = nullptr;
     AdjointInfo::WrapKind wrap = AdjointInfo::Plain;
-    if (utils::isArrayOrPointerType(PVD->getType())) {
+    bool isArray = utils::isArrayOrPointerType(PVD->getType());
+    if (isArray || PVD->getType()->isReferenceType()) {
       ParmVarDecl* derivedPVD =
           utils::BuildParmVarDecl(m_Sema, m_Derivative, derivedPVDII,
                                   utils::GetParameterDerivativeType(
@@ -102,27 +103,22 @@ DerivativeAndOverload JacobianModeVisitor::Derive() {
                                   PVD->getStorageClass());
       derivedParams.push_back(derivedPVD);
       adjointDecl = derivedPVD;
-      wrap = AdjointInfo::ParenDeref;
-      Expr* getSize = BuildCallExprToMemFn(BuildDeclRef(derivedPVD),
-                                           /*MemberFunctionName=*/"rows", {});
-      llvm::StringRef PVDName = PVD->getName();
-      if (!PVDName.contains("_clad_out_")) {
-        if (!indVarCountExpr)
-          indVarCountExpr = getSize;
-        else
-          indVarCountExpr =
-              BuildOp(BinaryOperatorKind::BO_Add, indVarCountExpr, getSize);
+      if (isArray) {
+        wrap = AdjointInfo::ParenDeref;
+        Expr* getSize = BuildCallExprToMemFn(BuildDeclRef(derivedPVD),
+                                             /*MemberFunctionName=*/"rows", {});
+        llvm::StringRef PVDName = PVD->getName();
+        if (!PVDName.contains("_clad_out_")) {
+          if (!indVarCountExpr)
+            indVarCountExpr = getSize;
+          else
+            indVarCountExpr =
+                BuildOp(BinaryOperatorKind::BO_Add, indVarCountExpr, getSize);
+        }
+      } else {
+        wrap = AdjointInfo::Deref;
+        nonArrayIndVarCount += 1;
       }
-    } else if (PVD->getType()->isReferenceType()) {
-      ParmVarDecl* derivedPVD =
-          utils::BuildParmVarDecl(m_Sema, m_Derivative, derivedPVDII,
-                                  utils::GetParameterDerivativeType(
-                                      m_Sema, m_DiffReq.Mode, PVD->getType()),
-                                  PVD->getStorageClass());
-      derivedParams.push_back(derivedPVD);
-      adjointDecl = derivedPVD;
-      wrap = AdjointInfo::Deref;
-      nonArrayIndVarCount += 1;
     } else {
       VarDecl* derivedPVD =
           BuildVarDecl(utils::GetParameterDerivativeType(m_Sema, m_DiffReq.Mode,

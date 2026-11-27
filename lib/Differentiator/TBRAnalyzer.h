@@ -2,6 +2,7 @@
 #define CLAD_DIFFERENTIATOR_TBRANALYZER_H
 
 #include "clang/AST/ExprCXX.h"
+#include "clang/AST/ParentMap.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
@@ -11,12 +12,14 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h" // IWYU pragma: keep -- function_ref on LLVM<14
 
+#include "AccessAnalysis.h"
 #include "AnalysisBase.h"
 #include "clad/Differentiator/CladUtils.h"
 #include "clad/Differentiator/Compatibility.h"
 #include "clad/Differentiator/DiffPlanner.h"
 
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 
@@ -42,6 +45,9 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   /// Tells if the variable at a given location is required to store. Basically,
   /// is the result of analysis.
   std::set<const clang::Stmt*>& m_TBRLocs;
+  /// What each function, this one and its callees, may write of its
+  /// parameters as its caller sees them, from the access layer. A callee
+  /// with no entry may write all of them.
   ParamInfo* m_ModifiedParams;
   /// The request being analysed, set for the duration of Analyze. A call
   /// clad cannot look inside is reported on it.
@@ -61,27 +67,48 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   /// Variables declared in a checkpointed body, with the innermost such loop.
   llvm::DenseMap<const clang::VarDecl*, const clang::Stmt*>
       m_CheckpointedLocals;
+  /// The access summary of the function, whose def-use graph answers the
+  /// store questions.
+  const AccessSummary* m_Summary = nullptr;
+  /// The layer's targets of \p E, or false where the layer has none.
+  static bool readThroughReference(const clang::Expr* E);
+  bool layerTargets(const clang::Expr* E,
+                    llvm::SmallVectorImpl<LvalueTarget>& Out) const;
+  /// What the walk marks as needed by the reverse sweep, with the expression
+  /// it is marked at (null for all of the function), and the statements it
+  /// asks whether to store before, with the call for an argument or object a
+  /// callee writes: answered on the def-use graph once the walk is done.
+  struct GraphMark {
+    const clang::Stmt* At;
+    llvm::SmallVector<LvalueTarget, 2> Ts;
+  };
+  struct GraphQuestion {
+    const clang::Stmt* S;
+    const clang::CallExpr* Call;
+  };
+  std::vector<GraphMark> m_GraphMarks;
+  /// The parents of the function's statements, built when first asked.
+  std::unique_ptr<clang::ParentMap> m_Parents;
+  bool inReturnValue(const clang::Expr* E);
+  void noteConditionReads();
+  bool writesIn(const clang::Expr* E);
+  std::vector<GraphQuestion> m_GraphQuestions;
+  void markNeeded(const clang::Stmt* At, llvm::ArrayRef<LvalueTarget> Ts);
+  void askGraph(const clang::Stmt* S, const clang::CallExpr* Call = nullptr) {
+    m_GraphQuestions.push_back({S, Call});
+  }
+  void decideOnGraph();
+  void noteUsedParams(const clang::Expr* E);
 
   //// Setters
   /// Marks S if it is required to store.
   /// E could be DeclRefExpr, ArraySubscriptExpr, MemberExpr, or DeclStmt.
-  void markLocation(const clang::Stmt* S);
-  /// Sets E's corresponding VarData (or all its child nodes) to
-  /// required/not required. For isReq==true, checks if the current mode is
-  /// markingMode and nonLinearMode. E could be DeclRefExpr,
-  /// ArraySubscriptExpr or MemberExpr.
-  /// Records every pointer or reference parameter as modified.
-  void markAllMemoryParamsModified();
-  /// Records that the function writes PVD, unless its caller cannot see the
-  /// write. A null PVD stands for the object or a target not known.
-  void markParamModified(const clang::ParmVarDecl* PVD);
-  void setIsRequired(const clang::Expr* E, bool isReq = true);
-  /// Runs \p Traverse as a branch of the current block, which may or may not
-  /// be taken. \returns what the branch changed, kept apart from the block
-  /// for the caller to merge.
-  std::unique_ptr<VarsData> traverseBranch(llvm::function_ref<void()> Traverse);
-  /// The statement as written that \p S is, or that the CFG split it from.
   const clang::Stmt* asWritten(const clang::Stmt* S) const;
+  void markLocation(const clang::Stmt* S);
+  /// A write (\p isReq false) of what \p E names, which an exact write
+  /// clears, or a read of it, which marks it where the current mode makes the
+  /// reverse sweep read it.
+  void setIsRequired(const clang::Expr* E, bool isReq = true);
   /// The innermost checkpointed loop with \p S in its body, or null.
   const clang::Stmt* getCheckpointedLoop(const clang::Stmt* S) const;
   /// Marks as required every value \p S reads in the body of \p Loop, but
@@ -101,6 +128,14 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   }
   /// Removes the last mode in the stack (retrieves the previous one).
   void resetMode() { m_ModeStack.pop_back(); }
+  /// Traverses \p S, in \p Mode if \p Switch.
+  void traverseIn(clang::Stmt* S, bool Switch, int Mode) {
+    if (Switch)
+      setMode(Mode);
+    TraverseStmt(S);
+    if (Switch)
+      resetMode();
+  }
 
 public:
   /// Constructor
@@ -142,6 +177,7 @@ public:
   bool TraverseDeclStmt(clang::DeclStmt* DS);
   bool TraverseInitListExpr(clang::InitListExpr* ILE);
   bool TraverseMemberExpr(clang::MemberExpr* ME);
+  bool TraverseImplicitCastExpr(clang::ImplicitCastExpr* ICE);
   bool TraverseReturnStmt(clang::ReturnStmt* RS);
   bool TraverseUnaryOperator(clang::UnaryOperator* UnOp);
 };

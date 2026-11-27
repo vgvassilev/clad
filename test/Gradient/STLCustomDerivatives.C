@@ -639,11 +639,9 @@ int main() {
 // CHECK-NEXT:          {{.*}}push_back_reverse_forw(&a, x, &_d_a, *_d_x);
 // CHECK-NEXT:          std::vector<double> _t1 = a;
 // CHECK-NEXT:          {{.*}}push_back_reverse_forw(&a, x, &_d_a, *_d_x);
-// CHECK-NEXT:     {{.*}}value_type _t2 = a[1];
 // CHECK-NEXT:     a[1] = x * x;
 // CHECK-NEXT:          _d_a[1] += 1;
 // CHECK-NEXT:          {
-// CHECK-NEXT:         a[1] = _t2;
 // CHECK-NEXT:              {{.*}}value_type _r_d0 = _d_a[1];
 // CHECK-NEXT:              _d_a[1] = 0.;
 // CHECK-NEXT:              *_d_x += _r_d0 * x;
@@ -664,26 +662,22 @@ int main() {
 // CHECK-NEXT:        size_t i = {{0U|0UL}};
 // CHECK-NEXT:        std::array<double, 3> _d_a = {{.*}};
 // CHECK-NEXT:        std::array<double, 3> a;
-// CHECK-NEXT:        std::array<double, 3> _t0 = a;
-// CHECK-NEXT:        {{.*}}fill_reverse_forw(&a, x, &_d_a, *_d_x);
+// CHECK-NEXT:        a.fill(x);
 // CHECK-NEXT:        double _d_res = 0.;
 // CHECK-NEXT:        double res = 0;
-// CHECK-NEXT:        size_t _t1;
+// CHECK-NEXT:        size_t _t0;
 // CHECK-NEXT:        for (i = 0; i < a.size(); ++i) {
 // CHECK-NEXT:            res += a.at(i);
 // CHECK-NEXT:        }
 // CHECK-NEXT:        _d_res += 1;
-// CHECK-NEXT:        for (_t1 = 3{{U|UL|ULL}}; _t1; _t1--) {
+// CHECK-NEXT:        for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:            --i;
 // CHECK-NEXT:            {
 // CHECK-NEXT:                double _r_d0 = _d_res;
 // CHECK-NEXT:                _d_a.at(i) += _r_d0;
 // CHECK-NEXT:            }
 // CHECK-NEXT:        }
-// CHECK-NEXT:        {
-// CHECK-NEXT:            a = _t0;
-// CHECK-NEXT:            {{.*}}fill_pullback(&a, x, &_d_a, _d_x);
-// CHECK-NEXT:        }
+// CHECK-NEXT:        {{.*}}fill_pullback(&a, x, &_d_a, _d_x);
 // CHECK-NEXT: }
 
 // CHECK:     void fn7_grad(double x, double y, double *_d_x, double *_d_y) {
@@ -739,14 +733,12 @@ int main() {
 // CHECK:     void fn8_grad(double x, double y, double *_d_x, double *_d_y) {
 // CHECK-NEXT:         std::array<double, 50> _d_a = {{.*}};
 // CHECK-NEXT:         std::array<double, 50> a;
-// CHECK-NEXT:         std::array<double, 50> _t0 = a;
-// CHECK-NEXT:         {{.*}}fill_reverse_forw(&a, y + x + x, &_d_a, 0.);
+// CHECK-NEXT:         a.fill(y + x + x);
 // CHECK-NEXT:         {
 // CHECK-NEXT:             _d_a[49] += 1;
 // CHECK-NEXT:             _d_a[3] += 1;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
-// CHECK-NEXT:             a = _t0;
 // CHECK-NEXT:             {{.*}} _r0 = 0.;
 // CHECK-NEXT:             {{.*}}fill_pullback(&a, y + x + x, &_d_a, &_r0);
 // CHECK-NEXT:             *_d_y += _r0;
@@ -859,11 +851,9 @@ int main() {
 // CHECK-NEXT:          std::vector<double> _d_a{};
 // CHECK-NEXT:          std::vector<double> _t0 = a;
 // CHECK-NEXT:          {{.*}}push_back_reverse_forw(&a, 0, &_d_a, 0);
-// CHECK-NEXT:     {{.*}}value_type _t1 = a[0];
 // CHECK-NEXT:     a[0] = x * x;
 // CHECK-NEXT:          _d_a[0] += 1;
 // CHECK-NEXT:          {
-// CHECK-NEXT:         a[0] = _t1;
 // CHECK-NEXT:              {{.*}}value_type _r_d0 = _d_a[0];
 // CHECK-NEXT:              _d_a[0] = 0{{.*}};
 // CHECK-NEXT:              *_d_x += _r_d0 * x;

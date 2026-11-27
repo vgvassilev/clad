@@ -309,37 +309,31 @@ double f8(double x, double y) {
 }
 
 //CHECK: void f8_grad(double x, double y, double *_d_x, double *_d_y) {
-//CHECK-NEXT:       double _d_t[4] = {0};
-//CHECK-NEXT:       double t[4] = {1, x, y, 1};
-//CHECK-NEXT:       double _t0 = t[3];
-//CHECK-NEXT:       double _t1 = y;
-//CHECK-NEXT:       double _t2 = t[0];
-//CHECK-NEXT:       double _t3 = t[1];
-//CHECK-NEXT:       t[3] = (y *= (t[0] = t[1] = t[2]));
-//CHECK-NEXT:       _d_t[3] += 1;
-//CHECK-NEXT:       {
-//CHECK-NEXT:           t[3] = _t0;
-//CHECK-NEXT:           double _r_d0 = _d_t[3];
-//CHECK-NEXT:           _d_t[3] = 0.;
-//CHECK-NEXT:           *_d_y += _r_d0;
-//CHECK-NEXT:           y = _t1;
-//CHECK-NEXT:           double _r_d1 = *_d_y;
-//CHECK-NEXT:           *_d_y = 0.;
-//CHECK-NEXT:           *_d_y += _r_d1 * t[2];
-//CHECK-NEXT:           _d_t[0] += y * _r_d1;
-//CHECK-NEXT:           t[0] = _t2;
-//CHECK-NEXT:           double _r_d2 = _d_t[0];
-//CHECK-NEXT:           _d_t[0] = 0.;
-//CHECK-NEXT:           _d_t[1] += _r_d2;
-//CHECK-NEXT:           t[1] = _t3;
-//CHECK-NEXT:           double _r_d3 = _d_t[1];
-//CHECK-NEXT:           _d_t[1] = 0.;
-//CHECK-NEXT:           _d_t[2] += _r_d3;
-//CHECK-NEXT:       }
-//CHECK-NEXT:       {
-//CHECK-NEXT:           *_d_x += _d_t[1];
-//CHECK-NEXT:           *_d_y += _d_t[2];
-//CHECK-NEXT:       }
+//CHECK-NEXT:     double _d_t[4] = {0};
+//CHECK-NEXT:     double t[4] = {1, x, y, 1};
+//CHECK-NEXT:     double _t0 = y;
+//CHECK-NEXT:     t[3] = (y *= (t[0] = t[1] = t[2]));
+//CHECK-NEXT:     _d_t[3] += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         double _r_d0 = _d_t[3];
+//CHECK-NEXT:         _d_t[3] = 0.;
+//CHECK-NEXT:         *_d_y += _r_d0;
+//CHECK-NEXT:         y = _t0;
+//CHECK-NEXT:         double _r_d1 = *_d_y;
+//CHECK-NEXT:         *_d_y = 0.;
+//CHECK-NEXT:         *_d_y += _r_d1 * t[2];
+//CHECK-NEXT:         _d_t[0] += y * _r_d1;
+//CHECK-NEXT:         double _r_d2 = _d_t[0];
+//CHECK-NEXT:         _d_t[0] = 0.;
+//CHECK-NEXT:         _d_t[1] += _r_d2;
+//CHECK-NEXT:         double _r_d3 = _d_t[1];
+//CHECK-NEXT:         _d_t[1] = 0.;
+//CHECK-NEXT:         _d_t[2] += _r_d3;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         *_d_x += _d_t[1];
+//CHECK-NEXT:         *_d_y += _d_t[2];
+//CHECK-NEXT:     }
 //CHECK-NEXT: }
 
 double f9(double x, double y) {
@@ -419,35 +413,27 @@ double f12(double x, double y) {
 }
 
 //CHECK:   void f12_grad(double x, double y, double *_d_x, double *_d_y) {
-//CHECK-NEXT:       double _t0;
-//CHECK-NEXT:       double _t1;
-//CHECK-NEXT:       double _d_t = 0.;
-//CHECK-NEXT:       double t;
-//CHECK-NEXT:     if (x > y)
-//CHECK-NEXT:           _t0 = t;
-//CHECK-NEXT:       else
-//CHECK-NEXT:           _t1 = t;
-//CHECK-NEXT:     double *_t2 = &(x > y ? (t = x) : (t = y));
-//CHECK-NEXT:       double _t3 = *_t2;
-//CHECK-NEXT:       *_t2 *= y;
-//CHECK-NEXT:       _d_t += 1;
-//CHECK-NEXT:       {
-//CHECK-NEXT:           *_t2 = _t3;
+//CHECK-NEXT:     double _d_t = 0.;
+//CHECK-NEXT:     double t;
+//CHECK-NEXT:     double *_t0 = &(x > y ? (t = x) : (t = y));
+//CHECK-NEXT:     double _t1 = *_t0;
+//CHECK-NEXT:     *_t0 *= y;
+//CHECK-NEXT:     _d_t += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         *_t0 = _t1;
 //CHECK-NEXT:         double _r_d0 = (x > y ? _d_t : _d_t);
 //CHECK-NEXT:         (x > y ? _d_t : _d_t) = 0.;
 //CHECK-NEXT:         (x > y ? _d_t : _d_t) += _r_d0 * y;
-//CHECK-NEXT:           *_d_y += *_t2 * _r_d0;
+//CHECK-NEXT:         *_d_y += *_t0 * _r_d0;
 //CHECK-NEXT:         if (x > y) {
-//CHECK-NEXT:               t = _t0;
-//CHECK-NEXT:               *_d_x += _d_t;
-//CHECK-NEXT:               _d_t = 0.;
-//CHECK-NEXT:           } else {
-//CHECK-NEXT:               t = _t1;
-//CHECK-NEXT:               *_d_y += _d_t;
-//CHECK-NEXT:               _d_t = 0.;
-//CHECK-NEXT:           }
-//CHECK-NEXT:       }
-//CHECK-NEXT:   }
+//CHECK-NEXT:             *_d_x += _d_t;
+//CHECK-NEXT:             _d_t = 0.;
+//CHECK-NEXT:         } else {
+//CHECK-NEXT:             *_d_y += _d_t;
+//CHECK-NEXT:             _d_t = 0.;
+//CHECK-NEXT:         }
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
 
 double f13(double x, double y) {
   double t = x * (y = x);
@@ -703,6 +689,7 @@ double f23(double x, double y) {
 //CHECK-NEXT:     bool _cond0;
 //CHECK-NEXT:     clad::array<double> *_d_ref = nullptr;
 //CHECK-NEXT:     clad::array<double> *ref = {};
+//CHECK-NEXT:     double _t0;
 //CHECK-NEXT:     clad::array<double> _d_list = {{2U|2UL}};
 //CHECK-NEXT:     clad::array<double> list = {1., x + y};
 //CHECK-NEXT:     double _d_res = 0.;
@@ -712,12 +699,14 @@ double f23(double x, double y) {
 //CHECK-NEXT:         if (_cond0) {
 //CHECK-NEXT:             _d_ref = &_d_list;
 //CHECK-NEXT:             ref = &list;
+//CHECK-NEXT:             _t0 = res;
 //CHECK-NEXT:             res = *(std::end(*ref) - 1);
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _d_res += 1;
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         {
+//CHECK-NEXT:             res = _t0;
 //CHECK-NEXT:             double _r_d0 = _d_res;
 //CHECK-NEXT:             _d_res = 0.;
 //CHECK-NEXT:             *(std::end(*_d_ref) - 1) += _r_d0;

@@ -46,6 +46,13 @@ def fdump_source_fn_ast : Flag<["-"], "fdump-source-fn-ast">,
   HelpText<"Prints out the AST of the function.">,
   MarshallingInfoFlag<CladOpt<"DumpSourceFnAST">>;
 
+def fcheck_tbr : Flag<["-"], "fcheck-tbr">,
+  HelpText<"Checks at run time that each value a reverse sweep reads is the "
+           "one the forward sweep had where the statement ran. A store TBR "
+           "left out shows as a mismatch. Needs "
+           "clad/Differentiator/TBRCheck.h.">,
+  MarshallingInfoFlag<CladOpt<"CheckTBR">>;
+
 def fdump_derived_fn : Flag<["-"], "fdump-derived-fn">,
   HelpText<"Prints out the source code of the derivative.">,
   MarshallingInfoFlag<CladOpt<"DumpDerivedFn">>;

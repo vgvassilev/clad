@@ -140,7 +140,12 @@ def NumericalDiff : Fallback</*name=*/"numerical-diff-fallback", /*onByDefault=*
                              /*requestBit=*/13,
                              "approximates the callee's derivative by "
                              "central differences">;
-// 15 and up are free.
+def Access : Analysis</*name=*/"access", /*legacy=*/"access",
+                      /*onByDefault=*/1, /*requestBit=*/15,
+                      "records the memory each function reads and writes; "
+                      "tells which calls need no saved state and which "
+                      "contribute nothing">;
+// 17 and up are free.
 
 // One way an input can miss a construct. Detail says what the code does instead,
 // in one short sentence about that code -- not about the analysis, which the
@@ -190,21 +195,45 @@ def CalleeHasNoBody : Miss<"this function has no body in this file, so there "
                            "is nothing to read to find out which arguments it "
                            "reads">;
 
+def CustomPullbackHasNoBody : Miss<"its custom pullback has no body in this "
+                                   "file, so what it reads of the arguments is "
+                                   "not known">;
+def CustomPullbackCallsUnseen : Miss<"its custom pullback calls a function "
+                                     "clad cannot see into, so what it reads "
+                                     "of the arguments is not known">;
+def CalleeIsMethod : Miss<"clad does not yet work out what the pullback of a "
+                          "method reads when the call is in code clad "
+                          "generated">;
+def CalleeOnCallCycle : Miss<"the callee calls back into a function whose "
+                             "pullback is being worked out, so what its own "
+                             "pullback reads is not known">;
 def UnreadCalleeHasNoBody : Miss<"the callee has no body in this file, so "
                                  "what else it changes is not known">;
-def WrittenObjectEscapes : Miss<"the function takes the address of something "
-                                "this call writes, so a read through it cannot "
-                                "be ruled out">;
-def WrittenObjectHoldsPointer : Miss<"this call writes into an object that holds "
-                                     "a pointer, so it may change memory outside "
-                                     "it">;
-def CalleeWritesThroughPointer : Miss<"the callee writes through a pointer "
-                                      "argument">;
 def CalleeWritesGlobal : Miss<"the callee, or a function it calls, writes a "
                               "global">;
 def CalleeCallsIndirectly : Miss<"the callee, or a function it calls, calls "
-                                 "through a pointer, so what it writes is not "
-                                 "known">;
+                                 "through a pointer or a virtual function, so "
+                                 "what it writes is not known">;
+def CallWritesUnknown : Miss<"this call writes through a pointer whose target "
+                             "is not known, such as one an object holds">;
+def CalleeWritesUnknown : Miss<"the callee, or a function it calls, writes "
+                               "through a pointer whose target is not known">;
+def NotACall : Miss<"this is not a call, and clad leaves out of the forward "
+                     "sweep only calls so far">;
+def RecomputeNotNumber : Miss<"it is not a number: clad computes again only "
+                               "numbers so far">;
+def RecomputeWritesMemory : Miss<"the function writes memory other than its own "
+                                  "variables, so this could load a different "
+                                  "value in the reverse sweep">;
+def RecomputeRewritten : Miss<"it is written again after its declaration">;
+def RecomputeInitNotSimple : Miss<"its initializer is not a few operations on "
+                                  "parameters nothing writes and on loop "
+                                  "indices">;
+def RecomputeAdjointPointer : Miss<"it is the adjoint of a pointer, which clad "
+                                   "keeps on a tape">;
+def CalleeCallsBodiless : Miss<"the callee, or a function it calls, calls a "
+                               "function with no body in this file, so what "
+                               "else it does is not known">;
 
 // One message clad emits. The wording is user-facing: worth reviewing on its
 // own, worth quoting in the documentation without drifting, and worth finding
@@ -230,6 +259,17 @@ def note_construct_fix :
     Diagnostic<"Note", "to avoid this, make it %0 (CLAD%1)">;
 def note_analysis_off :
     Diagnostic<"Note", "the %0 analysis is off (-fdisable-analysis=%0)">;
+// An analysis that did not run on a derivative it could have acted on.
+def remark_analysis_not_run :
+    Diagnostic<"Remark", "the %0 analysis did not run on this derivative">;
+def note_analysis_off_by_default :
+    Diagnostic<"Note", "it is off unless asked for (-fenable-analysis=%0)">;
+def note_analysis_not_nested :
+    Diagnostic<"Note", "clad does not yet run it on a derivative it plans "
+                       "after it generates the function it differentiates">;
+def note_analysis_no_body :
+    Diagnostic<"Note", "clad planned this derivative before it generated the "
+                       "body of the function it differentiates">;
 
 // A value the reverse sweep cannot recompute, so the forward sweep stores it.
 def remark_value_kept :
@@ -419,7 +459,8 @@ time, keeps the tape.
 def TransparentCall : Desc<TBR, 1004, "a call clad can look inside",
                             "clad saves every argument of this call for the "
                             "reverse sweep"> {
-  let Misses = [CalleeHasNoBody];
+  let Misses = [CalleeHasNoBody, CustomPullbackHasNoBody,
+                CustomPullbackCallsUnseen, CalleeIsMethod, CalleeOnCallCycle];
   let Doc = [{
 A direct call to a function with a body in this file.
 
@@ -430,19 +471,48 @@ analysing the callee. Where it cannot, every argument is saved.
 
 Moving the definition into a header, or calling the function directly rather
 than through a pointer, is what lets the analysis see it.
+
+A callee with a custom pullback reads what that pullback's body reads, so the
+pullback's body has to be visible too, and see into what it calls. In code
+clad generates, such as the pushforward a second derivative differentiates
+again, the analysis works out each callee's pullback when it meets the call;
+it does not do that yet for a method, or for a callee that calls back into a
+function being worked out.
+}];
+}
+
+def RecomputedValue : Desc<Loop, 1007,
+                           "a value the reverse sweep computes again",
+                           "clad keeps this value on a tape at every "
+                           "iteration, instead of computing it again in the "
+                           "reverse sweep"> {
+  let Misses = [RecomputeNotNumber, RecomputeWritesMemory, RecomputeRewritten,
+                RecomputeInitNotSimple, RecomputeAdjointPointer];
+  let Doc = [{
+A local declared directly in the body of a counted loop, whose initializer is
+a few operations on parameters nothing writes and on the loop's indices::
+
+  for (int i = 0; i < n; i++) {
+    double xi = 2 * x[i];
+    y += xi * xi;
+  }
+
+The reverse sweep needs xi at every iteration. Rather than keep each one on a
+tape, clad computes it again where the reverse sweep enters the iteration:
+the values it reads are the same there. It does so for numbers, in a
+function that writes only its own variables, for a local nothing writes after
+its declaration.
 }];
 }
 
 def UnreadCall : Desc<Liveness, 1006, "a call whose results nothing reads",
-                      "clad runs this call in the forward sweep, although "
+                      "clad runs this in the forward sweep, although "
                       "nothing reads what it computes there"> {
-  let Misses = [UnreadCalleeHasNoBody, WrittenObjectEscapes,
-                WrittenObjectHoldsPointer, CalleeWritesThroughPointer,
-                CalleeWritesGlobal, CalleeCallsIndirectly];
+  let Misses = [UnreadCalleeHasNoBody, CallWritesUnknown, CalleeWritesGlobal,
+                CalleeWritesUnknown, CalleeCallsIndirectly,
+                CalleeCallsBodiless, NotACall];
   let Doc = [{
-A call, as a statement of its own, that changes only variables of the
-function passed to it by reference or by address, none of which a later
-statement reads::
+A call, as a statement of its own, whose writes nothing reads::
 
   void twice(State& s, double k) {
     step(s, k);
@@ -462,25 +532,29 @@ The reverse sweep puts back what such a call changed before it runs the
 call's pullback, and the pullback works out again whatever it needs. So the
 forward sweep has no reason to run the call: clad leaves it out.
 
-Clad has to be sure nothing else sees the call's effects. A call stays when
-it has no body in this file, writes through a pointer, writes a global, or
-writes into an object that holds a pointer, or when the function takes the
-address of what the call writes anywhere but in the call's arguments. A call that changes none of the function's
-variables stays too: what it is for, such as printing, is not something clad
-can see. For the functions such a call calls in turn, clad assumes, as the
-to-be-recorded analysis does, that a function without a body writes only
-through its arguments.
+Clad has to be sure nothing else sees the call's effects. It follows
+pointers and references to what the call writes, and keeps the call when a
+later statement, the function's caller or a lambda capturing it by reference
+may read that. It also keeps a call that may do what clad cannot see: one
+that, itself or through a function it calls, writes a global, writes through
+a pointer whose target is not known, calls through a pointer or a virtual
+function, or calls a function with no body in this file other than a builtin
+without side effects, such as sqrt.
 }];
 }
 
 // What is generated, and in which order.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
-                      TransparentCall, ArrayRecord, UnreadCall];
+                      TransparentCall, ArrayRecord, UnreadCall,
+                      RecomputedValue];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,
-                                  note_analysis_off, remark_value_kept,
+                                  note_analysis_off, remark_analysis_not_run,
+                                  note_analysis_off_by_default,
+                                  note_analysis_not_nested,
+                                  note_analysis_no_body, remark_value_kept,
                                   note_tbr_could_not_prove, note_tbr_disabled,
                                   note_derivative_requested,
                                   note_kept_value_is, remark_perf_replay,

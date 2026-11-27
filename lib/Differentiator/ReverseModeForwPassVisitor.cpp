@@ -159,11 +159,7 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
     for (Stmt* S : ReverseModeVisitor::m_Globals)
       addToCurrentBlock(S);
 
-    if (auto* CS = dyn_cast_or_null<CompoundStmt>(forward))
-      for (Stmt* S : CS->body())
-        addToCurrentBlock(S);
-    else
-      addToCurrentBlock(forward);
+    addToCurrentBlockFlattened(forward);
 
     for (Stmt* S : ctorEpilogue)
       addToCurrentBlock(S);
@@ -296,6 +292,11 @@ StmtDiff ReverseModeForwPassVisitor::StoreAndRestore(
   // expression E (the caller passes the same node it emits into the primal), so
   // the store call is a distinct subtree.
   Expr* storedE = CloneNode(E);
+  if (utils::poisonStoreSite(E, "tracker", m_DiffReq.BaseFunctionName,
+                             m_Context)) {
+    llvm::SmallVector<Expr*, 2> args = {CloneNode(m_RestoreTracker), storedE};
+    return {GetFunctionCall("store_poisoned", "clad", args)};
+  }
   Expr* storeCall =
       BuildCallExprToMemFn(CloneNode(m_RestoreTracker),
                            /*MemberFunctionName=*/"store", {storedE});

@@ -80,17 +80,17 @@ void dataDependent(int n, const double* x, double* out) {
 // CHECK-NEXT: written-extent: dataDependent: x = none
 // CHECK-NEXT: written-extent: dataDependent: out = unknown (the index is neither a constant nor a variable at line [[@LINE-4]])
 
-// Only a loop stepping by one is recognised, and only when it is spelled with
-// ++. The rest report unknown, which is the safe answer, and these cases pin
-// it: a step of two writes every other element, so [0, d) would merely be
-// wasteful, but a loop counting down writes none of [init, bound) at all, and
-// an extent that claims a range the loop never touches is a wrong gradient.
-// Widening the recogniser means deciding what each of these writes first.
+// Only a loop stepping by one is recognised, spelled `++` or `+= 1`. The rest
+// report unknown, which is the safe answer, and these cases pin it: a step of
+// two writes every other element, so [0, d) would merely be wasteful, but a
+// loop counting down writes none of [init, bound) at all, and an extent that
+// claims a range the loop never touches is a wrong gradient. Widening the
+// recogniser means deciding what each of these writes first.
 void plusEqualOne(int d, double* out) {
   for (int i = 0; i < d; i += 1)
     out[i] = 1;
 }
-// CHECK: written-extent: plusEqualOne: out = unknown (no counted loop steps the index of this write at line [[@LINE-2]])
+// CHECK: written-extent: plusEqualOne: out = [0, d)
 
 void stepsByTwo(int d, double* out) {
   for (int i = 0; i < d; i += 2)
@@ -120,7 +120,7 @@ void inclusiveBound(int d, double* out) {
   for (int i = 0; i <= d; ++i)
     out[i] = 1;
 }
-// CHECK: written-extent: inclusiveBound: out = unknown (no counted loop steps the index of this write at line [[@LINE-2]])
+// CHECK: written-extent: inclusiveBound: out = unknown (the bound is neither a parameter nor a constant, so a caller cannot work it out at line [[@LINE-2]])
 
 void movesIndex(int d, double* out) {
   for (int i = 0; i < d; ++i) {
@@ -136,7 +136,7 @@ void raisesBound(int d, double* out) {
     d = 3;
   }
 }
-// CHECK: written-extent: raisesBound: out = unknown (no counted loop steps the index of this write at line [[@LINE-4]])
+// CHECK: written-extent: raisesBound: out = unknown (the bound is neither a parameter nor a constant, so a caller cannot work it out at line [[@LINE-4]])
 
 // Taking the index's address hands it to anything: the loop no longer owns it.
 void escapesIndex(int d, double* out) {
@@ -155,7 +155,7 @@ void raisesBoundBefore(int d, double* out) {
   for (int i = 0; i < d; ++i)
     out[i] = 1;
 }
-// CHECK: written-extent: raisesBoundBefore: out = unknown (no counted loop steps the index of this write at line [[@LINE-2]])
+// CHECK: written-extent: raisesBoundBefore: out = unknown (the bound is neither a parameter nor a constant, so a caller cannot work it out at line [[@LINE-2]])
 
 // A bound taken by reference names storage a callee can change under us, so
 // the value a call site reads is not the value the loop will compare against.

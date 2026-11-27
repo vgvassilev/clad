@@ -1,0 +1,52 @@
+// RUN: %cladclang %s -I%S/../../include -oCalleePullbackReads.out 2>&1 | %filecheck %s
+// RUN: ./CalleePullbackReads.out | %filecheck_exec %s
+
+// The pullback of a pushforward clad generates is planned when it is asked
+// for, after the static walk: what the pullback of each function it calls
+// reads of its arguments is worked out then. pick_pushforward's pullback
+// reads a and b, in the condition it evaluates again, and not the tangents
+// it returns, so the caller keeps c and not _d_c. The pushforward of
+// Scale::apply is a function like any other, whose pullback is worked out
+// too.
+
+#include "clad/Differentiator/Differentiator.h"
+
+#include <cstdio>
+
+double pick(double a, double b) { return a < b ? a : b; }
+
+struct Scale {
+  double k;
+  double apply(double v) const { return k * v; }
+};
+
+void smallest(const double* __restrict x, double t, double* __restrict out) {
+  double c = 1e9;
+  Scale s{2};
+  for (int i = 0; i < 3; i++)
+    c = pick(c, s.apply(x[i] * t));
+  *out = c;
+}
+
+// CHECK: inline void smallest_pushforward_pullback(const double *__restrict x, double t, double *__restrict out, const double *__restrict _d_x, double _d_t, double *__restrict _d_out, double *_d_x0, double *_d_t0, double *_d_out0, double *_d_d_x, double *_d_d_t, double *_d_d_out) {
+// CHECK-NOT: _d_c;
+// CHECK: _t10 = pick_pushforward(c, _t00.value, _d_c, _t00.pushforward);
+// CHECK-NEXT: _d_c = _t10.pushforward;
+// CHECK-NEXT: _t2[i] = c;
+// CHECK-NEXT: c = _t10.value;
+
+double f(double t, const double* x) {
+  double c;
+  smallest(x, t, &c);
+  return c;
+}
+
+double f_darg0(double t, const double* x);
+static auto d = clad::differentiate(f, "t");
+
+int main() {
+  // f_darg0 = 2 * min(x): its gradient is 2 at the smallest x.
+  double x[3] = {3, 1, 2}, dx[3] = {0, 0, 0};
+  clad::gradient(f_darg0, "x").execute(1.5, x, dx);
+  printf("%.2f %.2f %.2f\n", dx[0], dx[1], dx[2]); // CHECK-EXEC: 0.00 2.00 0.00
+}

@@ -23,12 +23,14 @@
 #include "clang/Sema/Sema.h"
 
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 
 #include <array>
 #include <memory>
 #include <stack>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace clang {
   class ASTContext;
@@ -115,6 +117,7 @@ struct DerivativeAndOverload {
     friend class HessianModeVisitor;
     friend class JacobianModeVisitor;
     friend class ReverseModeForwPassVisitor;
+    friend class AccessCheckVisitor;
     clang::Sema& m_Sema;
     /// Distinct locations for the nodes clad builds; see GeneratedCode.
     std::unique_ptr<GeneratedCode> m_GeneratedCode;
@@ -232,6 +235,26 @@ struct DerivativeAndOverload {
     /// and did not find, at the primal -- which is where the answer would
     /// have to change.
     void emitAnalysisMissRemarks(const DiffRequest& request);
+    /// Reports the misses emitAnalysisMissRemarks left for later, in bodies
+    /// clad generated, each at the line \p LocOf finds for its statement in
+    /// the printed code. Call it once that code is printed.
+    void emitDeferredMissRemarks(
+        llvm::function_ref<clang::SourceLocation(const clang::FunctionDecl*,
+                                                 const clang::Stmt*)>
+            LocOf);
+
+  private:
+    /// A miss in a body clad generated, in the function \p Fn.
+    struct DeferredMiss {
+      const clang::FunctionDecl* Fn;
+      const clang::Stmt* S;
+      unsigned Why;
+    };
+    std::vector<DeferredMiss> m_DeferredMisses;
+    /// Reports the miss \p Why at \p At, a token of the primal.
+    void emitMissRemark(unsigned Why, clang::SourceLocation At);
+
+  public:
     /// Find the derived function if present in the DerivedFnCollector.
     ///
     /// \param[in] request The request to find the derived function.

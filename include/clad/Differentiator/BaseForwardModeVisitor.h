@@ -117,6 +117,25 @@ public:
   clang::Expr* KeepTangentNullness(const clang::Expr* ptr,
                                    clang::Expr* tangent);
 
+  /// The `.value` and the `.pushforward` of the stored pushforward result
+  /// \p VP, each on its own copy of \p VP.
+  StmtDiff SplitValueAndPushforward(clang::Expr* VP);
+
+  /// Declares the clone of the loop condition variable \p CondVar without
+  /// its initializer, after the declaration of its tangent, and returns the
+  /// assignment of the initializer to it, which stands for the condition.
+  clang::Expr* HoistConditionVariable(const clang::VarDecl* CondVar);
+
+  /// Visits \p S in a new declaration scope and returns a block of both
+  /// statements of its result.
+  clang::CompoundStmt* VisitInNewBlockAndScope(const clang::Stmt* S);
+
+  /// The primal call \p CE rebuilt on a clone of its callee with the
+  /// arguments \p Args.
+  clang::Expr* BuildPrimalCall(const clang::CallExpr* CE,
+                               llvm::MutableArrayRef<clang::Expr*> Args,
+                               clang::Expr* CUDAExecConfig);
+
   virtual StmtDiff
   VisitArraySubscriptExpr(const clang::ArraySubscriptExpr* ASE);
   StmtDiff VisitBinaryOperator(const clang::BinaryOperator* BinOp);

@@ -75,6 +75,10 @@ namespace clad {
     // a separate namespace, as well as add getters/setters function of
     // several private/protected members of the visitor classes.
     friend class ErrorEstimationHandler;
+    friend class TBRCheckHandler;
+    /// The statement DifferentiateSingleStmt is differentiating, for the
+    /// external sources that act on it.
+    const clang::Stmt* m_CurrentSingleStmt = nullptr;
     // External sources are owned by the visitor and tied to the current
     // derivative generation run. Keep them in a unique_ptr to avoid manual
     // delete paths and stale ownership.
@@ -319,6 +323,16 @@ namespace clad {
     bool addToCurrentBlock(clang::Stmt* S, direction d = direction::forward) {
       return addToBlock(S, getCurrentBlock(d));
     }
+    /// Output the statements of \p S one by one to the current block when it
+    /// is a compound statement, else \p S itself.
+    void addToCurrentBlockFlattened(clang::Stmt* S,
+                                    direction d = direction::forward) {
+      if (auto* CS = llvm::dyn_cast_or_null<clang::CompoundStmt>(S))
+        for (clang::Stmt* Sub : CS->body())
+          addToCurrentBlock(Sub, d);
+      else
+        addToCurrentBlock(S, d);
+    }
 
     /// Adds a given statement to the global block.
     ///
@@ -450,6 +464,13 @@ namespace clad {
     virtual DelayedStoreResult
     DelayedGlobalStoreAndRef(clang::Expr* E, llvm::StringRef prefix = "_t",
                              bool forceStore = false, bool isNeeded = true);
+    /// Stores the left operand \p L of a product or quotient for the reverse
+    /// sweep when \p isNeeded and it is not cheaper to recompute, replacing
+    /// \p L with the stored value. Returns the block of reverse statements
+    /// the store makes, the pop, which the caller emits after the reverse of
+    /// the right operand has read the stored value: GlobalStoreAndRef expects
+    /// the reverse sweep reversed, which VisitBinaryOperator does not do.
+    clang::Stmt* StoreLHSForReverse(StmtDiff& L, bool isNeeded);
 
     struct CladTapeResult {
       ReverseModeVisitor& V;
@@ -711,6 +732,11 @@ namespace clad {
     std::pair<StmtDiff, StmtDiff>
     DifferentiateSingleExpr(const clang::Expr* E,
                             std::function<clang::Expr*()> dfdE);
+    /// The body of both DifferentiateSingleExpr overloads, for either kind of
+    /// seed Visit takes.
+    template <typename Seed>
+    std::pair<StmtDiff, StmtDiff>
+    DifferentiateSingleExprImpl(const clang::Expr* E, Seed dfdE);
     /// A helper methods to differentiate an argument of a CallExpr or a
     /// CXXConstructExpr.
     ///
@@ -1082,6 +1108,14 @@ namespace clad {
     /// differentiated several calls down, with no parameter of its own to
     /// carry this; set only while that one statement is being visited.
     const clang::VarDecl* m_UnsavedLoopIndex = nullptr;
+
+    /// Passes as zero the arguments of a pullback, in \p Reverse, for
+    /// parameters its TBR summary says it does not read, and pushes a
+    /// ValueAndPushforward whose pushforward \p Reverse then does not read
+    /// without it, in \p Forward.
+    void narrowRecords(clang::Stmt* Forward, clang::Stmt* Reverse);
+    /// Puts \p E as argument \p I of \p CE, initializing the parameter.
+    void replaceArg(clang::CallExpr* CE, unsigned I, clang::Expr* E);
   };
 } // end namespace clad
 

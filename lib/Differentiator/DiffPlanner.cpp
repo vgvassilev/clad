@@ -1,4 +1,9 @@
 #include "clad/Differentiator/DiffPlanner.h"
+#include "clad/Differentiator/AccessCheckVisitor.h"
+
+#include "AccessAnalysis.h"
+#include "LoopAnalyzer.h"
+#include "llvm/Support/FileSystem.h"
 
 #include "clad/Differentiator/DiffMode.h"
 
@@ -30,6 +35,7 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/OperationKinds.h"
+#include "clang/AST/ParentMap.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
@@ -74,6 +80,7 @@
 using namespace clang;
 
 namespace clad {
+static ParamSet layerModifiedParams(const FunctionDecl* FD);
 /// Updates \c DR with the target function to differentiate.
 ///
 /// \param[in,out] DR - The DiffRequest being updated.
@@ -341,7 +348,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
                                OwnedAnalysisContexts& AllAnalysisDC)
       : m_Interval(Interval), m_CheckpointPragmas(Pragmas),
         m_DiffRequestGraph(requestGraph), m_AllAnalysisDC(AllAnalysisDC),
-        m_Sema(S), m_Options(opts) {}
+        m_Sema(S), m_Options(opts),
+        m_Access(std::make_unique<AccessAnalysis>()) {}
+
+  DiffCollector::~DiffCollector() = default;
 
   void DiffCollector::Walk(DeclGroupRef DGR) {
     if (m_Interval.empty())
@@ -374,6 +384,128 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         TraverseDecl(D);
     }
     m_DeferredDGRs.clear();
+    dropUnneededTrackers();
+  }
+
+  void DiffCollector::dropUnneededTrackers() {
+    // Whether FD leaves its callers nothing to put back at Sites: all it
+    // writes, other than its locals, is in parameters it puts back
+    // (restoredParams), it writes no global, and each site passes those
+    // parameters arguments that do not overlap (CallSite::PutBack).
+    auto putsBackEverywhere = [](const FunctionDecl* FD,
+                                 llvm::ArrayRef<const TrackerSite*> Sites) {
+      const FunctionDecl* Def = FD->getDefinition();
+      if (!Def || !Def->hasBody())
+        return false;
+      if (const auto* MD = dyn_cast<CXXMethodDecl>(FD))
+        if (MD->isInstance() && !MD->isConst())
+          return false;
+      AccessAnalysis& A = AccessAnalysis::forContext(Def->getASTContext());
+      const std::set<const ParmVarDecl*>& R = A.restoredParamsOf(Def);
+      if (R.empty())
+        return false;
+      const AccessSummary& S = A.get(Def);
+      if (!S.GlobalWrites.empty() || S.WritesUnknown)
+        return false;
+      for (const auto& [L, Rg] : S.Write) {
+        if (Rg.Empty)
+          continue;
+        bool Own = L.K == Loc::Var && L.VD && L.VD->hasLocalStorage() &&
+                   L.VD->getDeclContext() == Def;
+        bool Restored =
+            L.K == Loc::Pointee && L.VD && R.count(dyn_cast<ParmVarDecl>(L.VD));
+        if (!Own && !Restored)
+          return false;
+      }
+      for (const TrackerSite* Site : Sites) {
+        const FunctionDecl* Caller = Site->Caller->getDefinition();
+        if (!Caller || !Caller->hasBody())
+          return false;
+        const AccessSummary& CS = A.get(Caller);
+        auto It = llvm::find_if(
+            CS.Calls, [&](const CallSite& C) { return C.Call == Site->Call; });
+        if (It == CS.Calls.end())
+          return false;
+        unsigned Shift =
+            isa<CXXOperatorCallExpr>(Site->Call) && isa<CXXMethodDecl>(FD);
+        for (const ParmVarDecl* P : R)
+          if (!llvm::is_contained(It->PutBack,
+                                  P->getFunctionScopeIndex() + Shift))
+            return false;
+      }
+      return true;
+    };
+    // Nothing new since the last decision.
+    if (m_TrackerSites.size() == m_TrackerSitesSeen)
+      return;
+    m_TrackerSitesSeen = m_TrackerSites.size();
+    std::map<const FunctionDecl*, std::vector<const TrackerSite*>> ByCallee;
+    for (const TrackerSite& S : m_TrackerSites)
+      ByCallee[S.Callee].push_back(&S);
+    for (const auto& Entry : ByCallee) {
+      const FunctionDecl* FD = Entry.first;
+      const FunctionDecl* Def = FD->getDefinition();
+      bool NoState = Def && Def->hasBody();
+      if (const auto* MD = dyn_cast<CXXMethodDecl>(FD))
+        NoState &= !(MD->isInstance() && !MD->isConst());
+      const AccessSummary* S = nullptr;
+      if (NoState) {
+        S = &AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+        NoState = !S->HasUnknown && !S->Recursive;
+      }
+      // The parameters the callee writes through.
+      llvm::SmallVector<unsigned, 4> Written;
+      for (unsigned I = 0, N = NoState ? Def->getNumParams() : 0; I != N; ++I) {
+        const ParmVarDecl* P = Def->getParamDecl(I);
+        QualType T = P->getType();
+        if ((!T->isPointerType() && !T->isReferenceType()) ||
+            T->getPointeeType().isConstQualified())
+          continue;
+        for (bool Elems : {false, true}) {
+          Loc L{Loc::Pointee, P, Elems};
+          auto W = S->Write.find(L);
+          if (W == S->Write.end() || W->second.Empty)
+            continue;
+          // The pullback replays the callee from what it read on entry.
+          auto In = S->In.find(L);
+          if (In != S->In.end() && In->second.mayOverlap(W->second))
+            NoState = false;
+          Written.push_back(I);
+        }
+      }
+      for (const TrackerSite* Site : Entry.second) {
+        if (!NoState)
+          break;
+        if (AccessAnalysis::forContext(FD->getASTContext())
+                .callOverwritesWhatItReads(Site->Caller, Site->Call)) {
+          NoState = false;
+          break;
+        }
+        unsigned Shift =
+            isa<CXXOperatorCallExpr>(Site->Call) && isa<CXXMethodDecl>(FD);
+        bool Found = false;
+        for (const DiffRequest& N : m_DiffRequestGraph.getNodes()) {
+          if (N.Function != Site->Caller || N.Mode != Site->CallerMode)
+            continue;
+          Found = true;
+          if (!N.hasRecordedAnswers()) {
+            NoState = false;
+            break;
+          }
+          for (unsigned I : Written)
+            if (I + Shift >= Site->Call->getNumArgs() ||
+                N.shouldBeRecorded(Site->Call->getArg(I + Shift)))
+              NoState = false;
+        }
+        // A caller not in the graph cannot be asked.
+        if (!Found)
+          NoState = false;
+      }
+      NoState = NoState || putsBackEverywhere(FD, Entry.second);
+      for (DiffRequest& N : m_DiffRequestGraph.getNodes())
+        if (N.Function == FD && N.Mode == DiffMode::reverse_mode_forward_pass)
+          N.UseRestoreTracker = !NoState;
+    }
   }
 
   /// The variable an lvalue stores into: `g`, `g.v`, `g[i]`.
@@ -539,6 +671,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // Nothing ran the varied or useful analysis for it.
     request.EnableVariedAnalysis = false;
     request.EnableUsefulAnalysis = false;
+    request.Nested = true;
     const FunctionDecl* Def =
         request.Function ? request.Function->getDefinition() : nullptr;
     // A function with no definition, such as a custom derivative only declared
@@ -572,6 +705,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           ADC = m_AllAnalysisDC.back().get();
         }
         request.m_AnalysisDC = ADC;
+        giveCalleeSummaries(request, Def);
       }
       // Its callees are planned as a top-level request's are; a pullback's as
       // a gradient's.
@@ -589,6 +723,160 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     request.EnableTBRAnalysis =
         request.EnableTBRAnalysis && request.m_AnalysisDC != nullptr;
     m_DiffRequestGraph.addNode(request, /*isSource=*/true);
+  }
+
+  /// The reverse_forw request of a call whose pullback request is \p Pullback.
+  static DiffRequest forwPassRequestFor(const DiffRequest& Pullback) {
+    DiffRequest Forw;
+    Forw.Function = Pullback.Function;
+    Forw.BaseFunctionName = Pullback.BaseFunctionName;
+    Forw.Mode = DiffMode::reverse_mode_forward_pass;
+    Forw.CallContext = Pullback.CallContext;
+    Forw.UseRestoreTracker = utils::shouldUseRestoreTracker(Pullback.Function);
+    Forw.EnableLoopAnalysis = Pullback.EnableLoopAnalysis;
+    return Forw;
+  }
+
+  /// Whether the pullback of a call, \p Pullback, needs nothing from the
+  /// call's forward sweep beyond its arguments, given its reverse_forw
+  /// \p Forw: neither hands it a pullback_state, and it shapes no adjoint
+  /// buffer. Custom derivatives must have been looked up.
+  static bool isReplayableCall(const DiffRequest& Pullback,
+                               const DiffRequest& Forw) {
+    return Pullback.PullbackStateParam.isNull() &&
+           Forw.PullbackStateParam.isNull() &&
+           !utils::allocatesIntoRecordParam(Pullback.Function);
+  }
+
+  void DiffCollector::giveCalleeSummaries(DiffRequest& R,
+                                          const FunctionDecl* Def) {
+    ParamInfo& Modified = R.getModifiedParams();
+    ParamInfo& Used = R.getUsedParams();
+    Modified[Def] = layerModifiedParams(Def);
+    const AccessSummary& S =
+        AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+    for (const CallSite& CS : S.Calls) {
+      const FunctionDecl* Callee = CS.Callee;
+      if (!Callee || Callee == Def)
+        continue;
+      const FunctionDecl* CD = Callee->getDefinition();
+      if (CD && CD->hasBody())
+        Modified[Callee] = layerModifiedParams(Callee);
+      if (Used.count(Callee))
+        continue;
+      AnalysisMiss Why = AnalysisMiss::None;
+      std::optional<ParamSet> Reads = calleePullbackReads(Callee, CS.Call, Why);
+      // Why TBR of R then takes every argument of the call as read. A call
+      // with no argument has none to take.
+      if (!Reads && Why != AnalysisMiss::None && CS.Call->getNumArgs())
+        R.recordMiss(Why, CS.Call->getBeginLoc());
+      if (Reads)
+        Used[Callee] = *Reads;
+    }
+  }
+
+  std::optional<ParamSet>
+  DiffCollector::calleePullbackReads(const FunctionDecl* Callee,
+                                     const CallExpr* Call, AnalysisMiss& Why) {
+    auto Known = m_UsedSummaries.find(Callee);
+    if (Known != m_UsedSummaries.end())
+      return Known->second;
+    const FunctionDecl* Def = Callee->getDefinition();
+    if (!Def || !Def->hasBody()) {
+      Why = AnalysisMiss::CalleeHasNoBody;
+      return std::nullopt;
+    }
+    if (isa<CXXMethodDecl>(Callee)) {
+      Why = AnalysisMiss::CalleeIsMethod;
+      return std::nullopt;
+    }
+    if (!m_SummariesInProgress.insert(Callee).second) {
+      Why = AnalysisMiss::CalleeOnCallCycle;
+      return std::nullopt;
+    }
+    // Worked out with Callee marked in progress, against a call cycle.
+    auto Compute = [&]() -> std::optional<ParamSet> {
+      DiffRequest R;
+      R.Function = Def;
+      R.Mode = DiffMode::pullback;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      R.CallContext = const_cast<CallExpr*>(Call);
+      R.BaseFunctionName = utils::ComputeEffectiveFnName(Def);
+      R.UpdateDiffParamsInfo(m_Sema);
+      // A custom pullback reads what its body reads of the parameters it shares
+      // with the callee. One declared that does not match is not known.
+      bool Declared = false;
+      bool Custom = LookupCustomDerivativeDecl(R, &Declared);
+      if (!Custom && Declared)
+        return std::nullopt;
+      if (Custom) {
+        const auto* DRE = dyn_cast_or_null<DeclRefExpr>(
+            R.CustomDerivative ? R.CustomDerivative->IgnoreImplicit()
+                               : nullptr);
+        const auto* Custom =
+            DRE ? dyn_cast<FunctionDecl>(DRE->getDecl()) : nullptr;
+        const FunctionDecl* CustomDef =
+            Custom ? Custom->getDefinition() : nullptr;
+        if (!CustomDef || !CustomDef->hasBody()) {
+          Why = AnalysisMiss::CustomPullbackHasNoBody;
+          return std::nullopt;
+        }
+        const AccessSummary& S =
+            AccessAnalysis::forContext(CustomDef->getASTContext())
+                .get(CustomDef);
+        if (S.HasUnknown || S.Recursive || S.CallsIndirectly ||
+            S.CallsBodiless) {
+          Why = AnalysisMiss::CustomPullbackCallsUnseen;
+          return std::nullopt;
+        }
+        ParamSet Reads;
+        for (unsigned I = 0, N = std::min(Callee->getNumParams(),
+                                          CustomDef->getNumParams());
+             I != N; ++I) {
+          const ParmVarDecl* P = CustomDef->getParamDecl(I);
+          if (llvm::any_of(S.Read, [P](const auto& Rd) {
+                return Rd.first.VD == P && !Rd.second.Empty;
+              }))
+            Reads.insert(Callee->getParamDecl(I));
+        }
+        m_UsedSummaries[Callee] = Reads;
+        return Reads;
+      }
+      // Clad generates the pullback: TBR of the callee's body says what it
+      // reads, as the static walk works it out for a planned callee.
+      clang::CFG::BuildOptions Options;
+      m_AllAnalysisDC.push_back(std::make_unique<AnalysisDeclContext>(
+          /*AnalysisDeclContextManager=*/nullptr, Def, Options));
+      R.m_AnalysisDC = m_AllAnalysisDC.back().get();
+      R.CustomDerivative = nullptr;
+      R.EnableTBRAnalysis = true;
+      giveCalleeSummaries(R, Def);
+      TBRAnalyzer Analyzer(R.m_AnalysisDC, R.getToBeRecorded(),
+                           &R.getModifiedParams(), &R.getUsedParams());
+      Analyzer.Analyze(R);
+      ParamSet Reads = R.getUsedParams()[Def];
+      // The pullback re-runs the function from the caller's values. It reads
+      // nothing of a pointee the function writes before it reads it.
+      const AccessSummary& S =
+          AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+      for (unsigned I = 0, E = Def->getNumParams(); I != E && !S.Recursive;
+           ++I) {
+        const ParmVarDecl* DP = Def->getParamDecl(I);
+        if (DP->getType()->isPointerType() && S.pointee(S.In, DP).Empty)
+          Reads.erase(DP);
+      }
+      // In the callee's own parameters, which the caller's TBR asks about.
+      ParamSet Out;
+      for (const ParmVarDecl* P : Reads)
+        Out.insert(P && P->getFunctionScopeIndex() < Callee->getNumParams()
+                       ? Callee->getParamDecl(P->getFunctionScopeIndex())
+                       : P);
+      m_UsedSummaries[Callee] = Out;
+      return Out;
+    };
+    std::optional<ParamSet> Out = Compute();
+    m_SummariesInProgress.erase(Callee);
+    return Out;
   }
 
   /// Whether \p Loc lies where clad was switched on. Anything reporting on a
@@ -702,6 +990,45 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return outputParams.front();
   }
 
+  void DiffRequest::printCallEdges(llvm::raw_ostream& OS) const {
+    const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
+    if (!Def || !Def->hasBody())
+      return;
+    AccessAnalysis& A = AccessAnalysis::forContext(Def->getASTContext());
+    const AccessSummary& S = A.get(Def);
+    for (const CallSite& CS : S.Calls) {
+      if (!CS.Callee)
+        continue;
+      OS << "call-edge: " << Def->getNameAsString() << " -> "
+         << CS.Callee->getNameAsString()
+         << ": state=" << (A.callNeedsState(CS) ? "needed" : "none")
+         << " dead=" << (A.callIsDead(CS) ? "yes" : "no") << "\n";
+    }
+    // The def-use graph: each read, and the writes it may see.
+    SourceManager& SM = Def->getASTContext().getSourceManager();
+    auto where = [&](const Stmt* S) {
+      PresumedLoc PL = S ? SM.getPresumedLoc(S->getBeginLoc()) : PresumedLoc();
+      return PL.isValid() ? std::to_string(PL.getLine()) + ":" +
+                                std::to_string(PL.getColumn())
+                          : std::string("?");
+    };
+    for (const AccessEvent& Ev : S.Events) {
+      if (Ev.Write)
+        continue;
+      OS << "def-use: " << Def->getNameAsString() << " " << where(Ev.At) << " ";
+      Ev.L.print(OS);
+      OS << " <-";
+      // In the order the writes happen.
+      llvm::SmallVector<unsigned, 4> Defs(Ev.Defs.begin(), Ev.Defs.end());
+      llvm::sort(Defs);
+      for (unsigned D : Defs)
+        OS << " " << where(S.Events[D].At);
+      if (Ev.FromEntry)
+        OS << " entry";
+      OS << "\n";
+    }
+  }
+
   const FunctionLoopFacts& DiffRequest::getLoopFacts() const {
     // Re-run for another function: a copied request keeps the facts of the one
     // it was made for, and ProcessDiffRequest re-points a request at the
@@ -725,10 +1052,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return it == Loops.end() ? None : it->second;
   }
 
-  void DiffRequest::recordMiss(AnalysisMiss M, SourceLocation At) const {
+  void DiffRequest::recordMiss(AnalysisMiss M, SourceLocation At,
+                               const Stmt* S) const {
     if (!m_Misses)
       m_Misses = std::make_shared<AnalysisMisses>();
-    AnalysisMissRecord R{M, At};
+    AnalysisMissRecord R{M, At, S};
     if (!llvm::is_contained(m_Misses->Records, R))
       m_Misses->Records.push_back(R);
   }
@@ -814,7 +1142,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     if (!Def || !Def->hasBody())
       return true;
     if (!m_WrittenVarInfo.HasAnalysisRun) {
-      utils::collectWrittenVars(Def->getBody(), m_WrittenVarInfo.Written);
+      const AccessSummary& S =
+          AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+      m_WrittenVarInfo.Written = S.WrittenVars;
       m_WrittenVarInfo.HasAnalysisRun = true;
     }
     return m_WrittenVarInfo.Written.count(VD) != 0;
@@ -843,41 +1173,193 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return false;
   }
 
+  bool DiffRequest::calleePutsBack(const Expr* Arg) const {
+    const FunctionDecl* Def = Function->getDefinition();
+    if (!Def || !Def->hasBody())
+      return false;
+    const AccessSummary& S =
+        AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+    for (const CallSite& CS : S.Calls)
+      for (unsigned I : CS.PutBack)
+        if (CS.Call->getArg(I) == Arg)
+          return true;
+    return false;
+  }
+
+  /// `p[i] = e` or `*p = e` with p a __restrict pointer parameter to
+  /// non-const, and neither i nor e calling a function or having a side
+  /// effect: the forward sweep has nothing else to do for it, no operand to
+  /// store. The lvalue it writes, and p in \p P.
+  static const Expr* outputStore(const Stmt* S, const ASTContext& C,
+                                 const ParmVarDecl*& P) {
+    const auto* BO = dyn_cast<BinaryOperator>(S);
+    if (!BO || BO->getOpcode() != BO_Assign)
+      return nullptr;
+    const Expr* Target = BO->getLHS()->IgnoreParens();
+    const Expr* Base = nullptr;
+    const Expr* Idx = nullptr;
+    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(Target)) {
+      Base = ASE->getBase();
+      Idx = ASE->getIdx();
+    } else if (const auto* UO = dyn_cast<UnaryOperator>(Target);
+               UO && UO->getOpcode() == UO_Deref) {
+      Base = UO->getSubExpr();
+    }
+    if (!Base)
+      return nullptr;
+    const auto* DRE = dyn_cast<DeclRefExpr>(Base->IgnoreParenImpCasts());
+    P = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+    // Restrict: nothing else the function reads through reaches it.
+    if (!P || !P->getType()->isPointerType() ||
+        !P->getType().isRestrictQualified() ||
+        P->getType()->getPointeeType().isConstQualified())
+      return nullptr;
+    for (const Expr* E : {static_cast<const Expr*>(BO->getRHS()), Idx})
+      if (E && (E->HasSideEffects(C) || utils::ContainsFunctionCalls(E)))
+        return nullptr;
+    return Target;
+  }
+
+  bool DiffRequest::isDeadOutputStore(const Stmt* S) const {
+    // Error estimation reads the values in the reverse sweep.
+    if (Mode != DiffMode::pullback || EnableErrorEstimation)
+      return false;
+    if (!m_DeadStoreInfo.HasAnalysisRun) {
+      m_DeadStoreInfo.HasAnalysisRun = true;
+      findDeadOutputStores();
+    }
+    return m_DeadStoreInfo.Dead.count(S) != 0;
+  }
+
+  void DiffRequest::findDeadOutputStores() const {
+    const FunctionDecl* Def = Function->getDefinition();
+    if (!Def || !Def->hasBody())
+      return;
+    const ASTContext& C = Def->getASTContext();
+    AccessAnalysis& A = AccessAnalysis::forContext(C);
+    const AccessSummary& Sum = A.get(Def);
+    if (Sum.HasUnknown || Sum.Recursive)
+      return;
+    const std::set<const ParmVarDecl*>& Restored = A.restoredParamsOf(Def);
+    // The candidates, and the write events of each.
+    std::map<const Stmt*, llvm::SmallVector<unsigned, 2>> Writes;
+    std::function<void(const Stmt*)> collect = [&](const Stmt* S) {
+      if (!S)
+        return;
+      const ParmVarDecl* P = nullptr;
+      if (const Expr* Target = outputStore(S, C, P)) {
+        // A caller relies on the pullback putting those back
+        // (CallSite::PutBack); TBR may store the old value.
+        if (!Restored.count(P) && !shouldBeRecorded(S) &&
+            !shouldBeRecorded(Target)) {
+          auto& Ws = Writes[S];
+          for (unsigned I = 0, N = Sum.Events.size(); I != N; ++I) {
+            const AccessEvent& E = Sum.Events[I];
+            const auto* At = dyn_cast_or_null<Expr>(E.At);
+            if (E.Write && At && At->IgnoreParens() == Target)
+              Ws.push_back(I);
+          }
+          if (Ws.empty())
+            Writes.erase(S);
+        }
+      }
+      for (const Stmt* Child : S->children())
+        collect(Child);
+    };
+    collect(Def->getBody());
+    if (Writes.empty())
+      return;
+    // The candidate whose right side reads at \p At as a term of a sum or a
+    // difference, whose reverse needs no value of it.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    ParentMap PM(const_cast<Stmt*>(Def->getBody()));
+    auto linearIn = [&](const Stmt* At) -> const Stmt* {
+      const Stmt* Child = At;
+      for (const Stmt* Par = PM.getParent(At); Par;
+           Child = Par, Par = PM.getParent(Par)) {
+        if (isa<ParenExpr>(Par) || isa<ImplicitCastExpr>(Par))
+          continue;
+        if (const auto* UO = dyn_cast<UnaryOperator>(Par))
+          if (UO->getOpcode() == UO_Minus || UO->getOpcode() == UO_Plus)
+            continue;
+        if (const auto* BO = dyn_cast<BinaryOperator>(Par)) {
+          if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub)
+            continue;
+          if (BO->getOpcode() == BO_Assign && BO->getRHS() == Child &&
+              Writes.count(BO))
+            return BO;
+        }
+        return nullptr;
+      }
+      return nullptr;
+    };
+    // To a fixpoint: a candidate stays dead while every read of its writes
+    // is a term of a dead candidate's right side.
+    std::set<const Stmt*> Dead;
+    for (const auto& W : Writes)
+      Dead.insert(W.first);
+    bool Changed = true;
+    while (Changed) {
+      Changed = false;
+      for (auto It = Dead.begin(); It != Dead.end();) {
+        const llvm::SmallVector<unsigned, 2>& Ws = Writes[*It];
+        bool Read = llvm::any_of(Sum.Events, [&](const AccessEvent& E) {
+          if (E.Write || llvm::none_of(E.Defs, [&](unsigned D) {
+                return llvm::is_contained(Ws, D);
+              }))
+            return false;
+          const Stmt* In = E.At ? linearIn(E.At) : nullptr;
+          return !In || !Dead.count(In);
+        });
+        if (Read) {
+          It = Dead.erase(It);
+          Changed = true;
+        } else {
+          ++It;
+        }
+      }
+    }
+    m_DeadStoreInfo.Dead = std::move(Dead);
+  }
+
   bool DiffRequest::isRecomputableInLoop(const VarDecl* VD) const {
     if (!m_RecomputeInfo.HasAnalysisRun) {
-      findRecomputableLocals(*this, m_RecomputeInfo.Locals);
+      findRecomputableLocals(*this, m_RecomputeInfo.Locals,
+                             RemarkLoopAnalysis ? &m_RecomputeInfo.Why
+                                                : nullptr);
       m_RecomputeInfo.HasAnalysisRun = true;
     }
     return m_RecomputeInfo.Locals.contains(VD);
   }
 
+  AnalysisMiss DiffRequest::whyNotRecomputed(const VarDecl* VD) const {
+    if (isRecomputableInLoop(VD))
+      return AnalysisMiss::None;
+    return m_RecomputeInfo.Why.lookup(VD);
+  }
+
   bool DiffRequest::writesOnlyLocals() const {
     if (m_WrittenVarInfo.OnlyLocals)
       return *m_WrittenVarInfo.OnlyLocals;
+    // What the access layer finds the function, and what it calls, writes:
+    // the function's own locals and blocks it allocates, nothing else.
     const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
-    auto local = [](const Expr* E) {
-      const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
-      const auto* V = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-      return V && V->isLocalVarDecl() && !V->getType()->isReferenceType();
-    };
-    std::function<bool(const Stmt*)> writes = [&](const Stmt* S) {
-      if (!S)
-        return false;
-      if (isa<CallExpr, CXXConstructExpr, CXXNewExpr, CXXDeleteExpr, AsmStmt>(
-              S))
-        return true;
-      const Expr* Target = nullptr;
-      if (const auto* BO = dyn_cast<BinaryOperator>(S);
-          BO && BO->isAssignmentOp())
-        Target = BO->getLHS();
-      if (const auto* UO = dyn_cast<UnaryOperator>(S);
-          UO && UO->isIncrementDecrementOp())
-        Target = UO->getSubExpr();
-      return (Target && !local(Target)) || llvm::any_of(S->children(), writes);
-    };
-    m_WrittenVarInfo.OnlyLocals =
-        Def && Def->hasBody() && !writes(Def->getBody());
-    return *m_WrittenVarInfo.OnlyLocals;
+    bool Only = Def && Def->hasBody();
+    if (Only) {
+      const AccessSummary& S =
+          AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+      Only = !S.HasUnknown && !S.WritesUnknown && !S.CallsIndirectly &&
+             !S.CallsBodiless && S.GlobalWrites.empty() &&
+             llvm::all_of(S.Write, [&](const auto& W) {
+               const Loc& L = W.first;
+               if (W.second.Empty || L.K == Loc::Heap)
+                 return true;
+               return L.K == Loc::Var && L.VD && L.VD->isLocalVarDecl() &&
+                      !L.VD->getType()->isReferenceType();
+             });
+    }
+    m_WrittenVarInfo.OnlyLocals = Only;
+    return Only;
   }
 
   /// Collects the calls in \p Body that write their arguments and whose value
@@ -1733,6 +2215,21 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return llvm::any_of(FD->parameters(), throughValue);
   }
 
+  /// Whether \p D is the parameter \p PVD. The same parameter of another
+  /// declaration of the function, as the definition clad gives a derivative
+  /// declared in the source, is another ParmVarDecl: compare positions.
+  static bool isSameParam(const ValueDecl* D, const ParmVarDecl* PVD) {
+    if (D == PVD)
+      return true;
+    const auto* P = dyn_cast_or_null<ParmVarDecl>(D);
+    if (!P || !PVD)
+      return false;
+    const auto* F = dyn_cast<FunctionDecl>(P->getDeclContext());
+    const auto* G = dyn_cast<FunctionDecl>(PVD->getDeclContext());
+    return F && G && F->getCanonicalDecl() == G->getCanonicalDecl() &&
+           P->getFunctionScopeIndex() == PVD->getFunctionScopeIndex();
+  }
+
   bool DiffRequest::hasAdjoint(const ParmVarDecl* PVD) const {
     // A gradient of every parameter keeps no list of them.
     if (Mode == DiffMode::reverse && !Args)
@@ -1744,7 +2241,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         !(Mode == DiffMode::pullback && EnableVariedAnalysis))
       return true;
     return llvm::any_of(DVI, [PVD](const DiffInputVarInfo& dParam) {
-      return dParam.param == PVD;
+      return isSameParam(dParam.param, PVD);
     });
   }
 
@@ -1775,6 +2272,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // one is set here too: every mode's loops are the same loops, error
     // estimation's included.
     request.EnableLoopAnalysis = ReqOpts.EnableLoopAnalysis;
+    request.CheckTBR = ReqOpts.CheckTBR;
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
     request.Remark##Id##Analysis = ReqOpts.Remark##Id##Analysis;
 #include "clad/Differentiator/Analyses.def"
@@ -1784,6 +2282,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     request.Enable##Id##Fallback = ReqOpts.Enable##Id##Fallback;
 #include "clad/Differentiator/Analyses.def"
     request.FallbacksSeeded = true;
+    if (Annotation == "A") {
+      // The checked clone is not a derivative: no options, no analyses.
+      request.Mode = DiffMode::access_check;
+      return false;
+    }
     if (Annotation == "E") {
       // Error estimation has no options yet.
       request.Mode = DiffMode::reverse;
@@ -2488,7 +2991,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       return false;
     llvm::StringRef Mode = A->getAnnotation();
     return Mode == "D" || Mode == "G" || Mode == "H" || Mode == "J" ||
-           Mode == "E";
+           Mode == "E" || Mode == "A";
   }
 
   /// Finds the first clad entry-point call in a statement.
@@ -2668,6 +3171,25 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           request.CUDAGlobalArgsIndexes.push_back(i);
       m_TopMostReq = &request;
     } else {
+      // A checked clone calls the checked clones of its callees: each is
+      // planned, what it calls first, before the clone that calls it.
+      if (m_TopMostReq->Mode == DiffMode::access_check) {
+        const FunctionDecl* Callee = E->getDirectCallee();
+        if (Callee &&
+            Callee->getCanonicalDecl() !=
+                m_TopMostReq->Function->getCanonicalDecl() &&
+            isCheckableCallee(Callee, m_Sema.getSourceManager())) {
+          DiffRequest Checked;
+          Checked.Function = Callee;
+          Checked.Mode = DiffMode::access_check;
+          Checked.BaseFunctionName = utils::ComputeEffectiveFnName(Callee);
+          Checked.VerboseDiags = false;
+          llvm::SaveAndRestore<DiffRequest*> SavedParent(m_ParentReq, &Checked);
+          TraverseFunctionDeclOnce(Checked);
+          m_DiffRequestGraph.addNode(Checked, /*isSource=*/true);
+        }
+        return true;
+      }
       // If the function contains annotation of non_differentiable, then Clad
       // should not produce any derivative expression for that function call,
       // and the function call in the primal should be used as it is.
@@ -2694,7 +3216,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       request.inheritAnalysesFrom(*m_TopMostReq);
       request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
       request.EnableErrorEstimation = m_TopMostReq->EnableErrorEstimation;
+      request.CheckTBR = m_TopMostReq->CheckTBR;
       request.CallContext = E;
+      // Planned under a derivative planned after clad generated its function,
+      // it is planned so too.
+      request.Nested = m_TopMostReq->Nested;
 
       const auto* MD = dyn_cast<CXXMethodDecl>(FD);
       if (MD) {
@@ -2829,7 +3355,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
             bool IsDifferentiableArg =
                 !PVD || llvm::any_of(m_ParentReq->DVI,
                                      [PVD](const DiffInputVarInfo& dParam) {
-                                       return dParam.param == PVD;
+                                       return isSameParam(dParam.param, PVD);
                                      });
 
             if (!utils::isArrayOrPointerType(paramDecl->getType()) ||
@@ -2948,16 +3474,26 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     bool hasCustomPullback =
         (!nonDiff || request.Mode != DiffMode::pushforward) &&
         LookupCustomDerivativeDecl(request);
+    // A function of values with no body, as sqrt, that a reverse sweep calls
+    // the pushforward of: the pushforward reads every argument, and the
+    // reverse needs each of them. Said as what TBR takes the call to read,
+    // which it would otherwise assume without knowing.
+    if (request.Mode == DiffMode::pushforward && !request->isDefined() &&
+        request.EnableTBRAnalysis && E->getNumArgs())
+      if (DiffRequest* Parent = Saved.get())
+        if ((Parent->Mode == DiffMode::reverse ||
+             Parent->Mode == DiffMode::pullback) &&
+            llvm::none_of(FD->parameters(), [](const ParmVarDecl* P) {
+              return P->getType()->isPointerType() ||
+                     P->getType()->isReferenceType();
+            })) {
+          ParamSet All(FD->param_begin(), FD->param_end());
+          Parent->addFunctionUsedParams(FD, All);
+        }
     // Share one request between early classification and final scheduling.
     DiffRequest forwPassRequest;
-    if (request.Mode == DiffMode::pullback) {
-      forwPassRequest.Function = request.Function;
-      forwPassRequest.BaseFunctionName = request.BaseFunctionName;
-      forwPassRequest.Mode = DiffMode::reverse_mode_forward_pass;
-      forwPassRequest.CallContext = request.CallContext;
-      forwPassRequest.UseRestoreTracker = shouldUseRestoreTracker;
-      forwPassRequest.EnableLoopAnalysis = request.EnableLoopAnalysis;
-    }
+    if (request.Mode == DiffMode::pullback)
+      forwPassRequest = forwPassRequestFor(request);
 
     if (hasNoMemoryInputForPointerOrRefReturn) {
       const auto* calledMethod = dyn_cast<CXXMethodDecl>(FD);
@@ -3024,28 +3560,50 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       llvm::SaveAndRestore<bool> SavedReplaced(m_BodyIsReplaced,
                                                hasCustomPullback || nonDiff);
       TraverseFunctionDeclOnce(request);
+      crossCheckAccess(request);
 
       if (requestTBR) {
         TimedAnalysisRegion R("TBR " + request.BaseFunctionName);
         ParamInfo& modifiedParams = request.getModifiedParams();
         ParamInfo& usedParams = request.getUsedParams();
-        for (const FunctionDecl* Callee : getGlobalAccess(FD).Callees) {
-          auto modified = m_ModifiedSummaries.find(Callee);
-          if (modified != m_ModifiedSummaries.end())
-            modifiedParams.insert(*modified);
-          auto used = m_UsedSummaries.find(Callee);
-          if (used != m_UsedSummaries.end())
-            usedParams.insert(*used);
-        }
+        // What the function and each callee with a body may write of their
+        // parameters, as the caller sees it: from the access layer. A callee
+        // without a body has no entry, and TBR assumes it writes them all.
+        // What each callee's pullback reads is worked out here when the walk
+        // left none, as for a callee whose parameters are all values, whose
+        // own TBR the walk skips.
+        modifiedParams[FD] = layerModifiedParams(FD);
+        giveCalleeSummaries(request, FD->getDefinition());
         TBRAnalyzer analyzer(request.m_AnalysisDC, request.getToBeRecorded(),
                              &modifiedParams, &usedParams);
         analyzer.Analyze(request);
-        m_ModifiedSummaries[FD] = modifiedParams[FD];
+        // The pullback re-runs the function from the caller's values. It
+        // reads nothing of a pointee the function writes before it reads it,
+        // so the caller need not restore that pointee.
+        if (const FunctionDecl* Def = FD->getDefinition())
+          if (Def->hasBody()) {
+            const AccessSummary& S =
+                AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+            for (unsigned I = 0, E = FD->getNumParams(); I != E && !S.Recursive;
+                 ++I) {
+              const ParmVarDecl* DP = Def->getParamDecl(I);
+              if (DP->getType()->isPointerType() && S.pointee(S.In, DP).Empty)
+                usedParams[FD].erase(FD->getParamDecl(I));
+            }
+          }
         m_UsedSummaries[FD] = usedParams[FD];
         if (modifiedParams[FD].empty())
           shouldUseRestoreTracker = false;
         Saved.get()->addFunctionModifiedParams(FD, modifiedParams[FD]);
         Saved.get()->addFunctionUsedParams(FD, usedParams[FD]);
+      } else if (request.EnableTBRAnalysis &&
+                 (request.Mode == DiffMode::pullback ||
+                  request.Mode == DiffMode::reverse) &&
+                 FD->getDefinition() && FD->getDefinition()->hasBody()) {
+        // TBR runs on it when it is derived, out of shouldBeRecorded(): it
+        // needs what the pullbacks of its callees read and write as much.
+        request.getModifiedParams()[FD] = layerModifiedParams(FD);
+        giveCalleeSummaries(request, FD->getDefinition());
       }
 
       if (request.Mode == DiffMode::hessian ||
@@ -3140,11 +3698,20 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           (!hasCustomPullback &&
            (utils::returnsAdjoint(returnType) || shouldUseRestoreTracker ||
             utils::allocatesIntoRecordParam(request.Function)))) {
+        if (forwPassRequest.UseRestoreTracker && !hasCustomReverseForw &&
+            request.EnableAccessAnalysis && Saved.get()) {
+          TrackerSite Site{request.Function, E, Saved.get()->Function,
+                           Saved.get()->Mode};
+          if (llvm::none_of(m_TrackerSites, [&](const TrackerSite& T) {
+                return T.Callee == Site.Callee && T.Call == Site.Call &&
+                       T.Caller == Site.Caller &&
+                       T.CallerMode == Site.CallerMode;
+              }))
+            m_TrackerSites.push_back(Site);
+        }
         m_DiffRequestGraph.addNode(forwPassRequest, /*isSource=*/true);
       }
-      if (!nonDiff && Saved.get() && request.PullbackStateParam.isNull() &&
-          forwPassRequest.PullbackStateParam.isNull() &&
-          !utils::allocatesIntoRecordParam(request.Function))
+      if (!nonDiff && Saved.get() && isReplayableCall(request, forwPassRequest))
         Saved.get()->ReplayableCalls.insert(E);
       // A custom pullback without a custom reverse_forw does not restore the
       // memory the call wrote.
@@ -3309,98 +3876,145 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return false;
   }
 
+  /// The parameters of \p FD whose memory a call can change for its caller,
+  /// from the access layer, in the form TBR's modified set takes: a pointer
+  /// or reference whose pointee is written, a parameter through whose stored
+  /// pointers memory is written, and null for a write to the object.
+  static ParamSet layerModifiedParams(const FunctionDecl* FD) {
+    ParamSet Out;
+    const FunctionDecl* Def = FD->getDefinition();
+    if (!Def || !Def->hasBody())
+      return Out;
+    const AccessSummary& S =
+        AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+    for (unsigned I = 0, E = Def->getNumParams(); I != E; ++I) {
+      const ParmVarDecl* P = Def->getParamDecl(I);
+      QualType T = P->getType();
+      bool Written = false;
+      if (T->isPointerType() || T->isReferenceType())
+        Written = !S.pointee(S.Write, P).Empty ||
+                  S.Write.count(Loc{Loc::Pointee, P, /*Elems=*/true});
+      if (!T->isArithmeticType())
+        Written = Written || S.Write.count(Loc{Loc::Reach, P});
+      if (Written)
+        Out.insert(FD->getParamDecl(I));
+    }
+    // An unattributed write is already spread over the parameters' pointees
+    // and what they reach: what a caller can see of it.
+    if (S.Recursive || S.Write.count(Loc{Loc::Pointee, nullptr}) ||
+        S.Write.count(Loc{Loc::Reach, nullptr}))
+      Out.insert(nullptr);
+    return Out;
+  }
+
+  void DiffCollector::crossCheckAccess(const DiffRequest& R) {
+    if (!llvm::sys::fs::exists("/tmp/clad-access-check.on"))
+      return;
+    const FunctionDecl* Def =
+        R.Function ? R.Function->getDefinition() : nullptr;
+    if (!Def || !Def->hasBody() || isLambdaCallOperator(Def) ||
+        Def->isDependentContext() || !m_AccessChecked.insert(Def).second)
+      return;
+    std::error_code EC;
+    llvm::raw_fd_ostream OS("/tmp/clad-access-check.log", EC,
+                            llvm::sys::fs::OF_Append);
+    if (EC)
+      return;
+    const AccessSummary& S = m_Access->get(Def);
+    std::string Name = Def->getQualifiedNameAsString();
+    std::string Where = Def->getLocation().printToString(
+        Def->getASTContext().getSourceManager());
+    auto report = [&](llvm::StringRef Kind, llvm::StringRef What) {
+      OS << "CHECK " << Kind << " fn=" << Name << " at=" << Where << " " << What
+         << "\n";
+    };
+
+    // 4. Call edges.
+    for (const CallSite& CS : S.Calls) {
+      if (!CS.Callee)
+        continue;
+      std::string Callee = CS.Callee->getQualifiedNameAsString();
+      bool State = m_Access->callNeedsState(CS);
+      bool Dead = m_Access->callIsDead(CS);
+      report("CALL", "callee=" + Callee +
+                         " needs-state=" + (State ? "yes" : "no") +
+                         " dead=" + (Dead ? "yes" : "no") +
+                         " writes=" + std::to_string(CS.Writes.size()));
+    }
+    if (llvm::sys::fs::exists("/tmp/clad-access-dump.on")) {
+      OS << "SUMMARY fn=" << Name << "\n";
+      S.print(OS);
+    }
+  }
+
+  /// A global the analyses track: a non-const floating-point aggregate.
+  static bool isTrackedGlobal(const VarDecl* VD) {
+    return VD->isFileVarDecl() && !VD->getType().isConstQualified() &&
+           isFloatingAggregate(VD->getType());
+  }
+  /// A global the caller can copy aside and assign back: not an array, an
+  /// atomic, or memory that lives on a device.
+  static bool isCopyableGlobal(const VarDecl* VD) {
+    return (VD->isFileVarDecl() || VD->isStaticDataMember()) &&
+           !VD->getType().isConstQualified() && !VD->getType()->isArrayType() &&
+           VD->getType().isTriviallyCopyableType(VD->getASTContext()) &&
+           !VD->hasAttr<CUDADeviceAttr>() && !VD->hasAttr<CUDASharedAttr>() &&
+           !VD->hasAttr<CUDAConstantAttr>();
+  }
+  /// A global pointer or reference that may alias a tracked global.
+  static bool isIndirectGlobal(const VarDecl* VD) {
+    return VD->isFileVarDecl() &&
+           (VD->getType()->isPointerType() ||
+            VD->getType()->isReferenceType()) &&
+           VD->getType()->getPointeeType()->isRealFloatingType();
+  }
+
+  /// Sorts the globals of an access summary into the sets of a
+  /// GlobalAccess.
+  template <typename Access>
+  static void sortGlobals(const std::set<const VarDecl*>& Reads,
+                          const std::set<const VarDecl*>& Writes, Access& A) {
+    for (const VarDecl* VD : Writes) {
+      if (isTrackedGlobal(VD))
+        A.Writes.insert(VD);
+      if (isCopyableGlobal(VD))
+        A.AnyWrites.insert(VD);
+    }
+    for (const VarDecl* VD : Reads) {
+      if (isTrackedGlobal(VD))
+        A.Reads.insert(VD);
+      if (isCopyableGlobal(VD))
+        A.AnyReads.insert(VD);
+      if (isIndirectGlobal(VD))
+        A.IndirectReads.insert(VD);
+    }
+  }
+
+  /// The globals \p FD reads and writes, sorted into an \p Access, and its
+  /// callees: those of its own body, or with \p Reachable those of the
+  /// functions it calls too, which the access summary already includes.
+  template <typename Access>
+  static Access collectGlobalAccess(const FunctionDecl* FD, bool Reachable) {
+    Access A;
+    if (const FunctionDecl* Def = FD->getDefinition()) {
+      const AccessSummary& S =
+          AccessAnalysis::forContext(Def->getASTContext()).get(Def);
+      if (Reachable)
+        sortGlobals(S.GlobalReads, S.GlobalWrites, A);
+      else
+        sortGlobals(S.OwnGlobalReads, S.OwnGlobalWrites, A);
+      A.Callees = S.Callees;
+    }
+    return A;
+  }
+
   const DiffCollector::GlobalAccess&
   DiffCollector::getGlobalAccess(const FunctionDecl* FD) {
     auto found = m_GlobalAccess.find(FD);
     if (found != m_GlobalAccess.end())
       return found->second;
-
-    class Collector : public RecursiveASTVisitor<Collector> {
-      GlobalAccess& m_Access;
-      static bool isTracked(const DeclRefExpr* DRE) {
-        const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-        return VD && VD->isFileVarDecl() && !VD->getType().isConstQualified() &&
-               isFloatingAggregate(VD->getType());
-      }
-      /// The variables a plain assignment stores into without reading them.
-      llvm::SmallPtrSet<const DeclRefExpr*, 4> m_StoreOnly;
-      /// A global the caller can copy aside and assign back: not an array,
-      /// an atomic, or memory that lives on a device.
-      static bool isCopyableGlobal(const DeclRefExpr* DRE) {
-        const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-        return VD && (VD->isFileVarDecl() || VD->isStaticDataMember()) &&
-               !VD->getType().isConstQualified() &&
-               !VD->getType()->isArrayType() &&
-               VD->getType().isTriviallyCopyableType(VD->getASTContext()) &&
-               !VD->hasAttr<CUDADeviceAttr>() &&
-               !VD->hasAttr<CUDASharedAttr>() &&
-               !VD->hasAttr<CUDAConstantAttr>();
-      }
-      void addWrite(const DeclRefExpr* DRE) {
-        if (isTracked(DRE))
-          m_Access.Writes.insert(cast<VarDecl>(DRE->getDecl()));
-        if (isCopyableGlobal(DRE))
-          m_Access.AnyWrites.insert(cast<VarDecl>(DRE->getDecl()));
-      }
-
-    public:
-      explicit Collector(GlobalAccess& A) : m_Access(A) {}
-      bool shouldVisitImplicitCode() const { return true; }
-      // `sizeof(g)` and the like read nothing.
-      bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) {
-        return true;
-      }
-      // clang-22 added a trailing bool (TraverseQualifier); a defaulted
-      // parameter matches both calls.
-      bool TraverseDecltypeTypeLoc(DecltypeTypeLoc, bool = false) {
-        return true;
-      }
-      bool VisitBinaryOperator(BinaryOperator* BO) {
-        if (!BO->isAssignmentOp())
-          return true;
-        const DeclRefExpr* DRE = assignedVar(BO->getLHS());
-        addWrite(DRE);
-        if (DRE && BO->getOpcode() == BO_Assign)
-          m_StoreOnly.insert(DRE);
-        return true;
-      }
-      bool VisitUnaryOperator(UnaryOperator* UO) {
-        if (UO->isIncrementDecrementOp())
-          addWrite(assignedVar(UO->getSubExpr()));
-        return true;
-      }
-      bool VisitDeclRefExpr(DeclRefExpr* DRE) {
-        if (isTracked(DRE) && !m_StoreOnly.contains(DRE))
-          m_Access.Reads.insert(cast<VarDecl>(DRE->getDecl()));
-        if (isCopyableGlobal(DRE) && !m_StoreOnly.contains(DRE))
-          m_Access.AnyReads.insert(cast<VarDecl>(DRE->getDecl()));
-        // A global pointer or reference may alias a tracked global.
-        const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
-        if (VD && VD->isFileVarDecl() &&
-            (VD->getType()->isPointerType() ||
-             VD->getType()->isReferenceType()) &&
-            VD->getType()->getPointeeType()->isRealFloatingType())
-          m_Access.IndirectReads.insert(VD);
-        return true;
-      }
-      bool VisitCallExpr(CallExpr* CE) {
-        if (const FunctionDecl* Callee = CE->getDirectCallee())
-          m_Access.Callees.push_back(Callee);
-        return true;
-      }
-      bool VisitCXXConstructExpr(CXXConstructExpr* CE) {
-        m_Access.Callees.push_back(CE->getConstructor());
-        return true;
-      }
-    };
-
-    GlobalAccess Access;
-    if (const FunctionDecl* Def = FD->getDefinition())
-      // A constructor's member initializers are part of the declaration, not
-      // of the body; traverse the whole definition.
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-      Collector(Access).TraverseDecl(const_cast<FunctionDecl*>(Def));
-    return m_GlobalAccess[FD] = std::move(Access);
+    return m_GlobalAccess[FD] =
+               collectGlobalAccess<GlobalAccess>(FD, /*Reachable=*/false);
   }
 
   const DiffCollector::GlobalAccess&
@@ -3408,23 +4022,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     auto found = m_ReachableGlobalAccess.find(Callee);
     if (found != m_ReachableGlobalAccess.end())
       return found->second;
-    GlobalAccess Reachable;
-    llvm::SmallPtrSet<const FunctionDecl*, 8> Visited;
-    llvm::SmallVector<const FunctionDecl*, 8> Worklist{Callee};
-    while (!Worklist.empty()) {
-      const FunctionDecl* FD = Worklist.pop_back_val();
-      if (!FD || !Visited.insert(FD).second)
-        continue;
-      const GlobalAccess& A = getGlobalAccess(FD);
-      Reachable.Reads.insert(A.Reads.begin(), A.Reads.end());
-      Reachable.Writes.insert(A.Writes.begin(), A.Writes.end());
-      Reachable.AnyWrites.insert(A.AnyWrites.begin(), A.AnyWrites.end());
-      Reachable.AnyReads.insert(A.AnyReads.begin(), A.AnyReads.end());
-      Reachable.IndirectReads.insert(A.IndirectReads.begin(),
-                                     A.IndirectReads.end());
-      Worklist.append(A.Callees.begin(), A.Callees.end());
-    }
-    return m_ReachableGlobalAccess[Callee] = std::move(Reachable);
+    return m_ReachableGlobalAccess[Callee] =
+               collectGlobalAccess<GlobalAccess>(Callee, /*Reachable=*/true);
   }
 
   bool DiffCollector::touchesActiveGlobal(const Expr* E,

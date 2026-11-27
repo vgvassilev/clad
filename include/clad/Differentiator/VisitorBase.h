@@ -646,6 +646,10 @@ namespace clad {
     /// \returns Expression with correct Unary Operator placement.
     clang::Expr* ResolveUnaryMinus(clang::Expr* E, clang::SourceLocation OpLoc);
     clang::Expr* BuildParens(clang::Expr* E);
+    /// An `if (Cond) Then else Else` with neither an init statement nor a
+    /// condition variable.
+    clang::IfStmt* BuildIf(clang::Expr* Cond, clang::Stmt* Then,
+                           clang::Stmt* Else = nullptr);
     /// Sets Init as the initializer of the declaration VD and compute its
     /// initialization kind.
     ///\param[in] VD - variable declaration
@@ -843,6 +847,11 @@ namespace clad {
     /// Get an expression used to zero-initialize given type.
     /// Returns 0 for scalar types, otherwise {}.
     clang::Expr* getZeroInit(clang::QualType T);
+
+    /// `*nullptr` as an object of type \p T: a temporary initializer for a
+    /// declaration whose type may have no default constructor, replaced before
+    /// the value is read.
+    clang::Expr* BuildNullDerefPlaceholder(clang::QualType T);
 
     /// The placeholder a moved pointer declaration of type \p PtrTy holds
     /// until the forward sweep assigns it. Null would do, except with early
@@ -1143,6 +1152,9 @@ namespace clad {
     clang::Expr* CloneNode(const clang::Expr* E);
     /// Statement overload of the structural copy above.
     clang::Stmt* CloneNode(const clang::Stmt* S);
+    /// Structural copies of each of \p Es, in order.
+    llvm::SmallVector<clang::Expr*, 16>
+    CloneNodes(llvm::ArrayRef<clang::Expr*> Es);
     /// Return a fresh clone of the cached `_d_this` adjoint reference, so each
     /// consumer owns its copy and never parents the one cached node twice.
     clang::Expr* cloneThisExprDerivative() {

@@ -37,6 +37,5 @@ void check() {
 }
 
 // CHECK: void n_grad(double x, double *_d_x)
-// CHECK: l(x);
 // CHECK: *_d_x += 1 * x;
 // CHECK: *_d_x += x * 1;

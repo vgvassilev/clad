@@ -12,9 +12,11 @@
 #include "GeneratedCode.h"
 #include "JacobianModeVisitor.h"
 #include "LoopAnalyzer.h"
+#include "TBRCheckHandler.h"
 
 #include "clang/Basic/SourceLocation.h"
 
+#include "clad/Differentiator/AccessCheckVisitor.h"
 #include "clad/Differentiator/BaseForwardModeVisitor.h"
 #include "clad/Differentiator/CladUtils.h"
 #include "clad/Differentiator/Compatibility.h"
@@ -53,6 +55,7 @@
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/Template.h"
 
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Support/SaveAndRestore.h"
 
 #include <algorithm>
@@ -443,6 +446,16 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     utils::diag(m_Sema, Note, srcLoc) << FD << srcLoc;
   }
 
+  /// The type a custom derivative for \p request has, over its
+  /// differentiated parameters.
+  static QualType customDerivativeType(Sema& S, const DiffRequest& request) {
+    llvm::SmallVector<const ValueDecl*, 4> diffParams;
+    for (const DiffInputVarInfo& VarInfo : request.DVI)
+      diffParams.push_back(VarInfo.param);
+    return utils::GetDerivativeType(S, request.Function, request.Mode,
+                                    diffParams, /*forCustomDerv=*/true);
+  }
+
   void DerivativeBuilder::EmitPortingHint(const DiffRequest& request) {
     if (!request.EmitPortingHints)
       return;
@@ -465,11 +478,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     SourceLocation Loc = request.CallContext
                              ? request.CallContext->getBeginLoc()
                              : FD->getLocation();
-    llvm::SmallVector<const ValueDecl*, 4> diffParams;
-    for (const DiffInputVarInfo& VarInfo : request.DVI)
-      diffParams.push_back(VarInfo.param);
-    QualType DerivativeType = utils::GetDerivativeType(
-        m_Sema, FD, request.Mode, diffParams, /*forCustomDerv=*/true);
+    QualType DerivativeType = customDerivativeType(m_Sema, request);
 
     diag(DiagnosticsEngine::Remark, Loc,
          "clad has no custom derivative for %0 and is differentiating its "
@@ -526,12 +535,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
         // that satisfies the given diff request. Now, we perform the
         // overload resolution using Sema::ActOnCallExpr to make sure we
         // follow the c++ standard.
-        llvm::SmallVector<const ValueDecl*, 4> diffParams{};
-        for (const DiffInputVarInfo& VarInfo : request.DVI)
-          diffParams.push_back(VarInfo.param);
-        QualType DerivativeType =
-            utils::GetDerivativeType(m_Sema, request.Function, request.Mode,
-                                     diffParams, /*forCustomDerv=*/true);
+        QualType DerivativeType = customDerivativeType(m_Sema, request);
         // Generate dummy inits. A custom reverse_forw / pullback may carry a
         // trailing clad::pullback_state<S> parameter that clad does not
         // synthesize into DerivativeType; append it so the overload call has
@@ -687,12 +691,18 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     } else if (request.Mode == DiffMode::reverse ||
                request.Mode == DiffMode::pullback) {
       ErrorEstimationHandler handler;
+      TBRCheckHandler tbrCheck;
       ReverseModeVisitor V(*this, request);
       if (request.EnableErrorEstimation)
         V.AddExternalSource(handler);
+      if (request.CheckTBR)
+        V.AddExternalSource(tbrCheck);
       result = V.Derive();
     } else if (request.Mode == DiffMode::reverse_mode_forward_pass) {
       ReverseModeForwPassVisitor V(*this, request);
+      result = V.Derive();
+    } else if (request.Mode == DiffMode::access_check) {
+      AccessCheckVisitor V(*this, request);
       result = V.Derive();
     } else if (request.Mode == DiffMode::hessian ||
                request.Mode == DiffMode::hessian_diagonal) {
@@ -828,6 +838,28 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     llvm_unreachable("unhandled analysis"); // LCOV_EXCL_LINE
   }
 
+  void DerivativeBuilder::emitMissRemark(unsigned Why,
+                                         clang::SourceLocation At) {
+    auto M = static_cast<AnalysisMiss>(Why);
+    AnalysisDesc Desc = descOf(M);
+    utils::diag(m_Sema, CladDiag::remark_construct_cost, At) << costOf(Desc);
+    utils::diag(m_Sema, CladDiag::note_construct_miss, At) << detailOf(M);
+    utils::diag(m_Sema, CladDiag::note_construct_fix, At)
+        << nameOf(Desc) << codeOf(Desc);
+  }
+
+  void DerivativeBuilder::emitDeferredMissRemarks(
+      llvm::function_ref<clang::SourceLocation(const clang::FunctionDecl*,
+                                               const clang::Stmt*)>
+          LocOf) {
+    for (const DeferredMiss& D : m_DeferredMisses) {
+      clang::SourceLocation At = LocOf(D.Fn, D.S);
+      if (At.isValid())
+        emitMissRemark(D.Why, At);
+    }
+    m_DeferredMisses.clear();
+  }
+
   void DerivativeBuilder::emitAnalysisMissRemarks(const DiffRequest& R) {
     const clang::FunctionDecl* FD = R.Function;
     if (!FD)
@@ -851,14 +883,19 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
           << nameOf(Desc) << codeOf(Desc);
     };
 
-    // What an analysis without a result of its own filed as it ran.
+    // What an analysis without a result of its own filed as it ran. One in
+    // a body clad generated has no line until that body is printed.
     for (const AnalysisMissRecord& M : R.getAnalysisMisses()) {
-      AnalysisDesc Desc = descOf(M.Why);
-      AnalysisId A = analysisOf(Desc);
-      if (!wantsRemark(R, A))
+      if (!wantsRemark(R, analysisOf(descOf(M.Why))))
         continue;
+      if (M.S && m_GeneratedCode && m_GeneratedCode->owns(M.At)) {
+        m_DeferredMisses.push_back(
+            {FD->getDefinition(), M.S, static_cast<unsigned>(M.Why)});
+        continue;
+      }
+      AnalysisDesc Desc = descOf(M.Why);
       utils::diag(S, CladDiag::remark_construct_cost, M.At) << costOf(Desc);
-      explain(A, M.Why, M.At, M.At);
+      explain(analysisOf(Desc), M.Why, M.At, M.At);
     }
 
     if (!R.RemarkLoopAnalysis || !FD->doesThisDeclarationHaveABody())

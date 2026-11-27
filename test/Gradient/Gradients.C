@@ -388,10 +388,11 @@ void f_norm_grad(double x,
                  double* _d_z,
                  double* _d_d);
 //CHECK:   void f_norm_grad(double x, double y, double z, double d, double *_d_x, double *_d_y, double *_d_z, double *_d_d) {
+//CHECK-NEXT:       double _t0 = sum_of_powers(x, y, z, d);
 //CHECK-NEXT:       {
 //CHECK-NEXT:           double _r0 = 0.;
 //CHECK-NEXT:           double _r5 = 0.;
-//CHECK-NEXT:           clad::custom_derivatives::std::pow_pullback(sum_of_powers(x, y, z, d), 1 / d, 1, &_r0, &_r5);
+//CHECK-NEXT:           clad::custom_derivatives::std::pow_pullback(_t0, 1 / d, 1, &_r0, &_r5);
 //CHECK-NEXT:           double _r1 = 0.;
 //CHECK-NEXT:           double _r2 = 0.;
 //CHECK-NEXT:           double _r3 = 0.;

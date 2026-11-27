@@ -159,31 +159,8 @@ DerivativeAndOverload HessianModeVisitor::BuildHessianFromVectorProducts(
   m_Sema.PushFunctionScope();
   m_Sema.PushDeclContext(getCurrentScope(), hessianFD);
 
-  llvm::ArrayRef<QualType> paramTypes =
-      llvm::cast<FunctionProtoType>(hessianFunctionType)->getParamTypes();
-  llvm::SmallVector<ParmVarDecl*, 4> params(paramTypes.size());
-  std::transform(m_DiffReq->param_begin(), m_DiffReq->param_end(),
-                 std::begin(params), [&](const ParmVarDecl* PVD) {
-                   auto* VD = ParmVarDecl::Create(
-                       m_Context, hessianFD, noLoc, noLoc, PVD->getIdentifier(),
-                       PVD->getType(), PVD->getTypeSourceInfo(),
-                       PVD->getStorageClass(),
-                       /*DefArg=*/nullptr);
-                   if (VD->getIdentifier())
-                     m_Sema.PushOnScopeChains(VD, getCurrentScope(),
-                                              /*AddToContext=*/false);
-                   return VD;
-                 });
-  params.back() = ParmVarDecl::Create(
-      m_Context, hessianFD, noLoc, noLoc,
-      &m_Context.Idents.get("hessianMatrix"), paramTypes.back(),
-      m_Context.getTrivialTypeSourceInfo(paramTypes.back(), noLoc),
-      params.front()->getStorageClass(), /*DefArg=*/nullptr);
-  if (params.back()->getIdentifier())
-    m_Sema.PushOnScopeChains(params.back(), getCurrentScope(),
-                             /*AddToContext=*/false);
-  utils::SetParams(hessianFD,
-                   clad_compat::makeArrayRef(params.data(), params.size()));
+  llvm::SmallVector<ParmVarDecl*, 4> params =
+      BuildHessianParams(hessianFD, hessianFunctionType, "hessianMatrix");
   Expr* Result = BuildDeclRef(params.back());
 
   beginScope(Scope::FnScope | Scope::DeclScope);
@@ -256,22 +233,24 @@ DerivativeAndOverload HessianModeVisitor::BuildHessianFromVectorProducts(
     size_t finish = isArray ? indexIntervalTable[posInArgs[i]].Finish : 1;
 
     for (size_t idx = start; idx != finish; ++idx, ++row) {
-      // The tangent entry this direction seeds.
-      Expr* seeded = CloneNode(tangents[i]);
-      if (isArray) {
-        Expr* idxExpr = ConstantFolder::synthesizeLiteral(sizeType, m_Context,
-                                                          /*val=*/idx);
-        seeded = BuildArraySubscript(seeded, idxExpr);
-      }
-      block.push_back(BuildOp(
-          BO_Assign, seeded,
-          ConstantFolder::synthesizeLiteral(dblType, m_Context, /*val=*/1)));
+      // Sets the tangent entry this direction seeds to \p val.
+      auto setEntry = [&](uint64_t val) {
+        Expr* entry = CloneNode(tangents[i]);
+        if (isArray) {
+          Expr* idxExpr = ConstantFolder::synthesizeLiteral(sizeType, m_Context,
+                                                            /*val=*/idx);
+          entry = BuildArraySubscript(entry, idxExpr);
+        }
+        return BuildOp(
+            BO_Assign, entry,
+            ConstantFolder::synthesizeLiteral(dblType, m_Context, val));
+      };
+      block.push_back(setEntry(1));
 
       llvm::SmallVector<Expr*, 16> callArgs;
       for (unsigned p = 0; p != numParams; ++p)
         callArgs.push_back(BuildDeclRef(params[p]));
-      for (unsigned p = 0; p != numParams; ++p)
-        callArgs.push_back(CloneNode(tangents[p]));
+      llvm::append_range(callArgs, CloneNodes(tangents));
       callArgs.push_back(CloneNode(seedRef));
       // The adjoints are the row itself: each requested parameter owns the
       // stretch of the row that the per-direction scheme gives it, so the
@@ -290,29 +269,11 @@ DerivativeAndOverload HessianModeVisitor::BuildHessianFromVectorProducts(
       block.push_back(BuildCallExprToFunction(pullbackFD, callArgs));
 
       // Clear the seed so the next direction starts from e_0.
-      Expr* cleared = CloneNode(tangents[i]);
-      if (isArray) {
-        Expr* idxExpr = ConstantFolder::synthesizeLiteral(sizeType, m_Context,
-                                                          /*val=*/idx);
-        cleared = BuildArraySubscript(cleared, idxExpr);
-      }
-      block.push_back(BuildOp(
-          BO_Assign, cleared,
-          ConstantFolder::synthesizeLiteral(dblType, m_Context, /*val=*/0)));
+      block.push_back(setEntry(0));
     }
   }
 
-  auto stmtsRef = clad_compat::makeArrayRef(block.data(), block.size());
-  CompoundStmt* CS = clad_compat::CompoundStmt_Create(
-      m_Context,
-      stmtsRef /**/ CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam2(
-          clang::FPOptionsOverride()),
-      noLoc, noLoc);
-  hessianFD->setBody(CS);
-  endScope(); // Function body scope
-  m_Sema.PopFunctionScopeInfo();
-  m_Sema.PopDeclContext();
-  endScope(); // Function decl scope
+  FinishHessianFunction(hessianFD, block);
 
   return DerivativeAndOverload{result.fd, /*OverloadFunctionDecl=*/nullptr};
 }
@@ -439,6 +400,18 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
   // (corresponds to columns of Hessian matrix) in a vector for private method
   // merge.
   std::vector<FunctionDecl*> secondDerivativeFuncs;
+  // The second derivative in the direction \p ForwardModeIASL names: forward
+  // mode twice for the diagonal, else forward then reverse mode w.r.t. all
+  // requested args.
+  auto deriveSecond = [this](const Expr* ForwardModeIASL) -> FunctionDecl* {
+    if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
+      return DeriveUsingForwardModeTwice(m_Sema, m_CladPlugin, m_Builder,
+                                         m_DiffReq, ForwardModeIASL,
+                                         m_Builder.m_Scheduler.getDerivedFns());
+    return DeriveUsingForwardAndReverseMode(
+        m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
+        m_Builder.m_Scheduler.getDerivedFns());
+  };
   for (const ParmVarDecl* PVD : FD->parameters()) {
     const auto* it = std::find(std::begin(args), std::end(args), PVD);
     if (it == args.end())
@@ -454,38 +427,70 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
             PVD->getNameAsString() + "[" + std::to_string(i) + "]";
         auto ForwardModeIASL =
             utils::CreateStringLiteral(m_Context, independentArgString);
-        FunctionDecl* DFD = nullptr;
-        if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
-          DFD = DeriveUsingForwardModeTwice(
-              m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-              m_Builder.m_Scheduler.getDerivedFns());
-        else
-          DFD = DeriveUsingForwardAndReverseMode(
-              m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-              m_Builder.m_Scheduler.getDerivedFns());
-        secondDerivativeFuncs.push_back(DFD);
+        secondDerivativeFuncs.push_back(deriveSecond(ForwardModeIASL));
       }
     } else {
       // Derive the function w.r.t. to the current arg in forward mode and
       // then in reverse mode w.r.t to all requested args
       auto* ForwardModeIASL =
           utils::CreateStringLiteral(m_Context, PVD->getNameAsString());
-      FunctionDecl* DFD = nullptr;
-      if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
-        DFD = DeriveUsingForwardModeTwice(
-            m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-            m_Builder.m_Scheduler.getDerivedFns());
-      else
-        DFD = DeriveUsingForwardAndReverseMode(
-            m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-            m_Builder.m_Scheduler.getDerivedFns());
-      secondDerivativeFuncs.push_back(DFD);
+      secondDerivativeFuncs.push_back(deriveSecond(ForwardModeIASL));
     }
   }
 
   return Merge(secondDerivativeFuncs, IndependentArgsSize,
                TotalIndependentArgsSize, hessianFuncName, DC,
                hessianFunctionType);
+}
+
+llvm::SmallVector<ParmVarDecl*, 4> HessianModeVisitor::BuildHessianParams(
+    FunctionDecl* hessianFD, QualType hessianFunctionType,
+    llvm::StringRef outputName, DiffParams* remapped) {
+  llvm::ArrayRef<QualType> paramTypes =
+      llvm::cast<FunctionProtoType>(hessianFunctionType)->getParamTypes();
+  llvm::SmallVector<ParmVarDecl*, 4> params(paramTypes.size());
+  std::transform(
+      m_DiffReq->param_begin(), m_DiffReq->param_end(), std::begin(params),
+      [&](const ParmVarDecl* PVD) {
+        auto* VD = ParmVarDecl::Create(
+            m_Context, hessianFD, noLoc, noLoc, PVD->getIdentifier(),
+            PVD->getType(), PVD->getTypeSourceInfo(), PVD->getStorageClass(),
+            /*DefArg=*/nullptr);
+        if (VD->getIdentifier())
+          m_Sema.PushOnScopeChains(VD, getCurrentScope(),
+                                   /*AddToContext=*/false);
+        if (remapped) {
+          auto* it = std::find(remapped->begin(), remapped->end(), PVD);
+          if (it != remapped->end())
+            *it = VD;
+        }
+        return VD;
+      });
+  params.back() = ParmVarDecl::Create(
+      m_Context, hessianFD, noLoc, noLoc, &m_Context.Idents.get(outputName),
+      paramTypes.back(),
+      m_Context.getTrivialTypeSourceInfo(paramTypes.back(), noLoc),
+      params.front()->getStorageClass(), /*DefArg=*/nullptr);
+  if (params.back()->getIdentifier())
+    m_Sema.PushOnScopeChains(params.back(), getCurrentScope(),
+                             /*AddToContext=*/false);
+  utils::SetParams(hessianFD,
+                   clad_compat::makeArrayRef(params.data(), params.size()));
+  return params;
+}
+
+void HessianModeVisitor::FinishHessianFunction(FunctionDecl* hessianFD,
+                                               llvm::ArrayRef<Stmt*> Stmts) {
+  CompoundStmt* CS = clad_compat::CompoundStmt_Create(
+      m_Context,
+      Stmts /**/ CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam2(
+          clang::FPOptionsOverride()),
+      noLoc, noLoc);
+  hessianFD->setBody(CS);
+  endScope(); // Function body scope
+  m_Sema.PopFunctionScopeInfo();
+  m_Sema.PopDeclContext();
+  endScope(); // Function decl scope
 }
 
   // Combines all generated second derivative functions into a
@@ -521,50 +526,12 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
     m_Sema.PushFunctionScope();
     m_Sema.PushDeclContext(getCurrentScope(), hessianFD);
 
-    llvm::ArrayRef<QualType> paramTypes =
-        llvm::cast<FunctionProtoType>(hessianFunctionType)->getParamTypes();
-    llvm::SmallVector<ParmVarDecl*, 4> params(paramTypes.size());
-    std::transform(m_DiffReq->param_begin(), m_DiffReq->param_end(),
-                   std::begin(params), [&](const ParmVarDecl* PVD) {
-                     auto VD =
-                         ParmVarDecl::Create(m_Context,
-                                             hessianFD,
-                                             noLoc,
-                                             noLoc,
-                                             PVD->getIdentifier(),
-                                             PVD->getType(),
-                                             PVD->getTypeSourceInfo(),
-                                             PVD->getStorageClass(),
-                                             /*DefArg=*/nullptr);
-                     if (VD->getIdentifier())
-                       m_Sema.PushOnScopeChains(VD,
-                                                getCurrentScope(),
-                                                /*AddToContext*/ false);
-                     auto it = std::find(std::begin(args), std::end(args), PVD);
-                     if (it != std::end(args))
-                       *it = VD;
-                     return VD;
-                   });
-
     // The output parameter "hessianMatrix" or "diagonalHessianVector"
-    std::string outputParamName = "hessianMatrix";
+    llvm::StringRef outputParamName = "hessianMatrix";
     if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
       outputParamName = "diagonalHessianVector";
-    params.back() = ParmVarDecl::Create(
-        m_Context, hessianFD, noLoc, noLoc,
-        &m_Context.Idents.get(outputParamName), paramTypes.back(),
-        m_Context.getTrivialTypeSourceInfo(paramTypes.back(), noLoc),
-        params.front()->getStorageClass(),
-        /* No default value */ nullptr);
-
-    if (params.back()->getIdentifier())
-      m_Sema.PushOnScopeChains(params.back(),
-                               getCurrentScope(),
-                               /*AddToContext*/ false);
-
-    llvm::ArrayRef<ParmVarDecl*> paramsRef =
-        clad_compat::makeArrayRef(params.data(), params.size());
-    utils::SetParams(hessianFD, paramsRef);
+    llvm::SmallVector<ParmVarDecl*, 4> params = BuildHessianParams(
+        hessianFD, hessianFunctionType, outputParamName, &args);
     Expr* Result = BuildDeclRef(params.back());
     std::vector<Stmt*> CompStmtSave;
 
@@ -656,15 +623,7 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
       }
     }
 
-    auto StmtsRef =
-        clad_compat::makeArrayRef(CompStmtSave.data(), CompStmtSave.size());
-    CompoundStmt* CS =
-        clad_compat::CompoundStmt_Create(m_Context, StmtsRef /**/ CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam2(clang::FPOptionsOverride()), noLoc, noLoc);
-    hessianFD->setBody(CS);
-    endScope(); // Function body scope
-    m_Sema.PopFunctionScopeInfo();
-    m_Sema.PopDeclContext();
-    endScope(); // Function decl scope
+    FinishHessianFunction(hessianFD, CompStmtSave);
 
     return DerivativeAndOverload{result.fd,
                                  /*OverloadFunctionDecl=*/nullptr};

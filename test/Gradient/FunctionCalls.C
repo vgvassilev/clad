@@ -596,7 +596,6 @@ double fn14(double x, double y) {
 }
 
 // CHECK: void fn14_grad(double x, double y, double *_d_x, double *_d_y) {
-// CHECK-NEXT:     emptyFn(x, y);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *_d_x += 1;
 // CHECK-NEXT:         *_d_y += 1;
@@ -1241,13 +1240,6 @@ void inner_fn(double const *coefs, double *out) {
   out[0] = b;
 }
 
-// CHECK: void inner_fn_reverse_forw(const double *coefs, double *out, {{(const )?}}double *_d_coefs, double *_d_out, clad::restore_tracker &_tracker0) {
-// CHECK-NEXT:     double b = iden_func(coefs[0]);
-// CHECK-NEXT:     double _d_b = 0.;
-// CHECK-NEXT:     _tracker0.store(out[0]);
-// CHECK-NEXT:     out[0] = b;
-// CHECK-NEXT: }
-
 // CHECK: void inner_fn_pullback(const double *coefs, double *out, double *_d_coefs, double *_d_out) {
 // CHECK-NEXT:     double _d_b = 0.;
 // CHECK-NEXT:     double b = iden_func(coefs[0]);
@@ -1309,10 +1301,8 @@ double fn34(double x, double y) {
 // CHECK: void fn34_grad(double x, double y, double *_d_x, double *_d_y) {
 // CHECK-NEXT:     int *_d_a = new int(0.);
 // CHECK-NEXT:     int *a = new int(x + y);
-// CHECK-NEXT:     destroy(a);
 // CHECK-NEXT:     TrivialDtor t(x);
 // CHECK-NEXT:     TrivialDtor _d_t(0.);
-// CHECK-NEXT:     destroy(&t);
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = *a * t.v;
 // CHECK-NEXT:     _d_res += 1;

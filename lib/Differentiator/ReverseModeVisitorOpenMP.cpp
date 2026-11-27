@@ -195,16 +195,16 @@ StmtDiff ReverseModeVisitor::DifferentiateCanonicalLoop(const ForStmt* S) {
   IdentifierInfo* ThreadHiII = CreateUniqueIdentifier("_t_chunkhi");
   VarDecl* ThreadHiDecl = BuildVarDecl(IntTy, ThreadHiII, getZeroInit(IntTy));
 
-  // Build call to GetStaticSchedule(lo, hi, stride, &threadlo, &threadhi)
-  llvm::SmallVector<Expr*, 5> ScheduleCallArgs;
-  ScheduleCallArgs.push_back(LowerBound);
-  ScheduleCallArgs.push_back(AdjustedUpperBound);
-  ScheduleCallArgs.push_back(Stride);
-  ScheduleCallArgs.push_back(BuildOp(UO_AddrOf, BuildDeclRef(ThreadLoDecl)));
-  ScheduleCallArgs.push_back(BuildOp(UO_AddrOf, BuildDeclRef(ThreadHiDecl)));
-
-  Expr* ScheduleCall =
-      GetFunctionCall("GetStaticSchedule", "clad", ScheduleCallArgs);
+  // A call to GetStaticSchedule(lo, hi, stride, &threadlo, &threadhi).
+  auto buildSchedule = [this](Expr* Lo, Expr* Hi, Expr* Step, VarDecl* ChunkLo,
+                              VarDecl* ChunkHi) {
+    llvm::SmallVector<Expr*, 5> Args{Lo, Hi, Step,
+                                     BuildOp(UO_AddrOf, BuildDeclRef(ChunkLo)),
+                                     BuildOp(UO_AddrOf, BuildDeclRef(ChunkHi))};
+    return GetFunctionCall("GetStaticSchedule", "clad", Args);
+  };
+  Expr* ScheduleCall = buildSchedule(LowerBound, AdjustedUpperBound, Stride,
+                                     ThreadLoDecl, ThreadHiDecl);
 
   // Create forward sweep loop: for (i = threadlo; i <= threadhi; i += stride)
   // Use unique identifier to avoid conflicts when differentiating multiple
@@ -310,17 +310,11 @@ StmtDiff ReverseModeVisitor::DifferentiateCanonicalLoop(const ForStmt* S) {
   Stmt* ReverseBlock = nullptr;
   if (ReverseLoopBody) {
     // Use the chunk variables we already created
-    llvm::SmallVector<Expr*, 5> RevScheduleCallArgs;
-    RevScheduleCallArgs.push_back(Clone(LowerBound));
-    RevScheduleCallArgs.push_back(Clone(AdjustedUpperBound));
-    RevScheduleCallArgs.push_back(Clone(Stride));
-    RevScheduleCallArgs.push_back(
-        BuildOp(UO_AddrOf, BuildDeclRef(RevThreadLoDecl)));
-    RevScheduleCallArgs.push_back(
-        BuildOp(UO_AddrOf, BuildDeclRef(RevThreadHiDecl)));
-
+    Expr* RevLo = Clone(LowerBound);
+    Expr* RevHi = Clone(AdjustedUpperBound);
+    Expr* RevStep = Clone(Stride);
     Expr* RevScheduleCall =
-        GetFunctionCall("GetStaticSchedule", "clad", RevScheduleCallArgs);
+        buildSchedule(RevLo, RevHi, RevStep, RevThreadLoDecl, RevThreadHiDecl);
 
     // Create the reverse loop using the reverse loop variable
     Stmt* RevInit = BuildDeclStmt(RevLoopVar);

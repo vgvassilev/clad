@@ -28,7 +28,83 @@
 namespace clad {
 
 #ifndef __CUDACC__
+/// Maximum bytes of freed tracker buffers each thread keeps for reuse.
+#ifndef CLAD_TRACKER_POOL_BYTES
+#define CLAD_TRACKER_POOL_BYTES (64u << 20)
+#endif
+
 namespace detail {
+/// Freed heap buffers of trackers, kept by this thread for reuse. A
+/// derivative called in a loop otherwise allocates and frees its trackers'
+/// buffers on every call, and malloc may unmap a large one on free, so that
+/// the next call faults its pages in again.
+class tracker_buffer_pool {
+  struct Entry {
+    void* data;
+    std::size_t bytes;
+  };
+  static constexpr std::size_t kMaxEntries = 8;
+  // A plain array: a std::array specialization here would be the alias clad
+  // prints for std::size_t in derivatives that use it.
+  // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
+  Entry m_Entries[kMaxEntries] = {};
+  std::size_t m_Count = 0;
+  std::size_t m_Bytes = 0;
+
+  tracker_buffer_pool() = default;
+  /// Set when this thread's pool is destroyed: trackers destroyed later, such
+  /// as thread_local ones, free their buffers directly. A bool has no
+  /// destructor, so it is still readable then.
+  static bool& gone() {
+    static thread_local bool g = false;
+    return g;
+  }
+
+public:
+  tracker_buffer_pool(const tracker_buffer_pool&) = delete;
+  tracker_buffer_pool& operator=(const tracker_buffer_pool&) = delete;
+  tracker_buffer_pool(tracker_buffer_pool&&) = delete;
+  tracker_buffer_pool& operator=(tracker_buffer_pool&&) = delete;
+  // NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  ~tracker_buffer_pool() {
+    for (std::size_t i = 0; i < m_Count; ++i)
+      std::free(m_Entries[i].data);
+    gone() = true;
+  }
+  // NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  /// This thread's pool, or null once it is destroyed.
+  static tracker_buffer_pool* get() {
+    if (gone())
+      return nullptr;
+    static thread_local tracker_buffer_pool pool;
+    return &pool;
+  }
+  /// The smallest pooled buffer of at least \p bytes, removed from the
+  /// pool, with its size in \p got; null if none is large enough.
+  void* take(std::size_t bytes, std::size_t& got) {
+    std::size_t best = m_Count;
+    for (std::size_t i = 0; i < m_Count; ++i)
+      if (m_Entries[i].bytes >= bytes &&
+          (best == m_Count || m_Entries[i].bytes < m_Entries[best].bytes))
+        best = i;
+    if (best == m_Count)
+      return nullptr;
+    Entry e = m_Entries[best];
+    m_Entries[best] = m_Entries[--m_Count];
+    m_Bytes -= e.bytes;
+    got = e.bytes;
+    return e.data;
+  }
+  /// Keeps \p data, of \p bytes, if the pool has room.
+  bool put(void* data, std::size_t bytes) {
+    if (m_Count == kMaxEntries || m_Bytes + bytes > CLAD_TRACKER_POOL_BYTES)
+      return false;
+    m_Entries[m_Count++] = {data, bytes};
+    m_Bytes += bytes;
+    return true;
+  }
+};
+
 /// A vector of trivially copyable values that stores the first N elements
 /// inline and allocates only past them. Most trackers hold one or two small
 /// records, for which a heap allocation costs more than the data.
@@ -50,7 +126,13 @@ template <typename T, std::size_t N> class inline_vector {
     std::size_t capacity = 2 * m_Capacity < size ? size : 2 * m_Capacity;
     void* data = nullptr;
     if (isInline()) {
-      data = std::malloc(capacity * sizeof(T));
+      std::size_t got = 0;
+      tracker_buffer_pool* pool = tracker_buffer_pool::get();
+      data = pool ? pool->take(capacity * sizeof(T), got) : nullptr;
+      if (data)
+        capacity = got / sizeof(T);
+      else
+        data = std::malloc(capacity * sizeof(T));
       if (data)
         std::memcpy(data, m_Data, m_Size * sizeof(T));
     } else {
@@ -71,7 +153,11 @@ template <typename T, std::size_t N> class inline_vector {
     if (!isInline())
       freeHeap();
   }
-  CLAD_NOINLINE void freeHeap() { std::free(m_Data); }
+  CLAD_NOINLINE void freeHeap() {
+    tracker_buffer_pool* pool = tracker_buffer_pool::get();
+    if (!pool || !pool->put(m_Data, m_Capacity * sizeof(T)))
+      std::free(m_Data);
+  }
   // NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 
 public:

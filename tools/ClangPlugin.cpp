@@ -335,8 +335,13 @@ void InitTimers();
       // code directly.
       const bool WantLineNotes =
           m_CI.getCodeGenOpts().getDebugInfo() != codegenoptions::NoDebugInfo;
-      if (!WantLineNotes && !m_DO.RemarkTBRAnalysis &&
-          !m_DO.DumpGeneratedSource)
+      // Any analysis may have a remark about code clad generated, reported
+      // only once that code is printed.
+      bool AnyRemark = false;
+#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)           \
+      AnyRemark |= m_DO.Remark##Id##Analysis;
+#include "clad/Differentiator/Analyses.def"
+      if (!WantLineNotes && !AnyRemark && !m_DO.DumpGeneratedSource)
         return; // Nobody will read the code, so nobody has to print it.
 
       // A derivative that gets a forward declaration ahead of its definition
@@ -399,7 +404,12 @@ void InitTimers();
         if (m_DO.DumpGeneratedSource)
           dumpGeneratedSource(G.Derivative);
         emitAnalysisRemarks(G);
+        emitNotRunRemarks(G);
       }
+      m_DerivativeBuilder->emitDeferredMissRemarks(
+          [this](const clang::FunctionDecl* Fn, const clang::Stmt* S) {
+            return getDerivativePrinter().locationOf(Fn, S);
+          });
 
       // All of this has been read now, and incremental compilation comes
       // back with more derivatives to print somewhere else.
@@ -557,8 +567,73 @@ void InitTimers();
       return Loc;
     }
 
+    /// Says, per derivative with a reverse sweep, which of the activity and
+    /// the useful analyses did not run on it and why: what they leave out,
+    /// adjoints that no derivative asked for or no output seeds, the
+    /// derivative then computes.
+    void CladPlugin::emitNotRunRemarks(const Generated& G) {
+      if (G.Mode != DiffMode::reverse && G.Mode != DiffMode::pullback &&
+          G.Mode != DiffMode::jacobian)
+        return;
+      const clang::FunctionDecl* FD = G.Derivative;
+      if (!FD->getBody())
+        return;
+      clang::SourceLocation Loc =
+          getDerivativePrinter().locationOf(FD, FD->getBody());
+      if (Loc.isInvalid())
+        return;
+      clang::Sema& S = m_CI.getSema();
+      struct Which {
+        bool Remark, Asked, Ran;
+        const char* Name;
+      };
+      for (const Which& A :
+           {Which{m_DO.RemarkVariedAnalysis, m_DO.EnableVariedAnalysis,
+                  G.VariedRan, "activity"},
+            Which{m_DO.RemarkUsefulAnalysis, m_DO.EnableUsefulAnalysis,
+                  G.UsefulRan, "useful"}}) {
+        if (!A.Remark || A.Ran)
+          continue;
+        utils::diag(S, CladDiag::remark_analysis_not_run, Loc) << A.Name;
+        // Asked for and still off: nested, or planned with no body to look
+        // at, the one other place the planner turns it off.
+        if (!A.Asked)
+          utils::diag(S, CladDiag::note_analysis_off_by_default, Loc) << A.Name;
+        else if (G.Nested)
+          utils::diag(S, CladDiag::note_analysis_not_nested, Loc);
+        else
+          utils::diag(S, CladDiag::note_analysis_no_body, Loc);
+        noteRequested(G);
+      }
+    }
+
+    void CladPlugin::noteRequested(const Generated& G) {
+      if (!G.Original)
+        return;
+      clang::SourceLocation Loc = G.RequestedAt;
+      if (G.RequestedBy)
+        for (const Generated& In : m_Generated) {
+          clang::SourceLocation L =
+              getDerivativePrinter().locationOf(In.Derivative, G.RequestedBy);
+          if (L.isValid()) {
+            Loc = L;
+            break;
+          }
+        }
+      if (Loc.isValid())
+        utils::diag(m_CI.getSema(), CladDiag::note_derivative_requested, Loc)
+            << G.Original->getNameAsString();
+    }
+
     void CladPlugin::emitAnalysisRemarks(const Generated& G) {
       if (!m_DO.RemarkTBRAnalysis)
+        return;
+      // Only a derivative with a reverse sweep keeps a value for it. A
+      // forward-mode one names a subexpression it uses twice, `double _t0 =
+      // a - b;`, which looks the same and is not kept for anything.
+      if (G.Mode != DiffMode::reverse && G.Mode != DiffMode::pullback &&
+          G.Mode != DiffMode::jacobian &&
+          G.Mode != DiffMode::reverse_mode_forward_pass)
         return;
       const clang::FunctionDecl* FD = G.Derivative;
       if (!FD->getBody())
@@ -588,9 +663,7 @@ void InitTimers();
         utils::diag(S, Because, Loc);
         // Which derivative this is, said outright rather than left to the
         // include stack, which has no caret and no wording.
-        if (G.RequestedAt.isValid())
-          utils::diag(S, CladDiag::note_derivative_requested, G.RequestedAt)
-              << G.Original->getNameAsString();
+        noteRequested(G);
         // The half the user can act on: the expression in their own code
         // whose value this is. Only if it is theirs -- a kept value can be one
         // clad introduced, and the expression behind that one was built, not
@@ -756,6 +829,9 @@ void InitTimers();
       // if enabled, report what each parameter's writes were proven to cover
       if (m_DO.DumpLoopAnalysis)
         printWrittenExtents(request);
+      // if enabled, report the call edges' state and dead-call verdicts
+      if (m_DO.DumpAccessAnalysis)
+        request.printCallEdges(llvm::outs());
 
       // If enabled, set the proper fields in derivative builder.
       if (m_DO.PrintNumDiffErrorInfo) {
@@ -813,12 +889,16 @@ void InitTimers();
           G.Derivative = DerivativeDecl;
           G.AnalysisRan = request.EnableTBRAnalysis;
           G.Mode = request.Mode;
+          G.VariedRan = request.EnableVariedAnalysis;
+          G.UsefulRan = request.EnableUsefulAnalysis;
+          G.Nested = request.Nested;
           // Where a user asked for this derivative, when one did. Clad asks
           // for some itself -- the second derivative a hessian needs -- and
           // those were written on no line at all.
           if (request.CallContext && request.Function) {
             G.Original = request.Function;
             G.RequestedAt = request.CallContext->getBeginLoc();
+            G.RequestedBy = request.CallContext;
           }
           m_Generated.push_back(G);
           // A custom derivative is the user's, already in their source.

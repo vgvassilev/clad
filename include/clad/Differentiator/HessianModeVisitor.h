@@ -71,6 +71,19 @@ namespace clad {
         size_t TotalIndependentArgsSize, const std::string& hessianFuncName,
         clang::DeclContext* DC, clang::QualType hessianFunctionType);
 
+    /// Gives \p hessianFD the parameters of the differentiated function,
+    /// cloned and pushed on the scope chains, followed by the output
+    /// parameter \p outputName. A clone replaces its original in \p remapped
+    /// when one is given and lists it.
+    llvm::SmallVector<clang::ParmVarDecl*, 4> BuildHessianParams(
+        clang::FunctionDecl* hessianFD, clang::QualType hessianFunctionType,
+        llvm::StringRef outputName, DiffParams* remapped = nullptr);
+
+    /// Sets \p Stmts as the body of \p hessianFD and closes the scopes and
+    /// the context opened to build it.
+    void FinishHessianFunction(clang::FunctionDecl* hessianFD,
+                               llvm::ArrayRef<clang::Stmt*> Stmts);
+
   public:
     HessianModeVisitor(DerivativeBuilder& builder, const DiffRequest& request);
     ~HessianModeVisitor() override = default;

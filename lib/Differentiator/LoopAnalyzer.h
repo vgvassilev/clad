@@ -9,6 +9,7 @@
 
 #include "clang/Basic/SourceLocation.h"
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
@@ -179,8 +180,11 @@ void analyzeLoops(const DiffRequest& R, FunctionLoopFacts& Out);
 /// subtractions and multiplications of literals, unwritten parameters,
 /// indices of enclosing loops the reverse pass restores, and elements they
 /// point to. None when the function stores to anything but its own locals.
-void findRecomputableLocals(const DiffRequest& R,
-                            llvm::SmallPtrSetImpl<const clang::VarDecl*>& Out);
+/// With \p Why, also why each local declared directly in a counted loop's
+/// body is not in \p Out.
+void findRecomputableLocals(
+    const DiffRequest& R, llvm::SmallPtrSetImpl<const clang::VarDecl*>& Out,
+    llvm::DenseMap<const clang::VarDecl*, AnalysisMiss>* Why = nullptr);
 
 } // namespace clad
 

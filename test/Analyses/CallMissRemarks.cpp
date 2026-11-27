@@ -17,6 +17,8 @@
 
 #include "clad/Differentiator/Differentiator.h"
 
+#include <cmath>
+
 // No body here, so nothing says which of its arguments it reads.
 double mix(double x, double y);
 
@@ -48,4 +50,20 @@ double f(double x) { return mix(x, 2.) + square(x); }
 
 // CHECK-LOOP-NOT: remark: clad saves every argument
 
-int main() { auto g = clad::gradient(f); }
+// Three calls with no body that keep nothing for no reason, so none is
+// reported. The reverse sweep calls the pushforward of sqrt, a function of
+// values, and that reads each argument. INFINITY is a call with no argument
+// to keep. fail does not return, so no reverse sweep runs past it.
+[[noreturn]] void fail(const char* why);
+double h(double x) {
+  if (x < 0)
+    fail("negative");
+  double lo = -INFINITY;
+  return sqrt(x) + (x > lo ? x : lo);
+}
+// CHECK-NOT: remark: clad saves every argument
+
+int main() {
+  auto g = clad::gradient(f);
+  auto gh = clad::gradient(h);
+}

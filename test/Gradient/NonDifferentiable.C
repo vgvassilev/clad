@@ -240,14 +240,13 @@ int main() {
     // CHECK-NEXT:         SimpleFunctions2 obj1(j, j);
     // CHECK-NEXT:         {
     // CHECK-NEXT:             double _r0 = 0.;
-    // CHECK-NEXT:             fn_non_diff_param_pullback(i, obj1, 1, &_r0);
+    // CHECK-NEXT:             fn_non_diff_param_pullback(0., obj1, 1, &_r0);
     // CHECK-NEXT:             *_d_i += _r0;
     // CHECK-NEXT:         }
     // CHECK-NEXT:     }
 
   auto grad = clad::gradient(fn, "out");
-  // CHECK: void result_reverse_forw(int *out, Input in, int *_d_out, Input _d_in, clad::restore_tracker &_tracker0) {
-  // CHECK-NEXT:     _tracker0.store(*out);
+  // CHECK: void result_reverse_forw(int *out, Input in, int *_d_out, Input _d_in) {
   // CHECK-NEXT:     *out = in.i;
   // CHECK-NEXT: }
 

@@ -11,9 +11,9 @@
 // RUN:   -fsyntax-only %s -I%S/../../include 2>&1 \
 // RUN:   | FileCheck --check-prefix=CHECK-WHY %s
 
-// Writes to one buffer combine when one provably contains the rest, as a
-// constant range does. Clearing a matrix and then setting a few entries is
-// the common shape.
+// Writes to one buffer combine when their constant elements have no gap, as a
+// constant range and the elements inside it do. Clearing a matrix and then
+// setting a few entries is the common shape.
 
 #include "clad/Differentiator/Differentiator.h"
 
@@ -49,8 +49,8 @@ void twoConstRanges(double k, double* v) {
 // CHECK: written-extent: twoConstRanges: k = none
 // CHECK-NEXT: written-extent: twoConstRanges: v = [0, 4)
 
-// An element at the bound is outside the range. Every run writes it, which
-// proves the buffer is that long, and [0, 4) covers both.
+// An element at the bound extends the range: every element of [0, 4) is
+// written, and writing v[3] shows the buffer reaches it.
 void elementPastEnd(double k, double* v) {
   for (int i = 0; i < 3; i++)
     v[i] = v[i] * k;

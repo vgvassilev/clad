@@ -42,10 +42,13 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace clang;
@@ -996,6 +999,17 @@ namespace clad {
       return false;
     }
 
+    /// clad::Tag<RD>, completed so that a matching partial specialization's
+    /// attributes are instantiated onto it (Tag's primary template is an
+    /// empty class, so completion never fails).
+    static const CXXRecordDecl* getCompletedCladTag(Sema& S,
+                                                    const CXXRecordDecl* RD) {
+      QualType TagTy = GetCladTagOfType(
+          S, clad_compat::getRecordType(S.getASTContext(), RD));
+      S.isCompleteType(GetValidSLoc(S), TagTy);
+      return TagTy->getAsCXXRecordDecl();
+    }
+
     bool isNonDifferentiableType(clang::Sema& S,
                                  const clang::CXXRecordDecl* RD) {
       // A type is non-differentiable (opaque) when it carries the
@@ -1011,14 +1025,9 @@ namespace clad {
         return false;
       if (hasNonDifferentiableAttribute(RD))
         return true;
-      // Out-of-line opt-out: the attribute lives on clad::Tag<RD>. Completing
-      // the specialization instantiates a matching partial specialization's
-      // attribute onto it (Tag's primary template is an empty class, so
-      // completion never fails); then read the attribute off it.
-      QualType TagTy = GetCladTagOfType(
-          S, clad_compat::getRecordType(S.getASTContext(), RD));
-      S.isCompleteType(GetValidSLoc(S), TagTy);
-      const auto* TagRD = TagTy->getAsCXXRecordDecl();
+      // Out-of-line opt-out: the attribute lives on clad::Tag<RD>; read it
+      // off the completed specialization.
+      const CXXRecordDecl* TagRD = getCompletedCladTag(S, RD);
       return TagRD && hasNonDifferentiableAttribute(TagRD);
     }
 
@@ -1034,10 +1043,7 @@ namespace clad {
       };
       if (hasMarker(RD))
         return true;
-      QualType TagTy = GetCladTagOfType(
-          S, clad_compat::getRecordType(S.getASTContext(), RD));
-      S.isCompleteType(GetValidSLoc(S), TagTy);
-      const auto* TagRD = TagTy->getAsCXXRecordDecl();
+      const CXXRecordDecl* TagRD = getCompletedCladTag(S, RD);
       return TagRD && hasMarker(TagRD);
     }
 
@@ -1311,7 +1317,9 @@ namespace clad {
     }
 
     bool hasElementAccessor(const CXXRecordDecl* RD) {
-      RD = RD->getDefinition();
+      RD = RD ? RD->getDefinition() : nullptr;
+      if (!RD)
+        return false;
       return llvm::any_of(RD->methods(), [](const CXXMethodDecl* MD) {
         return MD->getOverloadedOperator() == OO_Subscript && MD->isConst() &&
                MD->getReturnType()->isLValueReferenceType();
@@ -2952,118 +2960,42 @@ namespace clad {
       return semaRef.BuildDeclRefExpr(VD, VD->getType(), VK_LValue, noLoc);
     }
 
+    bool poisonStoreSite(const Expr* E, const char* Kind, llvm::StringRef Fn,
+                         const ASTContext& C) {
+      QualType T = E->getType().getNonReferenceType();
+      if (!T->isArithmeticType())
+        return false;
+      static unsigned NextSite = 0;
+      static const char* List = std::getenv("CLAD_STORE_SITES");
+      static const char* Poison = std::getenv("CLAD_POISON_SITE");
+      unsigned Site = NextSite++;
+      if (List) {
+        std::string Text;
+        llvm::raw_string_ostream OS(Text);
+        E->printPretty(OS, nullptr, C.getPrintingPolicy());
+        llvm::errs() << "clad store site " << Site << ": " << Kind << " in "
+                     << Fn << ": " << OS.str() << "\n";
+      }
+      return Poison && std::to_string(Site) == Poison;
+    }
+
+    std::string countedStoreSite(const Expr* E, const char* Kind,
+                                 llvm::StringRef Fn, const ASTContext& C) {
+      static const char* Count = std::getenv("CLAD_STORE_BYTES");
+      if (!Count)
+        return {};
+      std::string Text;
+      llvm::raw_string_ostream OS(Text);
+      OS << Kind << " in " << Fn << ": ";
+      E->printPretty(OS, nullptr, C.getPrintingPolicy());
+      OS << " (" << E->getType().getNonReferenceType().getAsString() << ")";
+      return OS.str();
+    }
+
     bool ShouldRecompute(const Expr* E, const ASTContext& C) {
       return !(utils::ContainsFunctionCalls(E) || E->HasSideEffects(C)) ||
              isCUDABuiltInIndex(E);
     }
 
-    void collectWrittenVars(Stmt* S, std::set<const VarDecl*>& Written) {
-      class WrittenVarCollector
-          : public RecursiveASTVisitor<WrittenVarCollector> {
-        std::set<const VarDecl*>* m_Written;
-
-        void mark(const Expr* E) {
-          // A member is part of the object it is taken of, and so is an
-          // element of a member array: `m.a[0] *= k` writes `m`. One reached
-          // through a pointer is not. An element of an array variable is
-          // left to the extents the loop analyses track for it.
-          while (true) {
-            E = E->IgnoreParenImpCasts();
-            if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-              if (ME->isArrow())
-                return;
-              E = ME->getBase();
-            } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-              const Expr* Base = ASE->getBase()->IgnoreParenImpCasts();
-              if (!Base->getType()->isArrayType() || !isa<MemberExpr>(Base))
-                return;
-              E = Base;
-            } else {
-              break;
-            }
-          }
-          if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
-            if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-              m_Written->insert(VD);
-        }
-
-        /// Marks the arguments \p Callee may write. A parameter type is what
-        /// says so, and where there is none to consult -- an indirect call --
-        /// every argument counts as written.
-        void markByRefArgs(const FunctionDecl* Callee,
-                           llvm::ArrayRef<Expr*> Args) {
-          for (unsigned i = 0, e = Args.size(); i != e; ++i) {
-            if (Callee) {
-              // Past the last parameter the argument is a variadic one, and
-              // `...` takes its arguments by value, so printf("%d", i) leaves
-              // i alone. Passing it for writing reads as printf("%d", &i),
-              // where the address is what the callee gets and taking it is
-              // already a write.
-              if (i >= Callee->getNumParams())
-                continue;
-              QualType T = Callee->getParamDecl(i)->getType();
-              if (!T->isLValueReferenceType() ||
-                  T.getNonReferenceType().isConstQualified())
-                continue;
-            }
-            mark(Args[i]);
-          }
-        }
-
-      public:
-        explicit WrittenVarCollector(std::set<const VarDecl*>& Written)
-            : m_Written(&Written) {}
-
-        bool VisitBinaryOperator(BinaryOperator* BO) {
-          if (BO->isAssignmentOp())
-            mark(BO->getLHS());
-          return true;
-        }
-
-        bool VisitUnaryOperator(UnaryOperator* UO) {
-          // A taken address is a write that can happen anywhere later.
-          if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
-            mark(UO->getSubExpr());
-          return true;
-        }
-
-        bool VisitCallExpr(CallExpr* CE) {
-          const FunctionDecl* FD = CE->getDirectCallee();
-          // An overloaded operator passes its object as argument zero, so the
-          // arguments sit one ahead of the parameters when it is a member.
-          unsigned Offset = isa<CXXOperatorCallExpr>(CE) &&
-                            isa_and_nonnull<CXXMethodDecl>(FD);
-          llvm::ArrayRef<Expr*> Args(CE->getArgs(), CE->getNumArgs());
-          markByRefArgs(FD, Args.drop_front(Offset));
-          // A method that is not const may write the object it is called on.
-          const auto* MD = dyn_cast_or_null<CXXMethodDecl>(FD);
-          if (MD && MD->isInstance() && !MD->isConst()) {
-            if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE))
-              mark(MCE->getImplicitObjectArgument());
-            else if (Offset)
-              mark(Args.front());
-          }
-          return true;
-        }
-
-        bool VisitCXXConstructExpr(CXXConstructExpr* CE) {
-          markByRefArgs(CE->getConstructor(),
-                        llvm::ArrayRef<Expr*>(CE->getArgs(), CE->getNumArgs()));
-          return true;
-        }
-
-        /// `int& r = i;` lets every later write to `r` write `i`, which no
-        /// visit above sees under `i`'s name.
-        bool VisitVarDecl(VarDecl* VD) {
-          QualType T = VD->getType();
-          if (VD->getInit() && T->isReferenceType() &&
-              !T.getNonReferenceType().isConstQualified())
-            mark(VD->getInit());
-          return true;
-        }
-      };
-      WrittenVarCollector Collector(Written);
-      Collector.TraverseStmt(S);
-    }
   } // namespace utils
 } // namespace clad

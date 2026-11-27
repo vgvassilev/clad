@@ -369,7 +369,7 @@ double func8(double i, double *arr, int n) {
 //CHECK-NEXT:         _d_res = 0.;
 //CHECK-NEXT:         double _r0 = 0.;
 //CHECK-NEXT:         int _r1 = 0;
-//CHECK-NEXT:         helper2_pullback(i, arr, n, _r_d1, &_r0, _d_arr, &_r1);
+//CHECK-NEXT:         helper2_pullback(i, arr, 0, _r_d1, &_r0, _d_arr, &_r1);
 //CHECK-NEXT:         *_d_i += _r0;
 //CHECK-NEXT:         *_d_n += _r1;
 //CHECK-NEXT:     }

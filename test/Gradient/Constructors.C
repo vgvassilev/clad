@@ -398,23 +398,25 @@ double fn6(double x, double y) {
 // CHECK-NEXT: }
 
 // CHECK:  inline void constructor_pullback(double v, double u, argByValWrapper *_d_this, double *_d_v, double *_d_u) {
-// CHECK-NEXT:      argByValWrapper *_this = (argByValWrapper *)malloc(sizeof(argByValWrapper));
-// CHECK-NEXT:      clad::ValueAndAdjoint<argByValWrapper, argByValWrapper> _t0 = constructor_reverse_forw(clad::Tag<argByValWrapper>(), v, 0.);
-// CHECK-NEXT:      new (_this) argByValWrapper(_t0.value);
-// CHECK-NEXT:      _this->z = _this->y * u;
-// CHECK-NEXT:      {
-// CHECK-NEXT:          double _r_d0 = _d_this->z;
-// CHECK-NEXT:          _d_this->z = 0.;
-// CHECK-NEXT:          _d_this->y += _r_d0 * u;
-// CHECK-NEXT:          *_d_u += _this->y * _r_d0;
-// CHECK-NEXT:      }
-// CHECK-NEXT:      {
-// CHECK-NEXT:          double _r0 = 0.;
-// CHECK-NEXT:          constructor_pullback(v, _d_this, &_r0);
-// CHECK-NEXT:          *_d_v += _r0;
-// CHECK-NEXT:      }
-// CHECK-NEXT:      free(_this);
-// CHECK-NEXT:  }
+// CHECK-NEXT:     argByValWrapper *_this = (argByValWrapper *)malloc(sizeof(argByValWrapper));
+// CHECK-NEXT:     clad::ValueAndAdjoint<argByValWrapper, argByValWrapper> _t0 = constructor_reverse_forw(clad::Tag<argByValWrapper>(), v, 0.);
+// CHECK-NEXT:     new (_this) argByValWrapper(_t0.value);
+// CHECK-NEXT:     double _t1 = _this->z;
+// CHECK-NEXT:     _this->z = _this->y * u;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         _this->z = _t1;
+// CHECK-NEXT:         double _r_d0 = _d_this->z;
+// CHECK-NEXT:         _d_this->z = 0.;
+// CHECK-NEXT:         _d_this->y += _r_d0 * u;
+// CHECK-NEXT:         *_d_u += _this->y * _r_d0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         constructor_pullback(v, _d_this, &_r0);
+// CHECK-NEXT:         *_d_v += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     free(_this);
+// CHECK-NEXT: }
 
 // CHECK:  void fn6_grad(double x, double y, double *_d_x, double *_d_y) {
 // CHECK-NEXT:      clad::ValueAndAdjoint<argByValWrapper, argByValWrapper> _t0 = constructor_reverse_forw(clad::Tag<argByValWrapper>(), x, y, 0., 0.);
@@ -449,23 +451,25 @@ double fn7(double x, double y) {
 // CHECK-NEXT: }
 
 // CHECK:  inline void constructor_pullback(double v, bool arg, argByValWrapper *_d_this, double *_d_v, bool *_d_arg) {
-// CHECK-NEXT:      argByValWrapper *_this = (argByValWrapper *)malloc(sizeof(argByValWrapper));
-// CHECK-NEXT:      clad::ValueAndAdjoint<argByVal, argByVal> _t0 = constructor_reverse_forw(clad::Tag<argByVal>(), v, 0.);
-// CHECK-NEXT:      new (static_cast<argByVal *>(_this)) argByVal(_t0.value);
-// CHECK-NEXT:      _this->z = _this->x * _this->y;
-// CHECK-NEXT:      {
-// CHECK-NEXT:          double _r_d0 = _d_this->z;
-// CHECK-NEXT:          _d_this->z = 0.;
-// CHECK-NEXT:          _d_this->x += _r_d0 * _this->y;
-// CHECK-NEXT:          _d_this->y += _this->x * _r_d0;
-// CHECK-NEXT:      }
-// CHECK-NEXT:      {
-// CHECK-NEXT:          double _r0 = 0.;
-// CHECK-NEXT:          constructor_pullback(v, _d_this, &_r0);
-// CHECK-NEXT:          *_d_v += _r0;
-// CHECK-NEXT:      }
-// CHECK-NEXT:      free(_this);
-// CHECK-NEXT:  }
+// CHECK-NEXT:     argByValWrapper *_this = (argByValWrapper *)malloc(sizeof(argByValWrapper));
+// CHECK-NEXT:     clad::ValueAndAdjoint<argByVal, argByVal> _t0 = constructor_reverse_forw(clad::Tag<argByVal>(), v, 0.);
+// CHECK-NEXT:     new (static_cast<argByVal *>(_this)) argByVal(_t0.value);
+// CHECK-NEXT:     double _t1 = _this->z;
+// CHECK-NEXT:     _this->z = _this->x * _this->y;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         _this->z = _t1;
+// CHECK-NEXT:         double _r_d0 = _d_this->z;
+// CHECK-NEXT:         _d_this->z = 0.;
+// CHECK-NEXT:         _d_this->x += _r_d0 * _this->y;
+// CHECK-NEXT:         _d_this->y += _this->x * _r_d0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         constructor_pullback(v, _d_this, &_r0);
+// CHECK-NEXT:         *_d_v += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     free(_this);
+// CHECK-NEXT: }
 
 
 // CHECK:  void fn7_grad(double x, double y, double *_d_x, double *_d_y) {
