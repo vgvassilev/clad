@@ -106,7 +106,8 @@ bool TBRAnalyzer::layerTargets(const Expr* E,
 }
 
 void TBRAnalyzer::markNeeded(const Stmt* At, llvm::ArrayRef<LvalueTarget> Ts) {
-  m_GraphMarks.push_back({At, {Ts.begin(), Ts.end()}, At});
+  m_GraphMarks.push_back(
+      {At, {Ts.begin(), Ts.end()}, At, m_MarkAssumed, m_AssumedWhy});
 }
 
 /// Answers the store questions the walk asked, on the def-use graph: a
@@ -218,7 +219,7 @@ void TBRAnalyzer::decideOnGraph() {
     for (const GraphMark& M : m_GraphMarks) {
       if ((M.At && !covers(M.At, E.At)) || !hits(E.L, M.Ts))
         continue;
-      if (names(E.L, M.Ts)) {
+      if (names(E.L, M.Ts) && !M.Assumed) {
         NeededRead[I] = true;
         Unknown = nullptr;
         break;
@@ -268,7 +269,7 @@ void TBRAnalyzer::decideOnGraph() {
       }
     for (const GraphMark& M : Wide)
       if (hits(W.L, M.Ts)) {
-        if (names(W.L, M.Ts))
+        if (names(W.L, M.Ts) && !M.Assumed)
           Named = true;
         else if (!Why)
           Why = &M;
@@ -281,6 +282,23 @@ void TBRAnalyzer::decideOnGraph() {
   auto report = [&](const Stmt* At, AnalysisMiss M) {
     if (At && m_Request)
       m_Request->recordMiss(M, At->getBeginLoc(), At);
+  };
+  // Names why the value \p QS writes is kept, when only the mark \p Why
+  // needs it: memory not known, or an argument of a call with no summary,
+  // whose miss is filed at the call. A store the walk cannot trace to
+  // either has no reason.
+  auto explain = [&](const Stmt* QS, const GraphMark* Why) {
+    if (!m_Request)
+      return;
+    if (Why && Why->Assumed) {
+      if (Why->AssumedWhy == AnalysisMiss::None)
+        m_Request->recordUnexplained(AnalysisId::TBR, QS->getBeginLoc(), QS);
+      return;
+    }
+    const Stmt* At = Why && Why->Origin ? Why->Origin : QS;
+    report(At, isa_and_nonnull<CallExpr>(Why ? Why->Origin : nullptr)
+                   ? AnalysisMiss::CallReadNotPlaced
+                   : AnalysisMiss::ReadNotPlaced);
   };
   std::set<const Stmt*> Store;
   for (const GraphQuestion& Q : m_GraphQuestions) {
@@ -306,6 +324,8 @@ void TBRAnalyzer::decideOnGraph() {
                         dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts()))
                   if (DRE->getDecl() == VD) {
                     Store.insert(asWritten(Q.S));
+                    if (Blame[I])
+                      explain(Q.S, Blame[I]);
                     break;
                   }
           continue;
@@ -345,10 +365,7 @@ void TBRAnalyzer::decideOnGraph() {
         else if (Why)
           // A mark for the whole function has no place of its own: the
           // value kept stands for it.
-          report(Why->Origin ? Why->Origin : Q.S,
-                 isa_and_nonnull<CallExpr>(Why->Origin)
-                     ? AnalysisMiss::CallReadNotPlaced
-                     : AnalysisMiss::ReadNotPlaced);
+          explain(Q.S, Why);
         break;
       }
     }
@@ -1060,6 +1077,24 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
       !FD->isNoReturn())
     m_Request->recordMiss(AnalysisMiss::CalleeHasNoBody, CE->getBeginLoc());
   bool hasHiddenParam = (CE->getNumArgs() != FD->getNumParams());
+  // Without a summary its arguments are only assumed read: the marks they
+  // make carry why, for the store they cause to name it.
+  bool Assume =
+      !shouldAnalyzeParams && !utils::hasNonDifferentiableAttribute(CE);
+  AnalysisMiss AssumeWhy = AnalysisMiss::None;
+  if (Assume && m_Request) {
+    if (!FD->getDefinition())
+      AssumeWhy = AnalysisMiss::CalleeHasNoBody;
+    else if (auto It = m_Request->NoSummaryWhy.find(FD);
+             It != m_Request->NoSummaryWhy.end())
+      AssumeWhy = It->second;
+  }
+  llvm::SaveAndRestore<bool> SavedAssume(m_MarkAssumed, m_MarkAssumed);
+  llvm::SaveAndRestore<AnalysisMiss> SavedAssumeWhy(m_AssumedWhy, m_AssumedWhy);
+  if (Assume) {
+    m_MarkAssumed = true;
+    m_AssumedWhy = AssumeWhy;
+  }
   std::size_t maxParamIdx = FD->getNumParams() - 1;
   setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
   bool nonDiff = utils::hasNonDifferentiableAttribute(CE);

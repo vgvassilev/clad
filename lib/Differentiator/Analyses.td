@@ -292,6 +292,9 @@ def note_tbr_could_not_prove :
     Diagnostic<"Note", "to-be-recorded analysis could not show it unused">;
 def note_tbr_disabled :
     Diagnostic<"Note", "to-be-recorded analysis is disabled">;
+def err_analysis_unexplained :
+    Diagnostic<"Error", "the %0 analysis keeps this for no reason it can "
+                        "name (-fcheck-analysis-reasons)">;
 def note_derivative_requested :
     Diagnostic<"Note", "in the derivative of '%0' requested here">;
 def note_kept_value_is :
@@ -593,6 +596,7 @@ def Clad {
                                   note_analysis_not_nested,
                                   note_analysis_no_body, remark_value_kept,
                                   note_tbr_could_not_prove, note_tbr_disabled,
+                                  err_analysis_unexplained,
                                   note_derivative_requested,
                                   note_kept_value_is, remark_perf_replay,
                                   note_perf_replayed, note_perf_replayed_body,

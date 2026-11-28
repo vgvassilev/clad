@@ -816,8 +816,11 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     // here rather than before, because some of them run as the visitor asks.
     // Only for the requests whose sweep reads those facts: the reverse
     // forward pass is the same body as its pullback, and would say it twice.
-    if (request.Mode == DiffMode::reverse || request.Mode == DiffMode::pullback)
+    if (request.Mode == DiffMode::reverse ||
+        request.Mode == DiffMode::pullback) {
       emitAnalysisMissRemarks(request);
+      emitUnexplained(request);
+    }
 
     if (m_ReachedFallback)
       if (const auto* Derivative =
@@ -854,10 +857,30 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
           LocOf) {
     for (const DeferredMiss& D : m_DeferredMisses) {
       clang::SourceLocation At = LocOf(D.Fn, D.S);
-      if (At.isValid())
+      if (!At.isValid())
+        continue;
+      if (D.Unexplained)
+        utils::diag(m_Sema, CladDiag::err_analysis_unexplained, At)
+            << nameOf(static_cast<AnalysisId>(D.Why));
+      else
         emitMissRemark(D.Why, At);
     }
     m_DeferredMisses.clear();
+  }
+
+  void DerivativeBuilder::emitUnexplained(const DiffRequest& R) {
+    if (!R.CheckAnalysisReasons)
+      return;
+    for (const UnexplainedRecord& U : R.getUnexplained()) {
+      if (U.S && m_GeneratedCode && m_GeneratedCode->owns(U.At)) {
+        m_DeferredMisses.push_back({R.Function->getDefinition(), U.S,
+                                    static_cast<unsigned>(U.A),
+                                    /*Unexplained=*/true});
+        continue;
+      }
+      utils::diag(m_Sema, CladDiag::err_analysis_unexplained, U.At)
+          << nameOf(U.A);
+    }
   }
 
   void DerivativeBuilder::emitAnalysisMissRemarks(const DiffRequest& R) {

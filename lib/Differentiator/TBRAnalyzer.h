@@ -83,7 +83,14 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
     llvm::SmallVector<LvalueTarget, 2> Ts;
     /// Where the mark was made, kept for the report when At is cleared.
     const clang::Stmt* Origin = nullptr;
+    /// Whether the mark only assumes the reverse sweep reads what it names,
+    /// for an argument of a call with no summary, and the miss why.
+    bool Assumed = false;
+    AnalysisMiss AssumedWhy{};
   };
+  /// Set while the arguments of a call with no summary are walked.
+  bool m_MarkAssumed = false;
+  AnalysisMiss m_AssumedWhy{};
   struct GraphQuestion {
     const clang::Stmt* S;
     const clang::CallExpr* Call;

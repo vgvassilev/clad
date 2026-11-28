@@ -154,10 +154,20 @@ struct AnalysisMissRecord {
   }
 };
 
+/// Something an analysis kept without a reason it could name: neither what
+/// the derivative needs nor a miss. -fcheck-analysis-reasons reports each.
+struct UnexplainedRecord {
+  AnalysisId A;
+  clang::SourceLocation At;
+  /// As for a miss, the statement when it is in a body clad generated.
+  const clang::Stmt* S = nullptr;
+};
+
 /// The misses filed against one function, kept behind a pointer so the
 /// request that owns them does not carry this header.
 struct AnalysisMisses {
   llvm::SmallVector<AnalysisMissRecord, 0> Records;
+  llvm::SmallVector<UnexplainedRecord, 0> Unexplained;
 };
 
 /// The answer of an analysis that was asked to prove something: the fact, or

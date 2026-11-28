@@ -61,6 +61,8 @@ class AccessAnalysis;
 /// request only names their verdicts: the enumerators have a fixed underlying
 /// type so that naming them here needs no definition.
 enum class AnalysisMiss : std::uint8_t;
+enum class AnalysisId : std::uint8_t;
+struct UnexplainedRecord;
 struct AnalysisMissRecord;
 struct AnalysisMisses;
 struct LoopFacts;
@@ -395,6 +397,15 @@ public:
   void recordMiss(AnalysisMiss M, clang::SourceLocation At,
                   const clang::Stmt* S = nullptr) const;
   llvm::ArrayRef<AnalysisMissRecord> getAnalysisMisses() const;
+  /// Records that analysis \p A kept what is at \p At for no reason it can
+  /// name. An analysis that falls back keeps what it cannot show unneeded,
+  /// and files either the miss that made it fall back or this.
+  void recordUnexplained(AnalysisId A, clang::SourceLocation At,
+                         const clang::Stmt* S = nullptr) const;
+  llvm::ArrayRef<UnexplainedRecord> getUnexplained() const;
+  /// Why the planner has no summary of what the pullback of a callee reads,
+  /// for each callee it gave none: the miss TBR keeps its arguments for.
+  llvm::DenseMap<const clang::FunctionDecl*, AnalysisMiss> NoSummaryWhy;
 
   /// Function to be differentiated.
   const clang::FunctionDecl* Function = nullptr;
@@ -541,6 +552,9 @@ public:
   /// Whether the reverse sweep checks, at run time, that each value it reads
   /// is the one the forward sweep had (-fcheck-tbr).
   bool CheckTBR = false;
+  /// Whether each thing an analysis keeps without a reason it can name is
+  /// an error (-fcheck-analysis-reasons).
+  bool CheckAnalysisReasons = false;
   /// Assemble the hessian from hessian-vector products -- one pushforward of
   /// the function and one pullback of it -- instead of one second-order
   /// function per direction. The planner decides this (and schedules the

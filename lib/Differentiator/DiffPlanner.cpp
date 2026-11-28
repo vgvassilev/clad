@@ -798,6 +798,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         R.recordMiss(Why, CS.Call->getBeginLoc());
       if (Reads)
         Used[Callee] = *Reads;
+      else
+        R.NoSummaryWhy[Callee] = Why;
     }
   }
 
@@ -1150,6 +1152,22 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     AnalysisMissRecord R{M, At, S};
     if (!llvm::is_contained(m_Misses->Records, R))
       m_Misses->Records.push_back(R);
+  }
+
+  void DiffRequest::recordUnexplained(AnalysisId A, SourceLocation At,
+                                      const Stmt* S) const {
+    if (!m_Misses)
+      m_Misses = std::make_shared<AnalysisMisses>();
+    for (const UnexplainedRecord& U : m_Misses->Unexplained)
+      if (U.A == A && U.At == At)
+        return;
+    m_Misses->Unexplained.push_back({A, At, S});
+  }
+
+  llvm::ArrayRef<UnexplainedRecord> DiffRequest::getUnexplained() const {
+    if (!m_Misses)
+      return {};
+    return m_Misses->Unexplained;
   }
 
   llvm::ArrayRef<AnalysisMissRecord> DiffRequest::getAnalysisMisses() const {
@@ -2370,6 +2388,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // estimation's included.
     request.EnableLoopAnalysis = ReqOpts.EnableLoopAnalysis;
     request.CheckTBR = ReqOpts.CheckTBR;
+    request.CheckAnalysisReasons = ReqOpts.CheckAnalysisReasons;
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
     request.Remark##Id##Analysis = ReqOpts.Remark##Id##Analysis;
 #include "clad/Differentiator/Analyses.def"
@@ -3315,6 +3334,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
       request.EnableErrorEstimation = m_TopMostReq->EnableErrorEstimation;
       request.CheckTBR = m_TopMostReq->CheckTBR;
+      request.CheckAnalysisReasons = m_TopMostReq->CheckAnalysisReasons;
       request.CallContext = E;
       // Planned under a derivative planned after clad generated its function,
       // it is planned so too.

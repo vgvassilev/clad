@@ -249,10 +249,16 @@ struct DerivativeAndOverload {
       const clang::FunctionDecl* Fn;
       const clang::Stmt* S;
       unsigned Why;
+      /// Whether it is something analysis Why kept for no reason it can
+      /// name, rather than a miss.
+      bool Unexplained = false;
     };
     std::vector<DeferredMiss> m_DeferredMisses;
     /// Reports the miss \p Why at \p At, a token of the primal.
     void emitMissRemark(unsigned Why, clang::SourceLocation At);
+    /// Reports what the analyses kept for \p R for no reason they can name,
+    /// under -fcheck-analysis-reasons.
+    void emitUnexplained(const DiffRequest& R);
 
   public:
     /// Find the derived function if present in the DerivedFnCollector.

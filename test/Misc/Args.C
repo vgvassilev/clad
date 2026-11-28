@@ -5,6 +5,7 @@
 // CHECK_HELP: Options specific to Clad (preceded by -plugin-arg-clad):
 // CHECK_HELP-NEXT: -Rclad-analysis=<name>
 // CHECK_HELP-NEXT: -Rclad-perf
+// CHECK_HELP-NEXT: -fcheck-analysis-reasons
 // CHECK_HELP-NEXT: -fcheck-tbr
 // CHECK_HELP-NEXT: -fclad-porting-hints
 // CHECK_HELP-NEXT: -fcustom-estimation-model

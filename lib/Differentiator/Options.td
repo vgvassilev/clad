@@ -53,6 +53,13 @@ def fcheck_tbr : Flag<["-"], "fcheck-tbr">,
            "clad/Differentiator/TBRCheck.h.">,
   MarshallingInfoFlag<CladOpt<"CheckTBR">>;
 
+def fcheck_analysis_reasons : Flag<["-"], "fcheck-analysis-reasons">,
+  HelpText<"Reports as an error each thing an analysis keeps without being "
+           "able to say why: neither something the derivative needs nor a "
+           "construct -Rclad-analysis names. Each one is a gap in what the "
+           "remarks report.">,
+  MarshallingInfoFlag<CladOpt<"CheckAnalysisReasons">>;
+
 def fdump_derived_fn : Flag<["-"], "fdump-derived-fn">,
   HelpText<"Prints out the source code of the derivative.">,
   MarshallingInfoFlag<CladOpt<"DumpDerivedFn">>;
