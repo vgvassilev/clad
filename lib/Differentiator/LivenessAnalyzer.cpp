@@ -29,8 +29,9 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
     Sites.try_emplace(CS.Call, &CS);
   bool Pullback = R.Mode == DiffMode::pullback;
   // What the forward sweep runs for nothing and liveness cannot leave out:
-  // a statement that is not a call.
-  if (R.RemarkLivenessAnalysis) {
+  // a statement that is not a call. Filed for the remark, and for the check
+  // that what liveness keeps has a reason.
+  if (R.RemarkLivenessAnalysis || R.CheckAnalysisReasons) {
     llvm::SmallVector<const Stmt*, 4> Stmts;
     A.unreadStatements(Fn, Stmts);
     for (const Stmt* St : Stmts)
@@ -46,8 +47,12 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
     if (!CE || !R.ReplayableCalls.count(CE))
       continue;
     const CallSite* CS = Sites.lookup(CE);
-    if (!CS)
+    // A call the access layer has no site for is kept for no reason it can
+    // name.
+    if (!CS) {
+      R.recordUnexplained(AnalysisId::Liveness, CE->getBeginLoc(), CE);
       continue;
+    }
     AnalysisMiss Why = AnalysisMiss::None;
     // Neither a gradient nor a pullback computes the value it returns.
     if (A.callIsDead(*CS, Pullback, &Why, /*ReturnUnread=*/true))
