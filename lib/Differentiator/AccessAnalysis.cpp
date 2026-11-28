@@ -478,7 +478,16 @@ struct PtrValue {
   llvm::SmallVector<PtrTarget, 2> Targets;
 };
 
-/// One access an lvalue makes: a region of a location.
+/// The locations \p V points into, Unknown included.
+llvm::SmallVector<Loc, 2> locsOf(const PtrValue& V) {
+  llvm::SmallVector<Loc, 2> Out;
+  for (const PtrTarget& T : V.Targets)
+    Out.push_back(T.L);
+  if (V.Unknown)
+    Out.push_back(Loc{});
+  return Out;
+}
+
 /// What an lvalue names. Exact says R is exactly what the access touches;
 /// otherwise R contains it: an index that was not understood gives the whole
 /// object, and a member gives the record holding it. Only an exact write
@@ -1136,42 +1145,15 @@ private:
     return PtrValue{};
   }
 
-  /// The locations whose storage holds the lvalue \p E, found without
-  /// walking it again: a field is in its record, an element in its array or
-  /// in what the pointer it is reached through points to.
+  /// The locations whose storage holds \p E: those its address points into,
+  /// Unknown included.
   llvm::SmallVector<Loc, 2> storageOf(const Expr* E) {
-    E = stripNoOpCasts(E)->IgnoreParenImpCasts();
-    if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-      if (!ME->isArrow())
-        return storageOf(ME->getBase());
-      return targetsOf(ME->getBase());
-    }
-    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-      if (ASE->getBase()->IgnoreParenImpCasts()->getType()->isArrayType())
-        return storageOf(ASE->getBase()->IgnoreParenImpCasts());
-      return targetsOf(ASE->getBase());
-    }
-    if (const auto* UO = dyn_cast<UnaryOperator>(E))
-      if (UO->getOpcode() == UO_Deref)
-        return targetsOf(UO->getSubExpr());
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
-      if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl())) {
-        if (VD->getType()->isReferenceType())
-          return targetsOf(DRE);
-        return {Loc{Loc::Var, VD}};
-      }
-    return {Loc{}};
+    return locsOf(addressOf(stripNoOpCasts(E)->IgnoreParenImpCasts()));
   }
 
   /// The locations pointer \p P may point into, Unknown included.
   llvm::SmallVector<Loc, 2> targetsOf(const Expr* P) {
-    PtrValue V = pointerValue(P);
-    llvm::SmallVector<Loc, 2> Out;
-    for (const PtrTarget& T : V.Targets)
-      Out.push_back(T.L);
-    if (V.Unknown)
-      Out.push_back(Loc{});
-    return Out;
+    return locsOf(pointerValue(P));
   }
 
   /// Where a pointer or reference held in \p Holder points: memory reached
