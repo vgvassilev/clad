@@ -192,6 +192,36 @@ struct CallSite {
 /// What one lvalue names: region R of location L, in terms of the loop
 /// indices of the iteration it is evaluated in. Exact says R is the storage
 /// itself rather than a region containing it.
+/// The form of an lvalue and its parts: what every walk of an lvalue tells
+/// apart, decided in one place so that the walks agree on the forms and on
+/// the order they are told apart in (splitLvalue).
+struct LvalueForm {
+  enum Kind : uint8_t {
+    Var,           ///< A variable that is not a reference: VD.
+    RefVar,        ///< A reference variable: VD.
+    NotAVariable,  ///< The name of something other than a variable.
+    ArrayElem,     ///< An element of an array object: Base[Index].
+    PtrElem,       ///< An element reached through a pointer: Base[Index].
+    Deref,         ///< *Base.
+    ContainerElem, ///< Base[Index] through the element accessor of Base's
+                   ///< class, a call (Call).
+    Member,        ///< A member of the object Base.
+    ArrowMember,   ///< A member of what the pointer Base points to.
+    OtherCall,     ///< Any other call: Call.
+    Other,
+  };
+  Kind K = Other;
+  const clang::VarDecl* VD = nullptr;
+  const clang::Expr* Base = nullptr;
+  const clang::Expr* Index = nullptr;
+  const clang::CallExpr* Call = nullptr;
+};
+
+/// The form of \p E, taken as given: each walk first strips what it looks
+/// through. An element of a container is told apart before a call, which
+/// its operator also is.
+LvalueForm splitLvalue(const clang::Expr* E);
+
 struct LvalueTarget {
   Loc L;
   Region R;

@@ -246,6 +246,41 @@ static const CXXOperatorCallExpr* elementSubscript(const Expr* E) {
   return OCE;
 }
 
+LvalueForm splitLvalue(const Expr* E) {
+  LvalueForm F;
+  if (const CXXOperatorCallExpr* OCE = elementSubscript(E)) {
+    F.K = LvalueForm::ContainerElem;
+    F.Base = OCE->getArg(0);
+    F.Index = OCE->getArg(1);
+    F.Call = OCE;
+  } else if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
+    F.VD = dyn_cast<VarDecl>(DRE->getDecl());
+    if (!F.VD)
+      F.K = LvalueForm::NotAVariable;
+    else
+      F.K = F.VD->getType()->isReferenceType() ? LvalueForm::RefVar
+                                               : LvalueForm::Var;
+  } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+    F.Base = ASE->getBase();
+    F.Index = ASE->getIdx();
+    F.K = F.Base->IgnoreParenImpCasts()->getType()->isArrayType()
+              ? LvalueForm::ArrayElem
+              : LvalueForm::PtrElem;
+  } else if (const auto* UO = dyn_cast<UnaryOperator>(E)) {
+    if (UO->getOpcode() == UO_Deref) {
+      F.K = LvalueForm::Deref;
+      F.Base = UO->getSubExpr();
+    }
+  } else if (const auto* ME = dyn_cast<MemberExpr>(E)) {
+    F.K = ME->isArrow() ? LvalueForm::ArrowMember : LvalueForm::Member;
+    F.Base = ME->getBase();
+  } else if (const auto* CE = dyn_cast<CallExpr>(E)) {
+    F.K = LvalueForm::OtherCall;
+    F.Call = CE;
+  }
+  return F;
+}
+
 Region AccessSummary::pointee(const RegionMap& M,
                               const ParmVarDecl* PVD) const {
   auto It = M.find(Loc{Loc::Pointee, PVD});
@@ -1216,12 +1251,14 @@ private:
   /// What `&E` points to, for an lvalue \p E.
   PtrValue addressOf(const Expr* E) {
     E = stripNoOpCasts(E);
-    // An element of a container, `v[i]`, before the call it is: the operator
-    // returns a reference into the elements, which the body of the operator,
-    // reaching them through the pointers of the container, does not say.
-    if (const CXXOperatorCallExpr* OCE = elementSubscript(E)) {
-      PtrValue V = addressOf(OCE->getArg(0));
-      std::optional<Bound> D = affine(OCE->getArg(1));
+    LvalueForm F = splitLvalue(E);
+    switch (F.K) {
+    // The operator of a container returns a reference into the elements,
+    // which its body, reaching them through the pointers of the container,
+    // does not say.
+    case LvalueForm::ContainerElem: {
+      PtrValue V = addressOf(F.Base);
+      std::optional<Bound> D = affine(F.Index);
       for (PtrTarget& T : V.Targets) {
         T.L = elemsOf(T.L);
         T.Off = D;
@@ -1229,31 +1266,31 @@ private:
       return V;
     }
     // A call returning a reference: where the callee says it points.
-    if (const auto* CE = dyn_cast<CallExpr>(E))
-      if (CE->isGLValue())
-        return returnedValue(CE);
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
-      const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
-      if (!VD)
-        return PtrValue{};
-      if (VD->getType()->isReferenceType())
-        return pointerValue(DRE);
-      return PtrValue{false, {{Loc{Loc::Var, VD}, Bound{nullptr, 0}}}};
-    }
-    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-      PtrValue V = pointerValue(ASE->getBase());
-      shiftTargets(V, affine(ASE->getIdx()), 1);
+    case LvalueForm::OtherCall:
+      return F.Call->isGLValue() ? returnedValue(F.Call) : PtrValue{};
+    case LvalueForm::RefVar:
+      return pointerValue(E);
+    case LvalueForm::Var:
+      return PtrValue{false, {{Loc{Loc::Var, F.VD}, Bound{nullptr, 0}}}};
+    case LvalueForm::ArrayElem:
+    case LvalueForm::PtrElem: {
+      PtrValue V = pointerValue(F.Base);
+      shiftTargets(V, affine(F.Index), /*Sign=*/1);
       return V;
     }
-    if (const auto* UO = dyn_cast<UnaryOperator>(E))
-      if (UO->getOpcode() == UO_Deref)
-        return pointerValue(UO->getSubExpr());
-    if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-      PtrValue V = ME->isArrow() ? pointerValue(ME->getBase())
-                                 : addressOf(ME->getBase());
+    case LvalueForm::Deref:
+      return pointerValue(F.Base);
+    case LvalueForm::Member:
+    case LvalueForm::ArrowMember: {
+      PtrValue V = F.K == LvalueForm::ArrowMember ? pointerValue(F.Base)
+                                                  : addressOf(F.Base);
       for (PtrTarget& T : V.Targets)
         T.Off.reset();
       return V;
+    }
+    case LvalueForm::NotAVariable:
+    case LvalueForm::Other:
+      return PtrValue{};
     }
     return PtrValue{};
   }
@@ -1654,26 +1691,17 @@ private:
   void markWrittenVar(const Expr* E) {
     while (true) {
       E = E->IgnoreParenImpCasts();
-      if (const CXXOperatorCallExpr* OCE = elementSubscript(E)) {
-        E = OCE->getArg(0);
+      LvalueForm F = splitLvalue(E);
+      if (F.K == LvalueForm::ContainerElem || F.K == LvalueForm::Member ||
+          (F.K == LvalueForm::ArrayElem &&
+           isa<MemberExpr>(F.Base->IgnoreParenImpCasts()))) {
+        E = F.Base;
         continue;
       }
-      if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-        if (ME->isArrow())
-          return;
-        E = ME->getBase();
-      } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-        const Expr* Base = ASE->getBase()->IgnoreParenImpCasts();
-        if (!Base->getType()->isArrayType() || !isa<MemberExpr>(Base))
-          return;
-        E = Base;
-      } else {
-        break;
-      }
+      if (F.K == LvalueForm::Var || F.K == LvalueForm::RefVar)
+        m_S.WrittenVars.insert(F.VD);
+      return;
     }
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
-      if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-        m_S.WrittenVars.insert(VD);
   }
 
   /// \p E past what leaves the object it names the same: parentheses,
@@ -1740,12 +1768,13 @@ private:
         Out.push_back(Target::of(T.L, R, Exact));
       }
     };
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
-      const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
-      if (!VD)
-        return Out;
-      if (VD->getType()->isReferenceType()) {
-        PtrValue V = pointerValue(DRE);
+    LvalueForm F = splitLvalue(E);
+    if (F.K == LvalueForm::NotAVariable)
+      return Out;
+    if (F.K == LvalueForm::Var || F.K == LvalueForm::RefVar) {
+      const VarDecl* VD = F.VD;
+      if (F.K == LvalueForm::RefVar) {
+        PtrValue V = pointerValue(E);
         if (V.Unknown)
           Out.push_back(Target::of(Loc{}, Region::whole(), /*Exact=*/false));
         // A reference parameter names all of what it is bound to, and so does
@@ -1767,11 +1796,11 @@ private:
           Target::of(Loc{Loc::Var, VD}, Region::whole(), /*Exact=*/true));
       return Out;
     }
-    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-      expr(ASE->getIdx(), /*Used=*/true);
-      std::optional<Bound> Idx = affine(ASE->getIdx());
-      const Expr* Base = ASE->getBase()->IgnoreParenImpCasts();
-      if (Base->getType()->isArrayType()) {
+    if (F.K == LvalueForm::ArrayElem || F.K == LvalueForm::PtrElem) {
+      expr(F.Index, /*Used=*/true);
+      std::optional<Bound> Idx = affine(F.Index);
+      const Expr* Base = F.Base->IgnoreParenImpCasts();
+      if (F.K == LvalueForm::ArrayElem) {
         // An element of an array object: of a member array, the record.
         llvm::SmallVector<Target, 2> In = resolve(Base);
         for (Target& T : In) {
@@ -1779,22 +1808,22 @@ private:
             T.R = Region::element(*Idx);
           } else {
             if (T.L.K == Loc::Var && isa<DeclRefExpr>(Base))
-              T.R = spanRegion(/*Off=*/0, span(ASE->getIdx()));
+              T.R = spanRegion(/*Off=*/0, span(F.Index));
             T.Exact = false;
           }
           Out.push_back(T);
         }
         return Out;
       }
-      fromPointer(ASE->getBase(), Idx, ASE->getIdx());
+      fromPointer(F.Base, Idx, F.Index);
       return Out;
     }
-    if (const auto* UO = dyn_cast<UnaryOperator>(E))
-      if (UO->getOpcode() == UO_Deref) {
-        fromPointer(UO->getSubExpr(), Bound{nullptr, 0});
-        return Out;
-      }
-    if (const CXXOperatorCallExpr* OCE = elementSubscript(E)) {
+    if (F.K == LvalueForm::Deref) {
+      fromPointer(F.Base, Bound{nullptr, 0});
+      return Out;
+    }
+    if (F.K == LvalueForm::ContainerElem) {
+      const auto* OCE = cast<CXXOperatorCallExpr>(F.Call);
       // Modeled as an element access, but still a call: TBR looks up the
       // summary of each direct callee.
       m_S.Callees.push_back(OCE->getDirectCallee());
@@ -1812,7 +1841,8 @@ private:
       }
       return Out;
     }
-    if (const auto* ME = dyn_cast<MemberExpr>(E)) {
+    if (F.K == LvalueForm::Member || F.K == LvalueForm::ArrowMember) {
+      const auto* ME = cast<MemberExpr>(E);
       const auto* FD = dyn_cast<FieldDecl>(ME->getMemberDecl());
       if (ME->isArrow()) {
         // The member of the element the pointer points to: `p->x` is in
@@ -1852,9 +1882,9 @@ private:
       return Out;
     }
     // A call returning a reference: what the callee says it points into.
-    if (const auto* CE = dyn_cast<CallExpr>(E)) {
+    if (F.K == LvalueForm::OtherCall) {
       expr(E, /*Used=*/true);
-      for (const Loc& L : returnedLocs(CE))
+      for (const Loc& L : returnedLocs(F.Call))
         Out.push_back(Target::of(L, Region::whole(), /*Exact=*/false));
       return Out;
     }

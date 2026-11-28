@@ -378,18 +378,12 @@ void TBRAnalyzer::decideOnGraph() {
 /// what E names, to read it or to put a stored value back.
 static void pointerBases(const Expr* E,
                          llvm::SmallVectorImpl<const VarDecl*>& Out) {
-  E = E->IgnoreParenImpCasts();
-  const Expr* Base = nullptr;
-  if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E))
-    Base = ASE->getBase();
-  else if (const auto* UO = dyn_cast<UnaryOperator>(E)) {
-    if (UO->getOpcode() == UO_Deref)
-      Base = UO->getSubExpr();
-  } else if (const auto* ME = dyn_cast<MemberExpr>(E))
-    Base = ME->getBase();
-  if (!Base)
+  LvalueForm F = splitLvalue(E->IgnoreParenImpCasts());
+  if (F.K != LvalueForm::ArrayElem && F.K != LvalueForm::PtrElem &&
+      F.K != LvalueForm::Deref && F.K != LvalueForm::Member &&
+      F.K != LvalueForm::ArrowMember)
     return;
-  const Expr* B = Base->IgnoreParenImpCasts();
+  const Expr* B = F.Base->IgnoreParenImpCasts();
   if (const auto* DRE = dyn_cast<DeclRefExpr>(B))
     if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
       if (VD->getType()->isPointerType())
