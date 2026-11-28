@@ -571,6 +571,19 @@ namespace clad {
       return true;
     }
 
+    const Stmt* findEarlyExit(const Stmt* S, bool InLoop) {
+      if (!S)
+        return nullptr;
+      if (isa<ReturnStmt, GotoStmt, IndirectGotoStmt, LabelStmt, CXXThrowExpr>(
+              S) ||
+          (InLoop && isa<BreakStmt, ContinueStmt>(S)))
+        return S;
+      for (const Stmt* C : S->children())
+        if (const Stmt* Exit = findEarlyExit(C, InLoop))
+          return Exit;
+      return nullptr;
+    }
+
     bool isNoOpDestructorCall(const clang::CallExpr* CE) {
       if (isa<CXXPseudoDestructorExpr>(CE->getCallee()))
         return true;

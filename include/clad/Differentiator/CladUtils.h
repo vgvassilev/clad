@@ -661,6 +661,14 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// destructor call on a scalar, or a call to a trivial destructor.
     bool isNoOpDestructorCall(const clang::CallExpr* CE);
 
+    /// A statement by which control can leave \p S other than by reaching
+    /// its end, or null: a return, a goto, a label a goto can jump to, or a
+    /// throw, and, when \p S is the body of a loop (\p InLoop), a break or a
+    /// continue. A nested loop's own break and continue count too: telling
+    /// whose they are costs more than it saves, and answering yes too often
+    /// only costs coverage.
+    const clang::Stmt* findEarlyExit(const clang::Stmt* S, bool InLoop);
+
     /// Returns true if the reverse-forward propagator for constructor \p CD is
     /// structurally elidable -- clad need not synthesize one because the plain
     /// construction plus the normal member-wise adjoint handling already covers

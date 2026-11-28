@@ -45,13 +45,6 @@ namespace clad {
 /// caller adds the conditions it needs.
 static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS);
 
-/// The statement by which \p S can leave the loop it belongs to before that
-/// loop's condition says so, or null.
-///
-/// A nested loop's own `break` counts too. Telling whose it is costs more
-/// than it saves, and answering yes too often only costs coverage.
-static const Stmt* findEarlyExit(const Stmt* S);
-
 /// The `i++` or `++i` in \p E that steps \p VD by exactly one, or null. The
 /// increment may carry unrelated work alongside, as `for (...; ...; ++i, ++p)`
 /// does.
@@ -391,7 +384,8 @@ public:
       F.missed(Miss::FunctionReturnsEarly, FS->getForLoc());
       return F;
     }
-    if (const Stmt* Exit = findEarlyExit(FS->getBody())) {
+    if (const Stmt* Exit =
+            utils::findEarlyExit(FS->getBody(), /*InLoop=*/true)) {
       F.missed(Miss::BodyExitsEarly, Exit->getBeginLoc());
       return F;
     }
@@ -489,18 +483,6 @@ collectCountedLoops(const DiffRequest& R,
   const FunctionDecl* Def = R.Function->getDefinition();
   CountedLoopCollector C(R, Def->getASTContext(), Def->getBody(), Out);
   C.TraverseStmt(Def->getBody());
-}
-
-static const Stmt* findEarlyExit(const Stmt* S) {
-  if (!S)
-    return nullptr;
-  if (isa<BreakStmt>(S) || isa<ContinueStmt>(S) || isa<ReturnStmt>(S) ||
-      isa<GotoStmt>(S) || isa<IndirectGotoStmt>(S) || isa<LabelStmt>(S))
-    return S;
-  for (const Stmt* C : S->children())
-    if (const Stmt* Exit = findEarlyExit(C))
-      return Exit;
-  return nullptr;
 }
 
 static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS) {

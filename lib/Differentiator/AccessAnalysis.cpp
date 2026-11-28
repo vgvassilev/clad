@@ -279,9 +279,6 @@ void AccessSummary::print(llvm::raw_ostream& OS) const {
 // The walk
 //===----------------------------------------------------------------------===//
 
-/// A statement by which \p S can leave the loop it belongs to before the
-/// loop's condition says so, or null. A nested loop's own `break` and
-/// `continue` count too: telling whose they are costs more than it saves.
 /// Whether \p S has a label a goto can jump to.
 static bool hasLabels(const Stmt* S) {
   if (!S)
@@ -290,19 +287,6 @@ static bool hasLabels(const Stmt* S) {
     return true;
   return llvm::any_of(S->children(),
                       [](const Stmt* C) { return hasLabels(C); });
-}
-
-static const Stmt* findEarlyExit(const Stmt* S) {
-  if (!S)
-    return nullptr;
-  if (isa<BreakStmt>(S) || isa<ContinueStmt>(S) || isa<ReturnStmt>(S) ||
-      isa<GotoStmt>(S) || isa<IndirectGotoStmt>(S) || isa<LabelStmt>(S) ||
-      isa<CXXThrowExpr>(S))
-    return S;
-  for (const Stmt* C : S->children())
-    if (const Stmt* Exit = findEarlyExit(C))
-      return Exit;
-  return nullptr;
 }
 
 /// The extent of a bounded write region \p R of a parameter's pointee in
@@ -476,16 +460,6 @@ static bool hasReach(const ParmVarDecl* P) {
 /// method \p MD.
 static bool hasThisReach(const CXXMethodDecl* MD) {
   return holdsPointers(MD->getThisType()->getPointeeType());
-}
-
-/// Whether \p S can leave the function: a break or continue only leaves a
-/// loop or switch inside it.
-static bool mayLeave(const Stmt* S) {
-  if (!S)
-    return false;
-  if (isa<ReturnStmt, GotoStmt, IndirectGotoStmt, LabelStmt, CXXThrowExpr>(S))
-    return true;
-  return llvm::any_of(S->children(), mayLeave);
 }
 
 namespace {
@@ -1940,7 +1914,7 @@ private:
     if (!CS)
       return;
     for (const Stmt* S : CS->body()) {
-      if (mayLeave(S))
+      if (utils::findEarlyExit(S, /*InLoop=*/false))
         return;
       const auto* BO = dyn_cast_or_null<BinaryOperator>(S);
       if (!BO || !BO->isAssignmentOp())
@@ -2831,7 +2805,7 @@ private:
     if (AV.Vars.count(IV))
       return std::nullopt;
     LoopCtx L{IV, Lo.value_or(Bound()), Hi.value_or(Bound()),
-              findEarlyExit(FS->getBody()) != nullptr};
+              utils::findEarlyExit(FS->getBody(), /*InLoop=*/true) != nullptr};
     L.LoKnown = Lo.has_value();
     L.HiKnown = Hi.has_value();
     return L;
