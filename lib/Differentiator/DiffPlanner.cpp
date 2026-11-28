@@ -668,6 +668,17 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   static Expr* getOverloadExpr(Sema& S, DeclContext* DC, DiffRequest& R,
                                bool* foundAnyDecl, bool quiet);
 
+  /// Whether \p D is declared in namespace clad, as the helpers clad's own
+  /// headers define, which a user has nothing to change in.
+  static bool isInCladNamespace(const Decl* D) {
+    for (const DeclContext* DC = D->getDeclContext(); DC; DC = DC->getParent())
+      if (const auto* NS = dyn_cast<NamespaceDecl>(DC))
+        if (NS->getName() == "clad" &&
+            NS->getParent()->getRedeclContext()->isTranslationUnit())
+          return true;
+    return false;
+  }
+
   /// Whether \p FD is declared in clad::custom_derivatives, as a derivative
   /// the user provides, which may be defined in another translation unit.
   static bool isCustomDerivativeDecl(const FunctionDecl* FD) {
@@ -1300,7 +1311,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   /// effect: the forward sweep has nothing else to do for it, no operand to
   /// store. The lvalue it writes, and p in \p P.
   static const Expr* outputStore(const Stmt* S, const ASTContext& C,
-                                 const ParmVarDecl*& P) {
+                                 const ParmVarDecl*& P, bool AnyPointer = false,
+                                 bool AnyValue = false) {
     const auto* BO = dyn_cast<BinaryOperator>(S);
     if (!BO || BO->getOpcode() != BO_Assign)
       return nullptr;
@@ -1320,12 +1332,13 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     P = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
     // Restrict: nothing else the function reads through reaches it.
     if (!P || !P->getType()->isPointerType() ||
-        !P->getType().isRestrictQualified() ||
+        (!AnyPointer && !P->getType().isRestrictQualified()) ||
         P->getType()->getPointeeType().isConstQualified())
       return nullptr;
-    for (const Expr* E : {static_cast<const Expr*>(BO->getRHS()), Idx})
-      if (E && (E->HasSideEffects(C) || utils::ContainsFunctionCalls(E)))
-        return nullptr;
+    if (!AnyValue)
+      for (const Expr* E : {static_cast<const Expr*>(BO->getRHS()), Idx})
+        if (E && (E->HasSideEffects(C) || utils::ContainsFunctionCalls(E)))
+          return nullptr;
     return Target;
   }
 
@@ -1341,14 +1354,34 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   void DiffRequest::findDeadOutputStores() const {
+    m_DeadStoreInfo.Dead = deadOutputStores(DeadStoreLift::None);
+    if ((!RemarkLivenessAnalysis && !CheckAnalysisReasons) ||
+        isInCladNamespace(Function))
+      return;
+    // A store kept only for one thing the search could not show: named
+    // with the first such thing that, lifted, finds it dead.
+    std::set<const Stmt*> Said;
+    for (auto [Lift, Why] :
+         {std::pair{DeadStoreLift::Restrict, AnalysisMiss::OutputNotRestrict},
+          std::pair{DeadStoreLift::Effects,
+                    AnalysisMiss::OutputStoreHasEffects},
+          std::pair{DeadStoreLift::Unplaced,
+                    AnalysisMiss::OutputFunctionUnplaced}})
+      for (const Stmt* S : deadOutputStores(Lift))
+        if (!m_DeadStoreInfo.Dead.count(S) && Said.insert(S).second)
+          recordMiss(Why, S->getBeginLoc(), S);
+  }
+
+  std::set<const Stmt*>
+  DiffRequest::deadOutputStores(DeadStoreLift Lift) const {
     const FunctionDecl* Def = Function->getDefinition();
     if (!Def || !Def->hasBody())
-      return;
+      return {};
     const ASTContext& C = Def->getASTContext();
     AccessAnalysis& A = AccessAnalysis::forContext(C);
     const AccessSummary& Sum = A.get(Def);
-    if (Sum.HasUnknown || Sum.Recursive)
-      return;
+    if ((Sum.HasUnknown || Sum.Recursive) && Lift != DeadStoreLift::Unplaced)
+      return {};
     const std::set<const ParmVarDecl*>& Restored = A.restoredParamsOf(Def);
     // The candidates, and the write events of each.
     std::map<const Stmt*, llvm::SmallVector<unsigned, 2>> Writes;
@@ -1356,7 +1389,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       if (!S)
         return;
       const ParmVarDecl* P = nullptr;
-      if (const Expr* Target = outputStore(S, C, P)) {
+      if (const Expr* Target =
+              outputStore(S, C, P, Lift == DeadStoreLift::Restrict,
+                          Lift == DeadStoreLift::Effects)) {
         // A caller relies on the pullback putting those back
         // (CallSite::PutBack); TBR may store the old value.
         if (!Restored.count(P) && !shouldBeRecorded(S) &&
@@ -1377,7 +1412,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     };
     collect(Def->getBody());
     if (Writes.empty())
-      return;
+      return {};
     // The candidate whose right side reads at \p At as a term of a sum or a
     // difference, whose reverse needs no value of it.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
@@ -1428,7 +1463,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         }
       }
     }
-    m_DeadStoreInfo.Dead = std::move(Dead);
+    return Dead;
   }
 
   bool DiffRequest::isRecomputableInLoop(const VarDecl* VD) const {

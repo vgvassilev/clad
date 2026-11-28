@@ -95,6 +95,9 @@ double escapes(double x) {
 // CHECK: _d_r += 1;
 
 void copyOut(S& s, double* out) { *out = s.a; }
+// CHECK-REMARK-DAG: :[[@LINE-1]]:35: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+// CHECK-REMARK-DAG: :[[@LINE-2]]:35: note: the pointer parameter is not __restrict, so another one may read what this writes
+// CHECK-REMARK-DAG: :[[@LINE-3]]:35: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
 
 double pointer(double x) {
   S s{x, 2};
@@ -171,9 +174,9 @@ double holds(double x) {
   Q q{x, &y};
   double r = y * x;
   q.scale(x);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: this call writes through a pointer whose target is not known, such as one an object holds
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: this call writes through a pointer whose target is not known, such as one an object holds
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -187,9 +190,9 @@ double global(double x) {
   S s{x, 2};
   double r = s.a * x;
   count(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -222,6 +225,9 @@ double addressTwice(double x) {
 // CHECK: copyOut(s, &o);
 
 void cube(double x, double* out) { *out = x * x * x; }
+// CHECK-REMARK-DAG: :[[@LINE-1]]:36: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+// CHECK-REMARK-DAG: :[[@LINE-2]]:36: note: the pointer parameter is not __restrict, so another one may read what this writes
+// CHECK-REMARK-DAG: :[[@LINE-3]]:36: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
 
 // Only the return reads out. A gradient does not use the value returned.
 double returned(double x) {
@@ -247,9 +253,9 @@ double indirect(double x) {
   S s{x, 2};
   double r = s.a * x;
   callHook(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -263,9 +269,9 @@ double noBody(double x) {
   S s{x, 2};
   double r = s.a * x;
   opaque(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee has no body in this file, so what else it changes is not known
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee has no body in this file, so what else it changes is not known
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -288,13 +294,13 @@ double unseen(double x) {
   Stepper st;
   double r = s.a * t.a * x;
   stepAndReport(s);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls a function with no body in this file, so what else it does is not known
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls a function with no body in this file, so what else it does is not known
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   stepVirtually(st, t);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, calls through a pointer or a virtual function, so what it writes is not known
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -320,21 +326,21 @@ double globals(double x) {
   S a{x, 2}, b{x, 2}, c{x, 2}, d{x, 2};
   double r = a.a * b.a * c.a * d.a * x;
   viaArray(a);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaPointer(b);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes through a pointer whose target is not known
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes through a pointer whose target is not known
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaMember(c);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   viaArgument(d);
-  // CHECK-REMARK: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
-  // CHECK-REMARK: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
-  // CHECK-REMARK: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad runs this in the forward sweep, although nothing reads what it computes there
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the callee, or a function it calls, writes a global
+  // CHECK-REMARK-DAG: note: to avoid this, make it a call whose results nothing reads (CLAD1006)
   return r;
 }
 
@@ -381,6 +387,12 @@ void matvecAlias(const double* Q, const double* x, double* out) {
   for (int i = 0; i < 2; i++) {
     out[i] = Q[2 * i] * x[0];
     out[i] = out[i] + Q[2 * i + 1] * x[1];
+    // CHECK-REMARK-DAG: :[[@LINE-2]]:5: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+    // CHECK-REMARK-DAG: :[[@LINE-3]]:5: note: the pointer parameter is not __restrict, so another one may read what this writes
+    // CHECK-REMARK-DAG: :[[@LINE-4]]:5: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
+    // CHECK-REMARK-DAG: :[[@LINE-4]]:5: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+    // CHECK-REMARK-DAG: :[[@LINE-5]]:5: note: the pointer parameter is not __restrict, so another one may read what this writes
+    // CHECK-REMARK-DAG: :[[@LINE-6]]:5: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
   }
 }
 
@@ -422,11 +434,17 @@ double twice(double v) { return 2 * v; }
 // neither, which nothing in the pullback reads, is left out.
 void callOut(const double* __restrict__ x, double* __restrict__ out) {
   out[0] = twice(x[0]);
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the value stored, or its index, calls a function or has a side effect
+  // CHECK-REMARK-DAG: :[[@LINE-3]]:3: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
 }
 
 void stepOut(const double* __restrict__ x, double* __restrict__ out) {
   int k = 1;
   out[0] = x[0] * k++;
+  // CHECK-REMARK-DAG: :[[@LINE-1]]:3: remark: clad keeps this store in the forward sweep of the pullback, although nothing reads what it writes
+  // CHECK-REMARK-DAG: :[[@LINE-2]]:3: note: the value stored, or its index, calls a function or has a side effect
+  // CHECK-REMARK-DAG: :[[@LINE-3]]:3: note: to avoid this, make it a store into an output nothing reads (CLAD1009)
   out[1] = x[1] * k;
 }
 

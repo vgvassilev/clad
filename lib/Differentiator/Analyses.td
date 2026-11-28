@@ -232,6 +232,12 @@ def CallWritesUnknown : Miss<"this call writes through a pointer whose target "
                              "is not known, such as one an object holds">;
 def CalleeWritesUnknown : Miss<"the callee, or a function it calls, writes "
                                "through a pointer whose target is not known">;
+def OutputNotRestrict : Miss<"the pointer parameter is not __restrict, so "
+                              "another one may read what this writes">;
+def OutputStoreHasEffects : Miss<"the value stored, or its index, calls a "
+                                  "function or has a side effect">;
+def OutputFunctionUnplaced : Miss<"the function reaches memory clad cannot "
+                                   "tell apart, or calls itself">;
 def NotACall : Miss<"this is not a call, and clad leaves out of the forward "
                      "sweep only calls so far">;
 def RecomputeNotNumber : Miss<"it is not a number: clad computes again only "
@@ -545,6 +551,27 @@ apart.
 }];
 }
 
+def UnreadOutput : Desc<Liveness, 1009,
+                       "a store into an output nothing reads",
+                       "clad keeps this store in the forward sweep of the "
+                       "pullback, although nothing reads what it writes"> {
+  let Misses = [OutputNotRestrict, OutputStoreHasEffects,
+                OutputFunctionUnplaced];
+  let Doc = [{
+`p[i] = e` or `*p = e` in a pullback, into a pointer parameter whose callers
+read nothing it writes before the pullback writes it again.
+
+The pullback runs the function forward from its caller's values before its
+reverse sweep. A store into an output parameter that nothing reads after it,
+neither later in the function nor in the caller, is left out of that forward
+run. Liveness can show that only where the parameter is __restrict, so that
+no other pointer reads it, where the value and its index call nothing and
+change nothing else, and where it can tell apart all the memory the function
+reaches. The remark names which of these it missed for a store that would be
+left out otherwise.
+}];
+}
+
 def UnreadCall : Desc<Liveness, 1006, "a call whose results nothing reads",
                       "clad runs this in the forward sweep, although "
                       "nothing reads what it computes there"> {
@@ -587,7 +614,7 @@ without side effects, such as sqrt.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
                       TransparentCall, ArrayRecord, UnreadCall,
-                      RecomputedValue, PlacedAccess];
+                      RecomputedValue, PlacedAccess, UnreadOutput];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,

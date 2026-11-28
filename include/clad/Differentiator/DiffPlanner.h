@@ -245,6 +245,11 @@ private:
     bool HasAnalysisRun = false;
   } m_DeadStoreInfo;
   void findDeadOutputStores() const;
+  /// What may block a store into an output from being dead, for the search
+  /// to lift when it looks for the reason one is kept.
+  enum class DeadStoreLift : std::uint8_t { None, Restrict, Effects, Unplaced };
+  /// The stores into an output nothing reads, with \p Lift lifted.
+  std::set<const clang::Stmt*> deadOutputStores(DeadStoreLift Lift) const;
   /// The calls of the primal's body that write their arguments inside a
   /// larger expression. A property of the Function, so worked out once.
   mutable struct CallInExpressionInfo {
