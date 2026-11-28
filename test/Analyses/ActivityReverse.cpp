@@ -230,14 +230,8 @@ double f7(double x){
 // CHECK-NEXT:     double *_d_b = &_d_a;
 // CHECK-NEXT:     double *b = &a;
 // CHECK-NEXT:     double arr[3] = {1, 2, 3};
-// CHECK-NEXT:     double _d_c = 0.;
 // CHECK-NEXT:     double c = arr[0] * *b + arr[1] * a + arr[2] * x;
 // CHECK-NEXT:     _d_a += 1;
-// CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_b += arr[0] * _d_c;
-// CHECK-NEXT:         _d_a += arr[1] * _d_c;
-// CHECK-NEXT:         *_d_x += arr[2] * _d_c;
-// CHECK-NEXT:     }
 // CHECK-NEXT: }
 
 double f8_1(double v, double u){
@@ -366,13 +360,12 @@ double f11(double x){
 // CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     double y;
 // CHECK-NEXT:     double _t0 = y;
-// CHECK-NEXT:     double _d_c = 0.;
 // CHECK-NEXT:     double c = f11_1(x, y);
 // CHECK-NEXT:     _d_y += 1;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         y = _t0;
-// CHECK-NEXT:         f11_1_pullback(x, y, _d_c, &_r0, &_d_y);
+// CHECK-NEXT:         f11_1_pullback(x, y, 0., &_r0, &_d_y);
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }

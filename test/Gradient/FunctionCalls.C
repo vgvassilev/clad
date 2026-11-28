@@ -274,12 +274,11 @@ double fn5(double* arr, int n) {
 // CHECK: void fn5_grad(double *arr, int n, double *_d_arr, int *_d_n) {
 // CHECK-NEXT:     clad::tape<double> _rec0 = {};
 // CHECK-NEXT:     clad::record_range(_rec0, arr, 1UL);
-// CHECK-NEXT:     double _d_temp = 0.;
 // CHECK-NEXT:     double temp = modify2(arr);
 // CHECK-NEXT:     _d_arr[0] += 1;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         clad::peek_range(_rec0, arr, 1UL);
-// CHECK-NEXT:         modify2_pullback(arr, _d_temp, _d_arr);
+// CHECK-NEXT:         modify2_pullback(arr, 0., _d_arr);
 // CHECK-NEXT:         clad::peek_range(_rec0, arr, 1UL);
 // CHECK-NEXT:         clad::drop_range(_rec0, 1UL);
 // CHECK-NEXT:     }
