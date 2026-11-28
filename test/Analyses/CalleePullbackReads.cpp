@@ -5,6 +5,9 @@
 // RUN: %cladclang -Xclang -plugin-arg-clad -Xclang -Rclad-analysis=tbr \
 // RUN:   -fsyntax-only %s -I%S/../../include 2>&1 | grep -m1 "method reads" \
 // RUN:   | %filecheck --check-prefix=CHECK-REMARK %s
+// RUN: %cladclang %s -I%S/../../include -Xclang -plugin-arg-clad -Xclang -fcheck-tbr \
+// RUN:   -oCalleePullbackReads.tbr.out 2>&1 | %filecheck --check-prefix=CHECK-TBR %s
+// RUN: ./CalleePullbackReads.tbr.out 2>&1 | %filecheck_exec %s
 
 // The pullback of a pushforward clad generates is planned when it is asked
 // for, after the static walk: what the pullback of each function it calls
@@ -16,6 +19,7 @@
 // yet: the call says why.
 
 #include "clad/Differentiator/Differentiator.h"
+#include "clad/Differentiator/TBRCheck.h"
 
 #include <cstdio>
 
@@ -56,6 +60,12 @@ double scaledTop(double x) {
   // CHECK-REMARK: :[[@LINE-1]]:10: note: clad does not yet work out what the pullback of a method reads
 }
 
+// Under -fcheck-tbr, the pullback of the pushforward reads a tangent pointer
+// that may be null only under a guard, `_d_x ? _d_x[i] : 0.`: the check reads
+// through it only where the guard holds, and reports no store missing.
+// CHECK-TBR: clad::tbr_snap_if(_d_x ? &_d_x[i] : nullptr);
+// CHECK-TBR: clad::tbr_compare_if(_d_x ? &_d_x[i] : nullptr, "_d_x[i] (line {{[0-9]+}})");
+
 // The pullback of ratio stores n - 1, the divisor, and reads the copy in its
 // reverse sweep: it makes that copy from n, so it reads n, from the gradient
 // of ratioTop and from the pullback of ratioOut alike. i it reads linearly.
@@ -76,6 +86,7 @@ int main() {
   // f_darg0 = 2 * min(x): its gradient is 2 at the smallest x.
   double x[3] = {3, 1, 2}, dx[3] = {0, 0, 0};
   clad::gradient(f_darg0, "x").execute(1.5, x, dx);
+  // CHECK-EXEC-NOT: clad tbr check
   printf("%.2f %.2f %.2f\n", dx[0], dx[1], dx[2]); // CHECK-EXEC: 0.00 2.00 0.00
   // d/dx of 2 x / (n - 1) at n = 5.
   double r = 0;
@@ -87,4 +98,5 @@ int main() {
   double ds = 0;
   clad::gradient(scaledTop).execute(1.5, &ds);
   printf("%.2f\n", ds); // CHECK-EXEC: 2.00
+  // CHECK-EXEC-NOT: clad tbr check
 }

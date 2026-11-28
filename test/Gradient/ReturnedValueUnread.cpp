@@ -2,9 +2,9 @@
 // RUN: ./ReturnedValueUnread.out | %filecheck_exec %s
 
 // A gradient does not compute the value its function returns: a call whose
-// results only `return x;` reads is left out of the forward sweep. Clad
-// generates f_darg0 after the static walk, so its gradient is planned when
-// it is derived.
+// results only `return x;` reads is left out of the forward sweep, and so is
+// one whose results nothing reads. Clad generates f_darg0 after the static
+// walk, so its gradient is planned when it is derived.
 
 #include "clad/Differentiator/Differentiator.h"
 
@@ -18,7 +18,8 @@ void cost(const double* x, double t, double* err) {
 }
 
 double f(double t, const double* x) {
-  double err;
+  double unused, err;
+  cost(x, t, &unused);
   cost(x, t, &err);
   return err;
 }
@@ -29,7 +30,7 @@ double f_darg0(double t, const double* x);
 // f_darg0.
 // CHECK: void f_darg0_grad_1(double t, const double *x, double *_d_x) {
 // CHECK-NOT: {{^ *}}cost_pushforward(
-// CHECK: cost_pushforward_pullback(
+// CHECK: cost_pushforward_pullback(x, t, &err,
 
 int main() {
   double x[3] = {1, 2, 4}, dx[3] = {0, 0, 0};
