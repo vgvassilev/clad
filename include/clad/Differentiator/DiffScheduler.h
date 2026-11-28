@@ -32,9 +32,11 @@ class DiffScheduler {
   DiffCollector m_Collector;
 
 public:
-  DiffScheduler(clang::Sema& S, Options Opts, DiffInterval& Interval)
+  DiffScheduler(clang::Sema& S, Options Opts, DiffInterval& Interval,
+                const CheckpointPragmas& Pragmas)
       : m_Sema(S), m_Options(std::move(Opts)), m_Interval(Interval),
-        m_Collector(m_Interval, m_Graph, m_Sema, m_Options, m_AllAnalysisDC) {}
+        m_Collector(m_Interval, Pragmas, m_Graph, m_Sema, m_Options,
+                    m_AllAnalysisDC) {}
 
   DynamicGraph<DiffRequest>& getGraph() { return m_Graph; }
   DerivedFnCollector& getDerivedFns() { return m_DFC; }

@@ -6254,22 +6254,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return inner;
   }
 
-  static bool hasCheckpointingPragma(ASTContext& C, SourceLocation loopLoc,
-                                     const DiffRequest& request) {
-    if (!loopLoc.isValid())
-      return false;
-
-    clang::SourceManager& SM = C.getSourceManager();
-    SourceLocation expandedLoopLoc = SM.getExpansionLoc(loopLoc);
-    for (const auto& entry : request.m_CladLoopCheckpoints) {
-      if (!entry.second.isValid())
-        continue;
-      if (SM.getExpansionLoc(entry.second) == expandedLoopLoc)
-        return true;
-    }
-    return false;
-  }
-
   StmtDiff ReverseModeVisitor::DifferentiateLoopBody(
       const Stmt* body, LoopCounter& loopCounter, Stmt* condVarDiff,
       Stmt* forLoopIncDiff, bool isForLoop, SourceLocation loopLoc) {
@@ -6280,8 +6264,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     llvm::SaveAndRestore<bool> SavedCP(m_CurrentLoop->Checkpointed);
     if (!loopLoc.isValid())
       loopLoc = body->getBeginLoc();
-    bool shouldCheckpoint =
-        hasCheckpointingPragma(m_Context, loopLoc, m_DiffReq);
+    bool shouldCheckpoint = m_DiffReq.isCheckpointedLoop(loopLoc);
     // A value one iteration hands the next is not there to recompute from.
     // Refuse, rather than produce a gradient that is wrong without a trace,
     // and keep the tape so that generation goes on.
