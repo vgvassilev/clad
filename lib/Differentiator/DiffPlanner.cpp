@@ -1405,6 +1405,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return found != m_ActivityRunInfo.VariedS.end();
   }
   bool DiffRequest::shouldHaveAdjoint(const clang::VarDecl* VD) const {
+    // Nothing can write the adjoint of a local the function never names, not
+    // even through an alias, which would have to name it. Its adjoint stays
+    // zero, and propagating it through the initializer only risks 0 * NaN
+    // where the initializer's derivative is not finite (see #1108).
+    if (!VD->isReferenced() && VD->hasLocalStorage() && !isa<ParmVarDecl>(VD) &&
+        !isa<DecompositionDecl>(VD) && !VD->getType()->isReferenceType() &&
+        !VD->getType()->getAsCXXRecordDecl())
+      return false;
     if (!EnableVariedAnalysis)
       return true;
     return getVariedDecls().find(VD) != getVariedDecls().end();

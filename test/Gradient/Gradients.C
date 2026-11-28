@@ -533,7 +533,6 @@ void f_decls3_grad(double x, double y, double *_d_x, double *_d_y);
 //CHECK-NEXT:     bool _cond1 = false;
 //CHECK-NEXT:     double _d_a = 0.;
 //CHECK-NEXT:     double a = 3 * x;
-//CHECK-NEXT:     double _d_c = 0.;
 //CHECK-NEXT:     double c = 333 * y;
 //CHECK-NEXT:     double _d_b = 0.;
 //CHECK-NEXT:     double b = 0.;
@@ -564,7 +563,6 @@ void f_decls3_grad(double x, double y, double *_d_x, double *_d_y);
 //CHECK-NEXT:         _d_a += -2 * 1;
 //CHECK-NEXT:         _returnedAt0 = 2;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     *_d_y += 333 * _d_c;
 //CHECK-NEXT:     *_d_x += 3 * _d_a;
 //CHECK-NEXT: }
 
@@ -575,7 +573,6 @@ double f_issue138(double x, double y) {
 
 void f_issue138_grad(double x, double y, double *_d_x, double *_d_y);
 //CHECK:   void f_issue138_grad(double x, double y, double *_d_x, double *_d_y) {
-//CHECK-NEXT:       double _d_t1 = 0.;
 //CHECK-NEXT:       double _t10 = 1;
 //CHECK-NEXT:       {
 //CHECK-NEXT:           *_d_x += 1 * x * x * x;

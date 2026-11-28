@@ -611,7 +611,6 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK-NEXT: void fn4_grad(double u, double v, double *_d_u, double *_d_v) {
-// CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = u;
 // CHECK-NEXT:     {{.*}}allocator_type allocator;
 // CHECK-NEXT:     {{.*}}allocator_type _d_allocator{};
@@ -629,7 +628,6 @@ int main() {
 // CHECK-NEXT:         {{.*}}constructor_pullback(count, u, allocator, &_d_vec, &_r0, _d_u, &_d_allocator);
 // CHECK-NEXT:         _d_count += _r0;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     *_d_u += _d_res;
 // CHECK-NEXT: }
 
 // CHECK:      void fn5_grad(double x, double y, double *_d_x, double *_d_y) {
