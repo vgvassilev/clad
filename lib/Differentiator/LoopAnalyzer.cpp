@@ -30,20 +30,13 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
 using namespace clang;
 
 namespace clad {
-
-/// Recognises the counted-loop construct in \p FS's header, or says which way
-/// it missed.
-///
-/// This reads the header and nothing else. Whether a caller may act on what
-/// it finds depends on the body and on the rest of the function, so every
-/// caller adds the conditions it needs.
-static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS);
 
 /// The `i++` or `++i` in \p E that steps \p VD by exactly one, or null. The
 /// increment may carry unrelated work alongside, as `for (...; ...; ++i, ++p)`
@@ -66,6 +59,25 @@ static const UnaryOperator* stepOf(const Expr* E, const VarDecl* VD) {
       return stepOf(BO->getRHS(), VD);
     }
   return nullptr;
+}
+
+/// Whether \p E steps \p VD by one as `VD += 1` does, possibly beside other
+/// steps joined with a comma.
+static bool addsOne(const Expr* E, const VarDecl* VD) {
+  if (!E)
+    return false;
+  E = E->IgnoreParenImpCasts();
+  if (const auto* CA = dyn_cast<CompoundAssignOperator>(E)) {
+    const auto* DRE =
+        dyn_cast<DeclRefExpr>(CA->getLHS()->IgnoreParenImpCasts());
+    auto V = CA->getRHS()->getIntegerConstantExpr(VD->getASTContext());
+    return CA->getOpcode() == BO_AddAssign && DRE && DRE->getDecl() == VD &&
+           V && *V == 1;
+  }
+  if (const auto* BO = dyn_cast<BinaryOperator>(E))
+    if (BO->getOpcode() == BO_Comma)
+      return addsOne(BO->getLHS(), VD) || addsOne(BO->getRHS(), VD);
+  return false;
 }
 
 /// Whether \p A and \p B are the same expression, structurally.
@@ -485,7 +497,7 @@ collectCountedLoops(const DiffRequest& R,
   C.TraverseStmt(Def->getBody());
 }
 
-static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS) {
+Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS, bool AnyUnitStep) {
   assert(FS && "nothing to recognise");
   // Where a part of the header is missing altogether there is no token of its
   // own to underline, so the miss lands on the `for`.
@@ -501,7 +513,8 @@ static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS) {
     return miss(Miss::CondNotComparison,
                 FS->getCond() ? FS->getCond()->getBeginLoc() : Head);
   bool Inclusive = Cond->getOpcode() == BO_LE;
-  if (!Inclusive && Cond->getOpcode() != BO_LT)
+  if (!Inclusive && Cond->getOpcode() != BO_LT &&
+      (!AnyUnitStep || Cond->getOpcode() != BO_NE))
     return miss(Miss::CondNotBelow, Cond->getOperatorLoc());
   const auto* CondLHS =
       dyn_cast<DeclRefExpr>(Cond->getLHS()->IgnoreParenImpCasts());
@@ -529,7 +542,7 @@ static Proven<LoopFacts> recogniseCountedForLoop(const ForStmt* FS) {
                 FS->getInit() ? FS->getInit()->getBeginLoc() : Head);
 
   const UnaryOperator* Step = stepOf(FS->getInc(), IndVar);
-  if (!Step)
+  if (!Step && (!AnyUnitStep || !addsOne(FS->getInc(), IndVar)))
     return miss(Miss::StepNotOne,
                 FS->getInc() ? FS->getInc()->getBeginLoc() : Head);
 

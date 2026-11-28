@@ -9,6 +9,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "AccessAnalysis.h"
+#include "Analyses.h"
+#include "LoopAnalyzer.h"
 #include "RestoreAnalysis.h"
 
 #include "clad/Differentiator/CladUtils.h"
@@ -2739,66 +2741,17 @@ private:
 
   //===--- Statements ----------------------------------------------------===//
 
-  /// Whether \p Inc adds one to \p IV: `++i`, `i++` or `i += 1`, possibly
-  /// beside other steps joined with a comma, as in `i++, p++`.
-  bool stepsByOne(const Expr* Inc, const VarDecl* IV) const {
-    if (!Inc)
-      return false;
-    Inc = Inc->IgnoreParenImpCasts();
-    auto isIV = [IV](const Expr* E) {
-      const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
-      return DRE && DRE->getDecl() == IV;
-    };
-    if (const auto* UO = dyn_cast<UnaryOperator>(Inc))
-      return UO->isIncrementOp() && isIV(UO->getSubExpr());
-    if (const auto* CA = dyn_cast<CompoundAssignOperator>(Inc)) {
-      auto V = CA->getRHS()->getIntegerConstantExpr(m_C);
-      return CA->getOpcode() == BO_AddAssign && V && *V == 1 &&
-             isIV(CA->getLHS());
-    }
-    if (const auto* BO = dyn_cast<BinaryOperator>(Inc))
-      if (BO->getOpcode() == BO_Comma)
-        return stepsByOne(BO->getLHS(), IV) || stepsByOne(BO->getRHS(), IV);
-    return false;
-  }
-
-  /// Recognizes `for (i = a; i < b; ++i)` with i not assigned in the body.
+  /// The bounds of a counted loop (recogniseCountedForLoop) whose body does
+  /// not assign its index.
   std::optional<LoopCtx> countedLoop(const ForStmt* FS) {
-    const VarDecl* IV = nullptr;
-    std::optional<Bound> Lo;
-    if (const auto* DS = dyn_cast_or_null<DeclStmt>(FS->getInit())) {
-      if (DS->isSingleDecl())
-        if (const auto* VD = dyn_cast<VarDecl>(DS->getSingleDecl()))
-          if (VD->getInit() && VD->getType()->isIntegerType()) {
-            IV = VD;
-            Lo = affine(VD->getInit());
-          }
-    } else if (const auto* BO =
-                   dyn_cast_or_null<BinaryOperator>(FS->getInit())) {
-      if (BO->getOpcode() == BO_Assign)
-        if (const auto* DRE =
-                dyn_cast<DeclRefExpr>(BO->getLHS()->IgnoreParenImpCasts())) {
-          IV = dyn_cast<VarDecl>(DRE->getDecl());
-          Lo = affine(BO->getRHS());
-        }
-    }
-    if (!IV)
+    Proven<LoopFacts> F = recogniseCountedForLoop(FS, /*AnyUnitStep=*/true);
+    if (!F)
       return std::nullopt;
-    const auto* Cond = dyn_cast_or_null<BinaryOperator>(FS->getCond());
-    if (!Cond)
-      return std::nullopt;
-    const auto* CL =
-        dyn_cast<DeclRefExpr>(Cond->getLHS()->IgnoreParenImpCasts());
-    if (!CL || CL->getDecl() != IV)
-      return std::nullopt;
-    std::optional<Bound> Hi = affine(Cond->getRHS());
-    if (Cond->getOpcode() == BO_LE) {
-      if (Hi && !smallSum(Hi->Off, /*B=*/1, Hi->Off))
-        Hi.reset();
-    } else if (Cond->getOpcode() != BO_LT && Cond->getOpcode() != BO_NE)
-      return std::nullopt;
-    if (!stepsByOne(FS->getInc(), IV))
-      return std::nullopt;
+    const VarDecl* IV = F->IndVar;
+    std::optional<Bound> Lo = affine(F->Init);
+    std::optional<Bound> Hi = affine(F->Bound);
+    if (F->Inclusive && Hi && !smallSum(Hi->Off, /*B=*/1, Hi->Off))
+      Hi.reset();
     AssignedVars AV;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     AV.TraverseStmt(const_cast<Stmt*>(FS->getBody()));

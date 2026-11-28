@@ -173,6 +173,18 @@ struct FunctionLoopFacts {
 /// through DiffRequest::getLoopFacts, which runs it once per function.
 void analyzeLoops(const DiffRequest& R, FunctionLoopFacts& Out);
 
+/// Recognises the counted-loop construct in \p FS's header: an integer
+/// variable the init starts, the condition compares with `<` or `<=`, and
+/// `++` steps, or says which way it missed. With \p AnyUnitStep it also takes
+/// `!=` and `+= 1`, which bound the index the same way but which the reverse
+/// sweep does not count down yet; Step is null for `+= 1`.
+///
+/// This reads the header and nothing else. Whether a caller may act on what
+/// it finds depends on the body and on the rest of the function, so every
+/// caller adds the conditions it needs.
+Proven<LoopFacts> recogniseCountedForLoop(const clang::ForStmt* FS,
+                                          bool AnyUnitStep = false);
+
 /// Adds to \p Out the locals of \p R's function whose initial value the
 /// reverse pass can compute again when it enters an iteration, instead of
 /// storing it: arithmetic locals declared directly in the body of a counted
