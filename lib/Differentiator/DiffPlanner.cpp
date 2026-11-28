@@ -335,11 +335,13 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   DiffCollector::DiffCollector(DiffInterval& Interval,
+                               const CheckpointPragmas& Pragmas,
                                clad::DynamicGraph<DiffRequest>& requestGraph,
                                clang::Sema& S, Options& opts,
                                OwnedAnalysisContexts& AllAnalysisDC)
-      : m_Interval(Interval), m_DiffRequestGraph(requestGraph),
-        m_AllAnalysisDC(AllAnalysisDC), m_Sema(S), m_Options(opts) {}
+      : m_Interval(Interval), m_CheckpointPragmas(Pragmas),
+        m_DiffRequestGraph(requestGraph), m_AllAnalysisDC(AllAnalysisDC),
+        m_Sema(S), m_Options(opts) {}
 
   void DiffCollector::Walk(DeclGroupRef DGR) {
     if (m_Interval.empty())
@@ -739,6 +741,67 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
   llvm::ArrayRef<WrittenExtent> DiffRequest::getWrittenExtents() const {
     return getLoopFacts().Extents;
+  }
+
+  namespace {
+  /// Finds the statement that follows a pragma, and whether it is a loop.
+  class AttachedLoopStmtFinder
+      : public RecursiveASTVisitor<AttachedLoopStmtFinder> {
+    SourceLocation m_PragmaLoc;
+    const SourceManager& m_SM;
+    Stmt* m_AttachedStmt = nullptr;
+    SourceLocation m_AttachedLoopLoc;
+
+  public:
+    AttachedLoopStmtFinder(SourceLocation pragmaLoc, const SourceManager& SM)
+        : m_PragmaLoc(pragmaLoc), m_SM(SM) {}
+
+    bool VisitStmt(Stmt* S) {
+      SourceLocation beginLoc = S->getBeginLoc();
+      if (!beginLoc.isValid() ||
+          !m_SM.isBeforeInTranslationUnit(m_PragmaLoc, beginLoc))
+        return true;
+
+      if (!m_AttachedStmt || m_SM.isBeforeInTranslationUnit(
+                                 beginLoc, m_AttachedStmt->getBeginLoc())) {
+        m_AttachedStmt = S;
+        m_AttachedLoopLoc = {};
+        if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S))
+          m_AttachedLoopLoc = beginLoc;
+      }
+      return true;
+    }
+
+    [[nodiscard]] SourceLocation getAttachedLoopLoc() const {
+      return m_AttachedLoopLoc;
+    }
+  };
+  } // namespace
+
+  void DiffRequest::addLoopCheckpoints(const CheckpointPragmas& Pragmas) {
+    SourceRange range = Function->getSourceRange();
+    if (Pragmas.empty() || range.isInvalid())
+      return;
+    const SourceManager& SM = Function->getASTContext().getSourceManager();
+    auto it = Pragmas.upper_bound(range.getBegin());
+    for (; it != Pragmas.end() &&
+           SM.isBeforeInTranslationUnit(*it, range.getEnd());
+         ++it) {
+      AttachedLoopStmtFinder finder(*it, SM);
+      finder.TraverseStmt(Function->getBody());
+      m_CladLoopCheckpoints.emplace(*it, finder.getAttachedLoopLoc());
+    }
+  }
+
+  bool DiffRequest::isCheckpointedLoop(SourceLocation LoopLoc) const {
+    if (LoopLoc.isInvalid())
+      return false;
+    const SourceManager& SM = Function->getASTContext().getSourceManager();
+    LoopLoc = SM.getExpansionLoc(LoopLoc);
+    for (const auto& Entry : m_CladLoopCheckpoints)
+      if (Entry.second.isValid() && SM.getExpansionLoc(Entry.second) == LoopLoc)
+        return true;
+    return false;
   }
 
   bool DiffRequest::writesVariable(const VarDecl* VD) const {
@@ -2862,6 +2925,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &request);
     if (request.Function->getDefinition())
       request.Function = request.Function->getDefinition();
+    // TBR may run below, before the request is processed.
+    request.addLoopCheckpoints(m_CheckpointPragmas);
 
     // Functions with side-effects require TBR.
     bool isNonConstMethod = false;

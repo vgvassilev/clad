@@ -1,7 +1,7 @@
 // RUN: %cladclang -std=c++20 -I%S/../../include %s -o %t
 // RUN: %t | %filecheck_exec %s
 #include <cmath>
-#include <iostream>
+#include <cstdio>
 
 #include "clad/Differentiator/Differentiator.h"
 
@@ -48,14 +48,20 @@ double gaussian_numeric_int_no_braces(double* params) {
 
 #pragma clad ON
 void gradient_request() {
-  clad::gradient(gaussian_numeric_int, "params");
-  clad::gradient(gaussian_numeric_int_no_braces, "params");
+  // The values central differences give.
+  double params[3] = {0.7, 0.2, 1.3};
+  double d_params[3] = {0};
+  clad::gradient(gaussian_numeric_int, "params").execute(params, d_params);
+  printf("%.6f %.6f %.6f\n", d_params[0], d_params[1], d_params[2]);
+  // CHECK-EXEC: -0.024212 0.024212 2.416458
+
+  double d_no_braces[3] = {0};
+  clad::gradient(gaussian_numeric_int_no_braces, "params")
+      .execute(params, d_no_braces);
+  printf("%.6f %.6f %.6f\n", d_no_braces[0], d_no_braces[1],
+         d_no_braces[2]);
+  // CHECK-EXEC: -0.082704 0.082704 4.758986
 }
 #pragma clad OFF
 
-int main() {
-  gradient_request();
-  std::cout << "ok\n";
-  // CHECK-EXEC: ok
-  return 0;
-}
+int main() { gradient_request(); }

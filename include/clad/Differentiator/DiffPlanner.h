@@ -70,6 +70,8 @@ using ParamSet = std::set<const clang::ParmVarDecl*>;
 using ParamInfo = std::map<const clang::FunctionDecl*, ParamSet>;
 /// The source ranges where clad was switched on, in order.
 using DiffInterval = std::vector<clang::SourceRange>;
+/// Where each `#pragma clad checkpoint loop` is.
+using CheckpointPragmas = std::set<clang::SourceLocation>;
 
 /// Reports a clad entry-point call in the initialiser of a variable the
 /// compiler has to work out before clad is handed the declaration, and says
@@ -525,6 +527,11 @@ public:
   /// The key order is reversed to simplify location range lookups.
   mutable std::map<clang::SourceLocation, clang::SourceLocation, std::greater<>>
       m_CladLoopCheckpoints;
+  /// Adds the pragmas among \p Pragmas that lie in the function, each with
+  /// the loop it is attached to.
+  void addLoopCheckpoints(const CheckpointPragmas& Pragmas);
+  /// Whether a pragma is attached to the loop that begins at \p LoopLoc.
+  bool isCheckpointedLoop(clang::SourceLocation LoopLoc) const;
 
   /// Global VarDecl to differentiate, if any.
   ///
@@ -803,6 +810,8 @@ public:
     /// The source interval where clad was activated.
     ///
     DiffInterval& m_Interval;
+    /// The checkpoint pragmas, attached to a call's request as it is planned.
+    const CheckpointPragmas& m_CheckpointPragmas;
 
     /// Graph to store the dependencies between different requests.
     ///
@@ -891,7 +900,7 @@ public:
     llvm::SmallVector<clang::DeclGroupRef, 4> m_DeferredDGRs;
 
   public:
-    DiffCollector(DiffInterval& Interval,
+    DiffCollector(DiffInterval& Interval, const CheckpointPragmas& Pragmas,
                   clad::DynamicGraph<DiffRequest>& requestGraph, clang::Sema& S,
                   Options& opts, OwnedAnalysisContexts& AllAnalysisDC);
     /// Run the static planning pass over a group of top-level declarations,

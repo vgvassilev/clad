@@ -13,7 +13,10 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
+#include "clang/AST/ParentMap.h"
+#include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
+#include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
@@ -37,17 +40,19 @@ using namespace clang;
 
 namespace clad {
 
-void TBRAnalyzer::markLocation(const clang::Stmt* S) {
+const Stmt* TBRAnalyzer::asWritten(const Stmt* S) const {
   // The CFG splits `double a = .., b = ..;` into one synthetic DeclStmt per
-  // declarator, and that is what the analysis walks. The reverse-mode visitor
-  // asks about the statement as written, so record that one.
+  // declarator, and that is what the analysis walks.
   if (const auto* DS = dyn_cast<DeclStmt>(S))
     for (const auto& SynthAndSource : m_AnalysisDC->getCFG()->synthetic_stmts())
-      if (SynthAndSource.first == DS) {
-        S = SynthAndSource.second;
-        break;
-      }
-  m_TBRLocs.insert(S);
+      if (SynthAndSource.first == DS)
+        return SynthAndSource.second;
+  return S;
+}
+
+void TBRAnalyzer::markLocation(const clang::Stmt* S) {
+  // The reverse-mode visitor asks about the statement as written.
+  m_TBRLocs.insert(asWritten(S));
 }
 
 /// Whether \p E stores through a pointer loaded from anything but a pointer
@@ -171,6 +176,7 @@ void TBRAnalyzer::Analyze(const DiffRequest& request) {
 void TBRAnalyzer::AnalyzeOnce(const DiffRequest& request) {
   m_Request = &request;
   m_CallsItself = false;
+  m_CheckpointedLocals.clear();
   m_BlockData.clear();
   m_BlockData.resize(request.m_AnalysisDC->getCFG()->size());
   m_BlockPassCounter.assign(request.m_AnalysisDC->getCFG()->size(), 0);
@@ -246,6 +252,10 @@ void TBRAnalyzer::VisitCFGBlock(const CFGBlock& block) {
   for (const clang::CFGElement& Element : block) {
     if (Element.getKind() == clang::CFGElement::Statement) {
       const clang::Stmt* S = Element.castAs<clang::CFGStmt>().getStmt();
+      // The reverse sweep runs the body of a checkpointed loop again, so it
+      // reads all that the body reads, not only what an adjoint needs.
+      if (const Stmt* Loop = getCheckpointedLoop(S))
+        markReads(S, Loop);
       TraverseStmt(const_cast<clang::Stmt*>(S));
     }
   }
@@ -357,6 +367,95 @@ TBRAnalyzer::traverseBranch(llvm::function_ref<void()> Traverse) {
   std::unique_ptr<VarsData> Branch = std::move(m_BlockData[m_CurBlockID]);
   m_BlockData[m_CurBlockID] = std::move(Outer);
   return Branch;
+}
+
+/// The body of \p S, if S is a loop the plugin attaches a checkpoint to.
+static const Stmt* getLoopBody(const Stmt* S) {
+  if (const auto* FS = dyn_cast<ForStmt>(S))
+    return FS->getBody();
+  if (const auto* WS = dyn_cast<WhileStmt>(S))
+    return WS->getBody();
+  if (const auto* DS = dyn_cast<DoStmt>(S))
+    return DS->getBody();
+  return nullptr;
+}
+
+const Stmt* TBRAnalyzer::getCheckpointedLoop(const Stmt* S) const {
+  if (m_Request->m_CladLoopCheckpoints.empty())
+    return nullptr;
+  ParentMap& PM = m_AnalysisDC->getParentMap();
+  for (const Stmt* P = PM.getParent(S); P; S = P, P = PM.getParent(P)) {
+    // Only the body runs again. A declaration the CFG split has the parent of
+    // the whole.
+    const Stmt* Body = getLoopBody(P);
+    if (Body && (Body == S || Body == asWritten(S)) &&
+        m_Request->isCheckpointedLoop(P->getBeginLoc()))
+      return P;
+  }
+  return nullptr;
+}
+
+void TBRAnalyzer::markReads(const Stmt* S, const Stmt* Loop) {
+  if (const auto* DS = dyn_cast<DeclStmt>(S))
+    for (const Decl* D : DS->decls())
+      if (const auto* VD = dyn_cast<VarDecl>(D))
+        m_CheckpointedLocals[VD] = Loop;
+  // A read converts an lvalue to an rvalue; an assignment's target does not.
+  class ReadFinder : public RecursiveASTVisitor<ReadFinder> {
+    TBRAnalyzer& m_Analyzer;
+    const Stmt* m_Loop;
+    /// Reads of a pointer the function never writes, taken only to reach what
+    /// it points to. The pointer is the same in the reverse sweep, and what it
+    /// points to is read where an element is.
+    llvm::SmallPtrSet<const Expr*, 4> m_Addresses;
+
+    void addressOnly(const Expr* E) {
+      const auto* ICE = dyn_cast<ImplicitCastExpr>(E->IgnoreParens());
+      if (!ICE || ICE->getCastKind() != CK_LValueToRValue)
+        return;
+      const auto* DRE =
+          dyn_cast<DeclRefExpr>(ICE->getSubExpr()->IgnoreParens());
+      const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+      if (VD && VD->getType()->isPointerType() &&
+          !m_Analyzer.m_Request->writesVariable(VD))
+        m_Addresses.insert(ICE);
+    }
+
+  public:
+    ReadFinder(TBRAnalyzer& Analyzer, const Stmt* Loop)
+        : m_Analyzer(Analyzer), m_Loop(Loop) {}
+    bool VisitArraySubscriptExpr(ArraySubscriptExpr* ASE) {
+      addressOnly(ASE->getBase());
+      return true;
+    }
+    bool VisitMemberExpr(MemberExpr* ME) {
+      if (ME->isArrow())
+        addressOnly(ME->getBase());
+      return true;
+    }
+    bool VisitUnaryOperator(UnaryOperator* UO) {
+      if (UO->getOpcode() == UO_Deref)
+        addressOnly(UO->getSubExpr());
+      return true;
+    }
+    bool VisitImplicitCastExpr(ImplicitCastExpr* ICE) {
+      if (ICE->getCastKind() != CK_LValueToRValue || m_Addresses.contains(ICE))
+        return true;
+      const Expr* E = ICE->getSubExpr();
+      // An iteration sets a variable its body declares before reading it.
+      llvm::SmallVector<ProfileID, 2> IDSequence;
+      const VarDecl* VD = nullptr;
+      if (m_Analyzer.getIDSequence(E, VD, IDSequence) &&
+          m_Analyzer.m_CheckpointedLocals.lookup(VD) == m_Loop)
+        return true;
+      m_Analyzer.setIsRequired(E);
+      return true;
+    }
+  } Finder(*this, Loop);
+  setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  Finder.TraverseStmt(const_cast<Stmt*>(S));
+  resetMode();
 }
 
 bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
