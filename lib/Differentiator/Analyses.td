@@ -238,6 +238,23 @@ def OutputStoreHasEffects : Miss<"the value stored, or its index, calls a "
                                   "function or has a side effect">;
 def OutputFunctionUnplaced : Miss<"the function reaches memory clad cannot "
                                    "tell apart, or calls itself">;
+def VariedUnplaced : Miss<"it may be memory clad cannot tell apart from what "
+                           "varies">;
+def VariedWrittenByCallee : Miss<"it is handed to a function that may write "
+                                  "through it, which clad takes to make it "
+                                  "vary">;
+def VariedNoParameter : Miss<"it is passed where the callee has no parameter "
+                              "clad can look at, so clad takes it to vary">;
+def VariedMemberObject : Miss<"it is the object of a member call, whose "
+                               "adjoint the call works with">;
+def VariedConstructorArgument : Miss<"a constructor takes it by pointer or "
+                                      "reference, which clad takes to make it "
+                                      "vary">;
+def UsefulLocalAlias : Miss<"it is a local reference or pointer that may be "
+                             "written through, which clad takes to reach an "
+                             "output">;
+def UsefulRangeFor : Miss<"it is one of the variables of a range for, which "
+                           "clad differentiates together">;
 def NotACall : Miss<"this is not a call, and clad leaves out of the forward "
                      "sweep only calls so far">;
 def RecomputeNotNumber : Miss<"it is not a number: clad computes again only "
@@ -579,6 +596,41 @@ left out otherwise.
 }];
 }
 
+def NoVariedInput : Desc<Varied, 1010, "a value no input varies",
+                        "clad keeps the adjoint of this, although it may not "
+                        "vary with any input"> {
+  let Misses = [VariedUnplaced, VariedWrittenByCallee, VariedNoParameter,
+                VariedMemberObject, VariedConstructorArgument];
+  let Doc = [{
+A variable whose value does not depend on any input the derivative is taken
+with respect to.
+
+The activity analysis (-fenable-analysis=activity) leaves out the adjoint of
+such a variable and every statement that only updates it. It follows what
+varies through the function's reads and writes, and takes a variable to vary
+where it cannot follow: memory it cannot tell apart from varied memory, an
+argument a callee may write through, the object of a member call, and an
+argument a constructor takes by pointer or reference. The remark names which
+of these it took the variable to vary for.
+}];
+}
+
+def NoUsefulOutput : Desc<Useful, 1011, "a value no output uses",
+                         "clad keeps the tangent of this, although no output "
+                         "may depend on it"> {
+  let Misses = [UsefulLocalAlias, UsefulRangeFor];
+  let Doc = [{
+A variable nothing the function returns or writes for its caller depends on.
+
+The useful analysis (-fenable-analysis=useful) leaves out the tangent of such
+a variable in forward mode. It follows what reaches an output through the
+function's reads and writes, and takes a variable to reach one where it cannot
+follow: a local reference or pointer that may be written through, and the
+variables of a range for, which forward mode differentiates together. The
+remark names which.
+}];
+}
+
 def UnreadCall : Desc<Liveness, 1006, "a call whose results nothing reads",
                       "clad runs this in the forward sweep, although "
                       "nothing reads what it computes there"> {
@@ -621,7 +673,8 @@ without side effects, such as sqrt.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
                       TransparentCall, ArrayRecord, UnreadCall,
-                      RecomputedValue, PlacedAccess, UnreadOutput];
+                      RecomputedValue, PlacedAccess, UnreadOutput,
+                      NoVariedInput, NoUsefulOutput];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,

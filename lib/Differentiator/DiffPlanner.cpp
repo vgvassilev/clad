@@ -3736,7 +3736,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
       if (m_TopMostReq->EnableUsefulAnalysis && request->isDefined()) {
         TimedAnalysisRegion R("UA " + request.BaseFunctionName);
-        UsefulAnalyzer analyzer(AnalysisDC.get(), request.getUsefulDecls());
+        UsefulAnalyzer analyzer(AnalysisDC.get(), request.getUsefulDecls(),
+                                &request);
         analyzer.Analyze(request.Function);
       } else if (m_TopMostReq->EnableUsefulAnalysis) {
         // As for varied analysis: no body yet, nothing to find useful in.

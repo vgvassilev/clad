@@ -817,7 +817,9 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     // Only for the requests whose sweep reads those facts: the reverse
     // forward pass is the same body as its pullback, and would say it twice.
     if (request.Mode == DiffMode::reverse ||
-        request.Mode == DiffMode::pullback) {
+        request.Mode == DiffMode::pullback ||
+        request.Mode == DiffMode::forward ||
+        request.Mode == DiffMode::pushforward) {
       emitAnalysisMissRemarks(request);
       emitUnexplained(request);
     }
@@ -921,7 +923,9 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
       explain(analysisOf(Desc), M.Why, M.At, M.At);
     }
 
-    if (!R.RemarkLoopAnalysis || !FD->doesThisDeclarationHaveABody())
+    // What a loop costs the reverse sweep: a forward-mode request has none.
+    if (R.Mode == DiffMode::forward || R.Mode == DiffMode::pushforward ||
+        !R.RemarkLoopAnalysis || !FD->doesThisDeclarationHaveABody())
       return;
 
     struct ForStmtFinder : public RecursiveASTVisitor<ForStmtFinder> {

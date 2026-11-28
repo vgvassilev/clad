@@ -1,5 +1,6 @@
 #include "ActivityAnalyzer.h"
 #include "AccessAnalysis.h"
+#include "Analyses.h"
 
 #include "clad/Differentiator/CladUtils.h"
 
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -79,16 +81,43 @@ void VariedAnalyzer::Analyze() {
   // A variable that may point to varied memory is varied: its adjoint points
   // to that memory's. Until nothing more is found, for a pointer to it.
   AccessAnalysis::closeOverPointers(S, VariedLocs, Decls);
-  auto namesVaried = [&](const Expr* E) {
+  // Whether \p E names varied memory, and whether only as memory not known.
+  auto namesVaried = [&](const Expr* E, bool& OnlyUnplaced) {
+    OnlyUnplaced = false;
     auto It = S.Lvalues.find(E);
     if (It == S.Lvalues.end())
       It = S.Lvalues.find(E->IgnoreParens());
     if (It == S.Lvalues.end())
       return false;
-    for (const LvalueTarget& T : It->second)
-      if (T.L.K == Loc::Unknown ? !VariedLocs.empty() : VariedLocs.count(T.L))
+    bool Unplaced = false;
+    for (const LvalueTarget& T : It->second) {
+      if (T.L.K != Loc::Unknown && VariedLocs.count(T.L))
         return true;
-    return false;
+      Unplaced = Unplaced || (T.L.K == Loc::Unknown && !VariedLocs.empty());
+    }
+    OnlyUnplaced = Unplaced;
+    return Unplaced;
+  };
+  // A variable taken to vary only where the walk cannot follow, why, and
+  // where; and those found to vary by following, which need no reason.
+  struct Taken {
+    AnalysisMiss Why;
+    const Expr* At;
+  };
+  std::map<const VarDecl*, Taken> Conservative;
+  std::set<const VarDecl*> Followed;
+  // The expressions taken to vary that way, which the second pass finds in
+  // Exprs as if followed.
+  std::set<const Stmt*> TakenExprs;
+  auto take = [&](const std::set<const VarDecl*>& Vars, AnalysisMiss Why,
+                  const Expr* At) {
+    for (const VarDecl* VD : Vars) {
+      Decls.insert(VD);
+      if (Why == AnalysisMiss::None)
+        Followed.insert(VD);
+      else
+        Conservative.try_emplace(VD, Taken{Why, At});
+    }
   };
 
   // A local reference or pointer varies with what an access through it
@@ -123,17 +152,23 @@ void VariedAnalyzer::Analyze() {
     N.TraverseStmt(const_cast<Expr*>(E));
   };
   W.OnExpr = [&](const Expr* E) {
-    if (!namesVaried(E))
+    bool OnlyUnplaced = false;
+    if (!namesVaried(E, OnlyUnplaced))
       return;
     Exprs.insert(E);
+    if (OnlyUnplaced)
+      TakenExprs.insert(E);
     std::set<const VarDecl*> Named;
     collectVars(E, Named);
     // What can hold a pointer or be bound to the varied memory: anything
     // but a number, an index say.
+    std::set<const VarDecl*> Held;
     for (const VarDecl* VD : Named)
       if (!VD->getType()->isArithmeticType() &&
           !VD->getType()->isEnumeralType())
-        Decls.insert(VD);
+        Held.insert(VD);
+    take(Held, OnlyUnplaced ? AnalysisMiss::VariedUnplaced : AnalysisMiss::None,
+         E);
   };
   struct CallVerdict {
     const CallExpr* CE;
@@ -142,8 +177,9 @@ void VariedAnalyzer::Analyze() {
   std::vector<CallVerdict> Calls;
   std::set<const Stmt*> Args;
   std::set<const VarDecl*> CalleeParams;
-  // An argument in which something varies.
-  auto variesIn = [&](const Expr* Arg) {
+  // An argument in which something varies, of \p Vars or of Exprs.
+  auto variesInOf = [&](const Expr* Arg, const std::set<const VarDecl*>& Vars,
+                        const std::set<const Stmt*>& In) {
     class Inside : public RecursiveASTVisitor<Inside> {
     public:
       const std::set<const Stmt*>* Exprs = nullptr;
@@ -157,12 +193,28 @@ void VariedAnalyzer::Analyze() {
             Found = Found || Decls->count(VD);
         return !Found;
       }
-    } In;
-    In.Exprs = &Exprs;
-    In.Decls = &Decls;
+    } Inside;
+    Inside.Exprs = &In;
+    Inside.Decls = &Vars;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    In.TraverseStmt(const_cast<Expr*>(Arg));
-    return In.Found;
+    Inside.TraverseStmt(const_cast<Expr*>(Arg));
+    return Inside.Found;
+  };
+  auto variesIn = [&](const Expr* Arg) {
+    return variesInOf(Arg, Decls, Exprs);
+  };
+  // Whether something varies in \p Arg by what the walk followed, not by
+  // what it only took to vary: the second pass sees those in Decls too.
+  auto variesFollowed = [&](const Expr* Arg) {
+    std::set<const VarDecl*> Known;
+    for (const VarDecl* VD : Decls)
+      if (!Conservative.count(VD) || Followed.count(VD))
+        Known.insert(VD);
+    std::set<const Stmt*> KnownExprs;
+    for (const Stmt* E : Exprs)
+      if (!TakenExprs.count(E))
+        KnownExprs.insert(E);
+    return variesInOf(Arg, Known, KnownExprs);
   };
   W.OnCall = [&](const CallExpr* CE) {
     const FunctionDecl* Callee = CE->getDirectCallee();
@@ -191,13 +243,26 @@ void VariedAnalyzer::Analyze() {
              !T.getNonReferenceType().isConstQualified());
         Forced = Varied;
       }
+      bool VariesIn = variesIn(Arg);
       if (!Varied)
-        Varied = variesIn(Arg);
+        Varied = VariesIn;
       if (!Varied)
         continue;
-      // Handed to what may write through it: what it names varies.
-      if (Forced)
-        collectVars(Arg, Decls);
+      // An argument with no parameter to look at, of a variadic call or one
+      // through a pointer, is taken to vary.
+      if (!P && !variesFollowed(Arg))
+        m_DiffReq.recordMiss(AnalysisMiss::VariedNoParameter,
+                             Arg->getBeginLoc());
+      // Handed to what may write through it: what it names varies, taken so
+      // unless something in it varies already.
+      if (Forced) {
+        std::set<const VarDecl*> Named;
+        collectVars(Arg, Named);
+        take(Named,
+             variesFollowed(Arg) ? AnalysisMiss::None
+                                 : AnalysisMiss::VariedWrittenByCallee,
+             Arg);
+      }
       Any = true;
       Args.insert(Arg);
       if (P)
@@ -211,8 +276,15 @@ void VariedAnalyzer::Analyze() {
     else if (Shift && Any)
       Obj = CE->getArg(0);
     if (Obj) {
+      bool ObjFollowed = variesFollowed(Obj);
       Exprs.insert(Obj);
-      collectVars(Obj, Decls);
+      if (!ObjFollowed)
+        TakenExprs.insert(Obj);
+      std::set<const VarDecl*> Named;
+      collectVars(Obj, Named);
+      take(Named,
+           ObjFollowed ? AnalysisMiss::None : AnalysisMiss::VariedMemberObject,
+           Obj);
     }
     if (CE->getStmtClass() == Stmt::CallExprClass && Callee &&
         CE->getNumArgs() == Callee->getNumParams())
@@ -231,11 +303,18 @@ void VariedAnalyzer::Analyze() {
       QualType T = CD->getParamDecl(I)->getType();
       bool Forced =
           utils::isArrayOrPointerType(T) || T->isLValueReferenceType();
-      if (!Forced && !variesIn(Arg))
+      bool VariesIn = variesIn(Arg);
+      if (!Forced && !VariesIn)
         continue;
       // What it names is handed to the constructor, which may write it.
-      if (Forced)
-        collectVars(Arg, Decls);
+      if (Forced) {
+        std::set<const VarDecl*> Named;
+        collectVars(Arg, Named);
+        take(Named,
+             variesFollowed(Arg) ? AnalysisMiss::None
+                                 : AnalysisMiss::VariedConstructorArgument,
+             Arg);
+      }
       Args.insert(Arg);
       CalleeParams.insert(CD->getParamDecl(I));
     }
@@ -255,6 +334,12 @@ void VariedAnalyzer::Analyze() {
   GraphStmts.insert(Exprs.begin(), Exprs.end());
   GraphStmts.insert(Args.begin(), Args.end());
 
+  // What was taken to vary only for a reason the walk names, and found to
+  // vary no other way: the remark says why it keeps the adjoint.
+  for (const auto& [VD, T] : Conservative)
+    if (!Followed.count(VD) && !Seeds.count(VD) && !BaseDecls.count(VD) &&
+        VD->getDeclContext()->getRedeclContext() == Def)
+      m_DiffReq.recordMiss(T.Why, T.At->getBeginLoc());
   m_DiffReq.getVariedDecls() = GraphDecls;
   m_ResSet = GraphStmts;
   m_DiffReq.clearCallActivity();
