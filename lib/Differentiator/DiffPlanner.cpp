@@ -1142,11 +1142,49 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       Facts->Fn = Function;
       // Switched off, the facts stay empty, which every reader already has to
       // handle: it is what a function whose loops prove nothing looks like.
-      if (Function && EnableLoopAnalysis)
+      if (Function && EnableLoopAnalysis) {
         analyzeLoops(*this, *Facts);
+        if (CheckAnalysisReasons)
+          fileUnexplainedLoopFacts(*Facts);
+      }
       m_LoopFacts = std::move(Facts);
     }
     return *m_LoopFacts;
+  }
+
+  void
+  DiffRequest::fileUnexplainedLoopFacts(const FunctionLoopFacts& Facts) const {
+    const FunctionDecl* Def = Function->getDefinition();
+    if (!Def || !Def->hasBody())
+      return;
+    // A for loop is the one each fact is about: one the analysis has no
+    // facts for, or facts it could not finish, without the miss that
+    // stopped it, is kept the conservative way for no reason it names.
+    llvm::SmallVector<const ForStmt*, 8> Loops;
+    std::function<void(const Stmt*)> find = [&](const Stmt* S) {
+      if (!S)
+        return;
+      if (const auto* FS = dyn_cast<ForStmt>(S))
+        Loops.push_back(FS);
+      for (const Stmt* Child : S->children())
+        find(Child);
+    };
+    find(Def->getBody());
+    for (const ForStmt* FS : Loops) {
+      auto It = Facts.Loops.find(FS);
+      const LoopFacts* L = It == Facts.Loops.end() ? nullptr : &It->second;
+      bool Unexplained =
+          !L || (!*L || !L->BoundsAreStable
+                     ? L->Why == AnalysisMiss::None
+                     : L->Count < 0 && L->ArrayWhy == AnalysisMiss::None);
+      if (Unexplained)
+        recordUnexplained(AnalysisId::Loop, FS->getForLoc(), FS);
+    }
+    for (const WrittenExtent& W : Facts.Extents)
+      if (!W.isProven() && W.Why == AnalysisMiss::None)
+        recordUnexplained(AnalysisId::Loop, W.RefusedAt.isValid()
+                                                ? W.RefusedAt
+                                                : Def->getLocation());
   }
 
   const LoopFacts& DiffRequest::getLoopFacts(const clang::Stmt* S) const {
@@ -1469,8 +1507,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   bool DiffRequest::isRecomputableInLoop(const VarDecl* VD) const {
     if (!m_RecomputeInfo.HasAnalysisRun) {
       findRecomputableLocals(*this, m_RecomputeInfo.Locals,
-                             RemarkLoopAnalysis ? &m_RecomputeInfo.Why
-                                                : nullptr);
+                             RemarkLoopAnalysis || CheckAnalysisReasons
+                                 ? &m_RecomputeInfo.Why
+                                 : nullptr);
       m_RecomputeInfo.HasAnalysisRun = true;
     }
     return m_RecomputeInfo.Locals.contains(VD);

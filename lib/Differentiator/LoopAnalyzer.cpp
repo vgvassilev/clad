@@ -15,6 +15,7 @@
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
+#include "clang/AST/StmtCXX.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/APSInt.h"
@@ -795,6 +796,38 @@ void findRecomputableLocals(const DiffRequest& R,
     Loops.pop_back();
   };
   walk(Fn->getBody());
+  // Switched off, the analysis gives no reason: the switch is the reason.
+  if (!Why || !R.EnableLoopAnalysis)
+    return;
+  // Every other local a loop declares the reverse pass stores: say why it
+  // was not considered. The innermost loop decides. A declaration without
+  // an initializer is not stored as one: what it is assigned is.
+  std::function<void(const Stmt*, const Stmt*)> rest = [&](const Stmt* S,
+                                                           const Stmt* Loop) {
+    if (!S)
+      return;
+    if (const auto* DS = dyn_cast<DeclStmt>(S); DS && Loop)
+      for (const Decl* D : DS->decls())
+        if (const auto* VD = dyn_cast<VarDecl>(D);
+            VD && !Out.contains(VD) && !Why->count(VD)) {
+          if (!VD->getInit())
+            continue;
+          const auto* FS = dyn_cast<ForStmt>(Loop);
+          const LoopFacts* F = FS ? &R.getLoopFacts(FS) : nullptr;
+          Why->try_emplace(VD, !F || !F->IndVar || !F->BoundsAreStable
+                                   ? AnalysisMiss::RecomputeLoopNotCounted
+                                   : AnalysisMiss::RecomputeNotInLoopBody);
+        }
+    // A for loop's init runs once per iteration of the loop around it;
+    // the rest of a loop, its condition variable too, once per its own.
+    const Stmt* Inner = Loop;
+    if (isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt>(S))
+      Inner = S;
+    const auto* FS = dyn_cast<ForStmt>(S);
+    for (const Stmt* Child : S->children())
+      rest(Child, FS && Child == FS->getInit() ? Loop : Inner);
+  };
+  rest(Fn->getBody(), /*Loop=*/nullptr);
 }
 
 } // namespace clad

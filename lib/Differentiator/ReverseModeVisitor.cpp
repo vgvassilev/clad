@@ -5231,11 +5231,18 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                 m_LoopBlock.back().push_back(
                     BuildOp(BO_Assign, BuildDeclRef(decl), CloneNode(init)));
               } else if (m_DiffReq.shouldBeRecorded(DS)) {
-                // Said when asked: why it is kept instead of computed again.
-                if (m_DiffReq.RemarkLoopAnalysis)
-                  if (AnalysisMiss Why = m_DiffReq.whyNotRecomputed(VD);
-                      Why != AnalysisMiss::None)
+                // Said when asked: why it is kept instead of computed again,
+                // or, for the check, that there is no reason to say.
+                if (m_DiffReq.EnableLoopAnalysis &&
+                    (m_DiffReq.RemarkLoopAnalysis ||
+                     m_DiffReq.CheckAnalysisReasons)) {
+                  AnalysisMiss Why = m_DiffReq.whyNotRecomputed(VD);
+                  if (Why != AnalysisMiss::None)
                     m_DiffReq.recordMiss(Why, VD->getBeginLoc(), DS);
+                  else
+                    m_DiffReq.recordUnexplained(AnalysisId::Loop,
+                                                VD->getBeginLoc(), DS);
+                }
                 auto pushPop = StoreAndRestore(declRef, /*prefix=*/"_t",
                                                /*moveToTape=*/true);
                 if (pushPop.getExpr() != declRef)

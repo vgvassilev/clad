@@ -245,6 +245,9 @@ private:
     bool HasAnalysisRun = false;
   } m_DeadStoreInfo;
   void findDeadOutputStores() const;
+  /// Records, for -fcheck-analysis-reasons, each fact of \p Facts the loop
+  /// analysis left conservative without the miss that made it so.
+  void fileUnexplainedLoopFacts(const FunctionLoopFacts& Facts) const;
   /// What may block a store into an output from being dead, for the search
   /// to lift when it looks for the reason one is kept.
   enum class DeadStoreLift : std::uint8_t { None, Restrict, Effects, Unplaced };

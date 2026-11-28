@@ -245,6 +245,12 @@ def RecomputeNotNumber : Miss<"it is not a number: clad computes again only "
 def RecomputeWritesMemory : Miss<"the function writes memory other than its own "
                                   "variables, so this could load a different "
                                   "value in the reverse sweep">;
+def RecomputeLoopNotCounted : Miss<"the loop around it is not a counted "
+                                    "loop whose bounds stay put, so clad "
+                                    "cannot tell which iterations ran it">;
+def RecomputeNotInLoopBody : Miss<"it is not declared directly in the body "
+                                   "of the loop around it, so not every "
+                                   "iteration runs it">;
 def RecomputeRewritten : Miss<"it is written again after its declaration">;
 def RecomputeInitNotSimple : Miss<"its initializer is not a few operations on "
                                   "parameters nothing writes and on loop "
@@ -512,7 +518,8 @@ def RecomputedValue : Desc<Loop, 1007,
                            "iteration, instead of computing it again in the "
                            "reverse sweep"> {
   let Misses = [RecomputeNotNumber, RecomputeWritesMemory, RecomputeRewritten,
-                RecomputeInitNotSimple, RecomputeAdjointPointer];
+                RecomputeInitNotSimple, RecomputeAdjointPointer,
+                RecomputeLoopNotCounted, RecomputeNotInLoopBody];
   let Doc = [{
 A local declared directly in the body of a counted loop, whose initializer is
 a few operations on parameters nothing writes and on the loop's indices::
