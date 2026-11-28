@@ -558,14 +558,14 @@ def UnreadOutput : Desc<Liveness, 1009,
   let Misses = [OutputNotRestrict, OutputStoreHasEffects,
                 OutputFunctionUnplaced];
   let Doc = [{
-`p[i] = e` or `*p = e` in a pullback, into a pointer parameter whose callers
-read nothing it writes before the pullback writes it again.
+``p[i] = e`` or ``*p = e`` in a pullback, into a pointer parameter whose
+callers read nothing it writes before the pullback writes it again.
 
 The pullback runs the function forward from its caller's values before its
 reverse sweep. A store into an output parameter that nothing reads after it,
 neither later in the function nor in the caller, is left out of that forward
-run. Liveness can show that only where the parameter is __restrict, so that
-no other pointer reads it, where the value and its index call nothing and
+run. Liveness can show that only where the parameter is ``__restrict``, so
+that no other pointer reads it, where the value and its index call nothing and
 change nothing else, and where it can tell apart all the memory the function
 reaches. The remark names which of these it missed for a store that would be
 left out otherwise.
@@ -653,9 +653,10 @@ Ask an analysis to report what it looked for and did not find::
 
   clang -fplugin=clad.so -Xclang -plugin-arg-clad -Xclang -Rclad-analysis=loop ...
 
-The name is one of ``tbr``, ``activity``, ``useful`` and ``loop``, the same
-names ``-fdisable-analysis=`` takes. Each report reads the same way: what
-clad had to emit, what in the code forced it, and what to write instead.
+The name is that of an analysis listed under *Turning an analysis on or off*
+below, the same names ``-fdisable-analysis=`` takes. Each report reads the same
+way: what clad had to emit, what in the code forced it, and what to write
+instead.
 
 .. code-block:: none
 
@@ -665,6 +666,12 @@ clad had to emit, what in the code forced it, and what to write instead.
 
 The caret of the first note is on what caused it, which is not always where
 the cost lands. Above, the cost is the loop; the cause is its bound.
+
+An analysis that cannot show something unneeded keeps it, and says why with
+one of the constructs below. ``-fcheck-analysis-reasons`` checks that it can:
+each thing an analysis keeps with no reason it can name is an error, at what it
+keeps. Such an error is a gap in what these reports cover, and so a bug in
+clad, not in your code.
 
 To check whether an analysis is behind a wrong derivative, turn it off with
 ``-fdisable-analysis=<name>``, or turn off all of them with

@@ -740,7 +740,7 @@ Derivatives are built as an AST and belong to no file of yours, so a diagnostic
 about one names ``<clad generated code>`` rather than a path. Clad renders them
 into a buffer with real lines and columns to make that possible; one buffer
 holds every derivative in the translation unit, so which derivative a
-diagnostic means comes from a note under it. All three switches below are
+diagnostic means comes from a note under it. All the switches below are
 plugin arguments, so each needs ``-Xclang -plugin-arg-clad -Xclang`` in front.
 
 ``-Rclad-analysis=<name>``
@@ -772,6 +772,21 @@ that was switched off, so a remark never claims to have proved something it
 never ran.
 
 Run ``-plugin-arg-clad -help`` for the analysis names this accepts.
+
+``-fcheck-analysis-reasons``
+--------------------------------
+
+Makes it an error for an analysis to keep something with no reason it can
+name. An analysis that cannot show a value, a call or a store unneeded keeps
+it, and ``-Rclad-analysis`` reports the construct that would have let it do
+otherwise. This switch checks that every such decision has one:
+
+.. code-block:: none
+
+   foo.cpp:12:5: error: the tbr analysis keeps this for no reason it can name (-fcheck-analysis-reasons)
+
+An error here is a gap in what the reports cover, and so a bug in clad rather
+than in your code. Clad's own test suite runs every test with it.
 
 ``-Rclad-perf``
 --------------------------------
