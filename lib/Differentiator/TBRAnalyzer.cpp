@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -426,9 +425,7 @@ void TBRAnalyzer::noteConditionReads() {
   const AccessSummary& S = *m_Summary;
   // The conditions of the function.
   llvm::SmallPtrSet<const Stmt*, 8> Conds;
-  std::function<void(const Stmt*)> collect = [&](const Stmt* St) {
-    if (!St)
-      return;
+  utils::forEachStmt(m_Function->getBody(), [&](const Stmt* St) {
     const Stmt* C = nullptr;
     if (const auto* IS = dyn_cast<IfStmt>(St))
       C = IS->getCond();
@@ -447,10 +444,7 @@ void TBRAnalyzer::noteConditionReads() {
       C = BO->getLHS();
     if (C)
       Conds.insert(C);
-    for (const Stmt* Child : St->children())
-      collect(Child);
-  };
-  collect(m_Function->getBody());
+  });
   if (Conds.empty())
     return;
   if (!m_Parents)

@@ -1161,15 +1161,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // facts for, or facts it could not finish, without the miss that
     // stopped it, is kept the conservative way for no reason it names.
     llvm::SmallVector<const ForStmt*, 8> Loops;
-    std::function<void(const Stmt*)> find = [&](const Stmt* S) {
-      if (!S)
-        return;
+    utils::forEachStmt(Def->getBody(), [&](const Stmt* S) {
       if (const auto* FS = dyn_cast<ForStmt>(S))
         Loops.push_back(FS);
-      for (const Stmt* Child : S->children())
-        find(Child);
-    };
-    find(Def->getBody());
+    });
     for (const ForStmt* FS : Loops) {
       auto It = Facts.Loops.find(FS);
       const LoopFacts* L = It == Facts.Loops.end() ? nullptr : &It->second;
@@ -1423,9 +1418,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     const std::set<const ParmVarDecl*>& Restored = A.restoredParamsOf(Def);
     // The candidates, and the write events of each.
     std::map<const Stmt*, llvm::SmallVector<unsigned, 2>> Writes;
-    std::function<void(const Stmt*)> collect = [&](const Stmt* S) {
-      if (!S)
-        return;
+    utils::forEachStmt(Def->getBody(), [&](const Stmt* S) {
       const ParmVarDecl* P = nullptr;
       if (const Expr* Target =
               outputStore(S, C, P, Lift == DeadStoreLift::Restrict,
@@ -1445,10 +1438,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
             Writes.erase(S);
         }
       }
-      for (const Stmt* Child : S->children())
-        collect(Child);
-    };
-    collect(Def->getBody());
+    });
     if (Writes.empty())
       return {};
     // The candidate whose right side reads at \p At as a term of a sum or a

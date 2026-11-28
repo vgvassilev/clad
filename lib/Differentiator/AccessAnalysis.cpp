@@ -316,16 +316,6 @@ void AccessSummary::print(llvm::raw_ostream& OS) const {
 // The walk
 //===----------------------------------------------------------------------===//
 
-/// Whether \p S has a label a goto can jump to.
-static bool hasLabels(const Stmt* S) {
-  if (!S)
-    return false;
-  if (isa<LabelStmt>(S) || isa<IndirectGotoStmt>(S))
-    return true;
-  return llvm::any_of(S->children(),
-                      [](const Stmt* C) { return hasLabels(C); });
-}
-
 /// The extent of a bounded write region \p R of a parameter's pointee in
 /// \p FD: one constant element, or [0, End) with End a constant or a
 /// by-value parameter. A region starting above zero is widened to start at
@@ -769,7 +759,10 @@ public:
         m_PointsTo[P] = V;
       }
     noteTrackedAddrOf(Body);
-    bool Labels = hasLabels(Body);
+    // A label a goto can jump to.
+    bool Labels = utils::findStmt(Body, [](const Stmt* S) {
+                    return isa<LabelStmt, IndirectGotoStmt>(S);
+                  }) != nullptr;
     if (Labels)
       ++m_NoKill;
     // Two rounds settle chains such as `q = p; r = q;` in either order.
@@ -2380,13 +2373,13 @@ private:
       Out.push_back(I);
     }
     // Nor passed in another place of the same call.
-    std::function<bool(const Stmt*)> names = [&](const Stmt* S) {
-      if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
-        if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-          if (Passed.contains(VD))
-            return true;
-      return llvm::any_of(S->children(),
-                          [&](const Stmt* C) { return C && names(C); });
+    auto names = [&](const Stmt* E) {
+      return utils::findStmt(E, [&](const Stmt* S) {
+               const auto* DRE = dyn_cast<DeclRefExpr>(S);
+               const auto* VD =
+                   DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+               return VD && Passed.contains(VD);
+             }) != nullptr;
     };
     for (unsigned I = 0, N = CE->getNumArgs(); I != N; ++I)
       if (!llvm::is_contained(Out, I) && names(CE->getArg(I)))
@@ -3486,15 +3479,6 @@ AccessAnalysis::restoredParamsOf(const FunctionDecl* Def) {
   return It->second;
 }
 
-/// The statements in \p S, itself included.
-static void statementsIn(const Stmt* S,
-                         llvm::SmallPtrSetImpl<const Stmt*>& Out) {
-  if (!S || !Out.insert(S).second)
-    return;
-  for (const Stmt* C : S->children())
-    statementsIn(C, Out);
-}
-
 /// Whether \p VD is a number of the function's own, used in \p Body only as
 /// one: read, assigned, incremented or declared, never bound to a reference
 /// or a pointer that could read it elsewhere.
@@ -3543,7 +3527,7 @@ void AccessAnalysis::unreadStatements(const FunctionDecl* Def,
   for (const Stmt* St : Body->body()) {
     Tops.push_back({St, !isa<NullStmt>(St), {}});
     llvm::SmallPtrSet<const Stmt*, 32> In;
-    statementsIn(St, In);
+    utils::forEachStmt(St, [&](const Stmt* S) { In.insert(S); });
     for (const Stmt* Sub : In) {
       Owner.try_emplace(Sub, &Tops.back());
       if (isa<CallExpr, CXXConstructExpr, CXXNewExpr, CXXDeleteExpr, LambdaExpr,

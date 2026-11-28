@@ -2565,14 +2565,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       return false;
     // Work worth more than a stored number: a loop or a call. A getter,
     // `c.real()`, is cheaper to call again than to keep.
-    std::function<bool(const Stmt*)> works = [&](const Stmt* S) {
-      if (!S)
-        return false;
-      if (isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt, CallExpr>(S))
-        return true;
-      return llvm::any_of(S->children(), works);
-    };
-    return works(Def->getBody());
+    return utils::findStmt(Def->getBody(), [](const Stmt* S) {
+             return isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt, CallExpr>(
+                 S);
+           }) != nullptr;
   }
 
   StmtDiff ReverseModeVisitor::DifferentiateCallArg(

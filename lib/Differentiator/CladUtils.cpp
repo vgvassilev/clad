@@ -39,6 +39,7 @@
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
@@ -571,17 +572,32 @@ namespace clad {
       return true;
     }
 
-    const Stmt* findEarlyExit(const Stmt* S, bool InLoop) {
+    void forEachStmt(const Stmt* S, llvm::function_ref<void(const Stmt*)> F) {
+      if (!S)
+        return;
+      F(S);
+      for (const Stmt* C : S->children())
+        forEachStmt(C, F);
+    }
+
+    const Stmt* findStmt(const Stmt* S,
+                         llvm::function_ref<bool(const Stmt*)> P) {
       if (!S)
         return nullptr;
-      if (isa<ReturnStmt, GotoStmt, IndirectGotoStmt, LabelStmt, CXXThrowExpr>(
-              S) ||
-          (InLoop && isa<BreakStmt, ContinueStmt>(S)))
+      if (P(S))
         return S;
       for (const Stmt* C : S->children())
-        if (const Stmt* Exit = findEarlyExit(C, InLoop))
-          return Exit;
+        if (const Stmt* Found = findStmt(C, P))
+          return Found;
       return nullptr;
+    }
+
+    const Stmt* findEarlyExit(const Stmt* S, bool InLoop) {
+      return findStmt(S, [InLoop](const Stmt* St) {
+        return isa<ReturnStmt, GotoStmt, IndirectGotoStmt, LabelStmt,
+                   CXXThrowExpr>(St) ||
+               (InLoop && isa<BreakStmt, ContinueStmt>(St));
+      });
     }
 
     bool isNoOpDestructorCall(const clang::CallExpr* CE) {

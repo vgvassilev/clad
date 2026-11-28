@@ -23,7 +23,6 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
-#include <functional>
 #include <string>
 #include <utility>
 
@@ -272,9 +271,7 @@ void TBRCheckHandler::ActBeforeFinalizingDifferentiateSingleStmt(
   // found each does not read, from the summaries it used.
   llvm::StringMap<llvm::SmallVector<unsigned, 2>> Unread;
   const ParamInfo& Used = m_RMV->m_DiffReq.getUsedParams();
-  std::function<void(const Stmt*)> calls = [&](const Stmt* St) {
-    if (!St)
-      return;
+  utils::forEachStmt(S, [&](const Stmt* St) {
     if (const auto* CE = dyn_cast<CallExpr>(St))
       if (const FunctionDecl* FD = CE->getDirectCallee()) {
         auto It = Used.find(FD);
@@ -287,10 +284,7 @@ void TBRCheckHandler::ActBeforeFinalizingDifferentiateSingleStmt(
               Args.push_back(I);
         }
       }
-    for (const Stmt* C : St->children())
-      calls(C);
-  };
-  calls(S);
+  });
 
   llvm::SmallPtrSet<const VarDecl*, 8> Params;
   for (const ParmVarDecl* P : m_RMV->m_Derivative->parameters())

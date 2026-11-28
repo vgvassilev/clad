@@ -18,6 +18,7 @@
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/StringRef.h"
 
 #include <cassert>
@@ -668,6 +669,16 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// whose they are costs more than it saves, and answering yes too often
     /// only costs coverage.
     const clang::Stmt* findEarlyExit(const clang::Stmt* S, bool InLoop);
+
+    /// Calls \p F on \p S and on each statement under it, a parent before
+    /// its children.
+    void forEachStmt(const clang::Stmt* S,
+                     llvm::function_ref<void(const clang::Stmt*)> F);
+
+    /// The first of \p S and the statements under it, a parent before its
+    /// children, that \p P holds of, or null.
+    const clang::Stmt* findStmt(const clang::Stmt* S,
+                                llvm::function_ref<bool(const clang::Stmt*)> P);
 
     /// Returns true if the reverse-forward propagator for constructor \p CD is
     /// structurally elidable -- clad need not synthesize one because the plain

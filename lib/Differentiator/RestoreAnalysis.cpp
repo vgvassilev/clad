@@ -20,7 +20,6 @@
 #include "llvm/ADT/SmallVector.h"
 
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <set>
 #include <tuple>
@@ -642,8 +641,8 @@ bool onlyNamedInPlace(const Stmt* Body, const VarDecl* VD) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
   ParentMap PM(const_cast<Stmt*>(Body));
   bool Ok = true;
-  std::function<void(const Stmt*)> Walk = [&](const Stmt* S) {
-    if (!S || !Ok)
+  utils::forEachStmt(Body, [&](const Stmt* S) {
+    if (!Ok)
       return;
     if (const auto* LE = dyn_cast<LambdaExpr>(S))
       for (const LambdaCapture& LC : LE->captures())
@@ -710,10 +709,7 @@ bool onlyNamedInPlace(const Stmt* Body, const VarDecl* VD) {
       Ok = false;
       return;
     }
-    for (const Stmt* C : S->children())
-      Walk(C);
-  };
-  Walk(Body);
+  });
   return Ok;
 }
 
