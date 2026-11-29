@@ -741,7 +741,16 @@ clang::Sema::SemaDiagnosticBuilder diag(
                                     const clang::CallExpr* CE);
 
     ///\returns a fully qualified type that is as close as coders would write.
-    clang::QualType makeTypeReadable(clang::Sema& S, clang::QualType Ty);
+    /// An alias declared inside a function is written as the type it stands
+    /// for, since only that function sees it. Aliases of \p Within stay: the
+    /// derivative of \p Within declares them again.
+    clang::QualType
+    makeTypeReadable(clang::Sema& S, clang::QualType Ty,
+                     const clang::DeclContext* Within = nullptr);
+    /// The return type of \p FD as a derivative's signature writes it. A
+    /// deduced return type may name an alias only the body of \p FD sees.
+    clang::QualType GetSignatureReturnType(clang::Sema& S,
+                                           const clang::FunctionDecl* FD);
 
     /// We need to replace std::initializer_list with clad::array in the reverse
     /// mode because the former is temporary by design and it's not possible to

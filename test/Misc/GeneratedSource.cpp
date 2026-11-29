@@ -30,6 +30,7 @@
 
 #include "clad/Differentiator/Differentiator.h"
 #include <cstdio>
+#include <utility>
 
 namespace geo {
 namespace detail {
@@ -294,6 +295,51 @@ double viaDeduced(double x) {
 
 // CHECK: const lib::Plain p = lib::make(x);
 
+// A deduced return type may name an alias only the function sees; the
+// signature of a derivative spells what it stands for.
+namespace lib {
+template <class T> struct Cell {
+  T v;
+};
+template <class U, class V>
+decltype(auto) times(const Cell<U>& a, const Cell<V>& b) {
+  using P = decltype(std::declval<U>() * std::declval<V>());
+  Cell<P> r{a.v * b.v};
+  return r;
+}
+} // namespace lib
+double viaLocalAlias(double x) {
+  lib::Cell<double> a{x}, b{3};
+  return lib::times(a, b).v;
+}
+
+// CHECK: void times_pullback({{.*}}, lib::Cell<double> _d_y,
+// CHECK: clad::ValueAndPushforward<lib::Cell<double>, lib::Cell<double> > times_pushforward(
+
+// A base a class names through a using-declaration is qualified where the
+// derivative of a constructor that does more than build it builds it in
+// place.
+namespace lib {
+namespace mix {
+struct Span {
+  double l;
+  int n;
+  Span(double x, int n_) : l(x), n(n_) {}
+};
+} // namespace mix
+using mix::Span;
+struct Piece : Span {
+  Piece(double x, int n) : Span(x, n) { l = 2 * l; }
+  double step() const { return l / n; }
+};
+} // namespace lib
+double viaUsedBase(double x) {
+  lib::Piece s(x, 2);
+  return s.step();
+}
+
+// CHECK: new (static_cast<lib::mix::Span *>(_this)) lib::mix::Span({x, n});
+
 #ifdef ERROR
 double broken(double x) { return undeclared(x); }
 #endif
@@ -315,3 +361,6 @@ auto g_viaStatic = clad::gradient(viaStatic);
 auto g_viaUnnamed = clad::gradient(viaUnnamed);
 auto g_viaSubstituted = clad::gradient(viaSubstituted);
 auto g_viaDeduced = clad::gradient(viaDeduced);
+auto g_viaLocalAlias = clad::gradient(viaLocalAlias);
+auto d_viaLocalAlias = clad::differentiate(viaLocalAlias, "x");
+auto g_viaUsedBase = clad::gradient(viaUsedBase);

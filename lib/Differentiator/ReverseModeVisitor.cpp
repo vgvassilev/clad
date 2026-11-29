@@ -790,8 +790,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // Build the placement new.
       Expr* initCall = nullptr;
       if (thisExpr) {
-        TypeSourceInfo* baseTSI = CI->getTypeSourceInfo();
-        QualType baseTy = baseTSI->getType();
+        QualType baseTy = utils::makeTypeReadable(
+            m_Sema, CI->getTypeSourceInfo()->getType(), m_DiffReq.Function);
+        TypeSourceInfo* baseTSI = m_Context.getTrivialTypeSourceInfo(baseTy);
         if (CI->isBaseInitializer()) {
           Expr* placementArg = thisExpr;
           // If a base initializer is used, we need to explicitly cast the
@@ -2369,7 +2370,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       }
       if (!init)
         init = getZeroInit(dArgTy);
-      QualType ReadableTy = utils::makeTypeReadable(m_Sema, dArgTy);
+      QualType ReadableTy =
+          utils::makeTypeReadable(m_Sema, dArgTy, m_DiffReq.Function);
       VarDecl* dArgDecl = BuildVarDecl(ReadableTy, "_r", init);
       PreCallStmts.push_back(BuildDeclStmt(dArgDecl));
       DeclRefExpr* dArgRef = BuildDeclRef(dArgDecl);
@@ -7083,7 +7085,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
 
     bool HasRet = false;
-    QualType dRetTy = FD->getReturnType().getNonReferenceType();
+    QualType dRetTy =
+        utils::GetSignatureReturnType(m_Sema, FD).getNonReferenceType();
     dRetTy = utils::getNonConstType(dRetTy, m_Sema);
     if ((m_DiffReq.Mode == DiffMode::pullback || LE) && !dRetTy->isVoidType() &&
         !dRetTy->isPointerType() &&

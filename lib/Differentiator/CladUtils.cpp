@@ -2162,7 +2162,7 @@ namespace clad {
         for (QualType& T : FnTypes)
           T = utils::replaceStdInitListWithCladArray(S, T);
 
-      QualType oRetTy = FD->getReturnType();
+      QualType oRetTy = GetSignatureReturnType(S, FD);
       if (const auto* CD = dyn_cast<CXXConstructorDecl>(FD))
         oRetTy = CD->getThisType()->getPointeeType();
       QualType dRetTy = C.VoidTy;
@@ -2530,7 +2530,14 @@ namespace clad {
       return FD->getNumParams() == 1 && utils::IsRealFunction(FD, CE);
     }
 
-    QualType makeTypeReadable(Sema& S, QualType Ty) {
+    QualType GetSignatureReturnType(Sema& S, const FunctionDecl* FD) {
+      QualType T = FD->getReturnType();
+      if (FD->getDeclaredReturnType()->getContainedDeducedType())
+        T = makeTypeReadable(S, T);
+      return T;
+    }
+
+    QualType makeTypeReadable(Sema& S, QualType Ty, const DeclContext* Within) {
       ASTContext& C = S.getASTContext();
       // A non-type template argument of enumeration type substituted from a
       // template's parameter is the expression clang built for it, a cast to
@@ -2548,7 +2555,23 @@ namespace clad {
         }
       } Finder;
       Finder.TraverseType(Ty);
-      if (Finder.Found)
+      // An alias declared inside a function other than Within is only seen
+      // in that function's body.
+      class LocalAlias : public RecursiveASTVisitor<LocalAlias> {
+        const DeclContext* m_Within;
+
+      public:
+        explicit LocalAlias(const DeclContext* Within) : m_Within(Within) {}
+        bool Found = false;
+        bool VisitTypedefType(TypedefType* TT) {
+          const DeclContext* DC = TT->getDecl()->getDeclContext();
+          Found =
+              DC->isFunctionOrMethod() && !(m_Within && m_Within->Encloses(DC));
+          return !Found;
+        }
+      } Local(Within);
+      Local.TraverseType(Ty);
+      if (Finder.Found || Local.Found)
         Ty = Ty.getCanonicalType();
       QualType retTy = clad_compat::getFullyQualifiedType(C, Ty);
 
