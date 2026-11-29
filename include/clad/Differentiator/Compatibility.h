@@ -530,7 +530,7 @@ inline void CSS_ExtendType(clang::CXXScopeSpec& CSS, clang::ASTContext& C,
 
 #if LLVM_VERSION_MAJOR < 18
 #define starts_with startswith
-#define ends_with startswith
+#define ends_with endswith
 #endif
 
 // Compatibility helper function for creation CompoundStmt.
