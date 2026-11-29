@@ -174,7 +174,7 @@ namespace clad {
                                      clang::StorageClass SC) {
     // The type as written where the primal declared it may name things only
     // that scope sees: a member typedef, a template its namespace opens.
-    Type = utils::makeTypeReadable(m_Sema, Type);
+    Type = utils::makeTypeReadable(m_Sema, Type, m_DiffReq.Function);
     SourceLocation Loc = GenLoc();
     auto* VD = VarDecl::Create(m_Context, m_Sema.CurContext, Loc, Loc,
                                Identifier, Type, TSI, SC);
@@ -396,7 +396,8 @@ namespace clad {
         return nullptr;
       }
       auto Readable = [&](TypeSourceInfo* TSI) {
-        QualType T = utils::makeTypeReadable(S, TSI->getType());
+        QualType T =
+            utils::makeTypeReadable(S, TSI->getType(), m_V.m_DiffReq.Function);
         return C.getTrivialTypeSourceInfo(T, TSI->getTypeLoc().getBeginLoc());
       };
       if (auto* CE = dyn_cast<ExplicitCastExpr>(E)) {
