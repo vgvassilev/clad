@@ -370,6 +370,71 @@ double memberSubscript(double a) {
 //CHECK-NEXT:     }
 //CHECK-NEXT: }
 
+// m(i, j) and m.at(i) only give an element of a member array. Clad reads and
+// writes them directly, as it does `a[i]`, with no reverse_forw, and stores an
+// element only where it is overwritten after a non-linear read.
+struct Mat {
+  double e[4] = {};
+  double& operator()(int i, int j) { return e[i + 2 * j]; }
+  double& at(int i) { return e[i]; }
+};
+
+double pureAccessor(double x) {
+  Mat m;
+  m(0, 1) = x;
+  m.at(1) = x;
+  double y = m(0, 1) * m.at(1);
+  m.at(2) = 5;
+  return y + m(0, 1) * x;
+}
+
+//CHECK: void pureAccessor_grad(double x, double *_d_x) {
+//CHECK-NOT: reverse_forw
+//CHECK: double y = m(0, 1) * m.at(1);
+//CHECK-NEXT: double _t{{[0-9]+}} = m.at(2);
+//CHECK-NEXT: m.at(2) = 5;
+
+// at() reads through a pointer, outside its object: its calls stay calls.
+struct PtrView {
+  double* p;
+  double& at(int i) { return p[i]; }
+};
+
+double pointerAccessor(double x) {
+  double buf[2] = {x, 1};
+  PtrView v{buf};
+  return v.at(0) * v.at(0);
+}
+
+//CHECK: void pointerAccessor_grad(double x, double *_d_x) {
+//CHECK: at_reverse_forw(&v, 0
+
+// at() picks the element with a member, which the adjoint object does not
+// hold, or with a static counter, which changes from call to call: their
+// calls stay calls.
+struct Shifted {
+  double e[3];
+  int off;
+  double& at(int i) { return e[i + off]; }
+};
+struct Rotating {
+  double e[2];
+  double& at(int i) {
+    static int k = 0;
+    return e[(i + k++) % 2];
+  }
+};
+
+double memberIndex(double x) {
+  Shifted s{{x, x, 1}, 1};
+  Rotating r{{x, x}};
+  return s.at(0) * s.at(1) + r.at(0);
+}
+
+//CHECK: void memberIndex_grad(double x, double *_d_x) {
+//CHECK: at_reverse_forw(&s, 0
+//CHECK: at_reverse_forw(&r, 0
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -395,4 +460,7 @@ int main() {
   TEST(f7, 2); // CHECK-EXEC: {7.00}
   TEST(f8, 2); // CHECK-EXEC: {5.00}
   TEST(memberSubscript, 2); // CHECK-EXEC: {17.00}
+  TEST(pureAccessor, 2); // CHECK-EXEC: {9.00}
+  TEST(pointerAccessor, 2); // CHECK-EXEC: {4.00}
+  TEST(memberIndex, 2); // CHECK-EXEC: {2.00}
 }

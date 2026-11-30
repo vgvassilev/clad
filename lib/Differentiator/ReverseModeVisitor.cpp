@@ -2704,10 +2704,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     calleeFnForwPassReq.BaseFunctionName =
         clad::utils::ComputeEffectiveFnName(FD);
     FunctionDecl* calleeFnForwPassFD = FindDerivedFunction(calleeFnForwPassReq);
+    // A pure element accessor called on the adjoint object gives the adjoint
+    // of the element, as an elidable custom reverse_forw does.
     bool elideReverseForw =
         (calleeFnForwPassFD &&
          utils::hasElidableReverseForwAttribute(calleeFnForwPassFD)) ||
-        isCastSem;
+        isCastSem || m_DiffReq.ElementAccesses.count(CE);
     bool usingRestoreTracker = false;
     QualType trackerType = utils::GetRestoreTrackerType(m_Sema);
     // We need to check if the last parameter is actually a tracker because

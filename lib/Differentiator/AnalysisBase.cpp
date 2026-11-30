@@ -164,9 +164,10 @@ void AnalysisBase::getDependencySet(const clang::Expr* E,
     bool TraverseCallExpr(CallExpr* CE) {
       if (!utils::isPureElementAccess(CE, m_Context))
         return RecursiveASTVisitor<DeclFinder>::TraverseCallExpr(CE);
-      const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE);
-      return TraverseStmt(MCE ? MCE->getImplicitObjectArgument()
-                              : CE->getArg(0));
+      llvm::ArrayRef<const Expr*> Indices;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      return TraverseStmt(
+          const_cast<Expr*>(utils::splitMethodCall(CE, Indices)));
     }
     bool TraverseCXXOperatorCallExpr(CXXOperatorCallExpr* CE) {
       return TraverseCallExpr(CE);

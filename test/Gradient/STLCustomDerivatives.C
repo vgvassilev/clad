@@ -323,7 +323,8 @@ struct Vec {
 };
 struct Grow {
   double e[3];
-  double& operator[](int i) { return e[i]; }
+  // Not `e[i]`: clad would read a pure element accessor directly.
+  double& operator[](int i) { return *(e + i); }
 };
 namespace clad {
 namespace custom_derivatives {
@@ -698,14 +699,11 @@ int main() {
 // CHECK-NEXT:     _b0[2] = x * x;
 // CHECK-NEXT:         std::array<double, 3> _d_b0 = {{.*}};
 // CHECK-NEXT:         const std::array<double, 3> b = _b0;
-// CHECK:              {{.*}}value_type [[T_BACK:_t[0-9]+]] = a.back();
-// CHECK-NEXT:         {{.*}}value_type [[T_FRONT:_t[0-9]+]] = b.front();
-// CHECK-NEXT:         {{.*}}value_type [[T_AT:_t[0-9]+]] = b.at(2);
-// CHECK-NEXT:         {
-// CHECK-NEXT:             _d_a.back() += 1 * [[T_AT]] * [[T_FRONT]];
-// CHECK:                  {{.*}}front_pullback(&b, [[T_BACK]] * 1 * [[T_AT]], &_d_b0);
+// Whether a.back() and b.front() are stored or read again depends on how the
+// standard library writes them: as a pure element accessor or not.
+// CHECK:                  {{.*}}front_pullback(&b, {{.*}}, &_d_b0);
 // CHECK-NEXT:             {{.*size_type|size_t}} _r0 = {{0U|0UL}};
-// CHECK-NEXT:             {{.*}}at_pullback(&b, 2, [[T_BACK]] * [[T_FRONT]] * 1, &_d_b0, &_r0);
+// CHECK-NEXT:             {{.*}}at_pullback(&b, 2, {{.*}}, &_d_b0, &_r0);
 // CHECK-NEXT:             {{.*size_type|size_t}} _r1 = {{0U|0UL}};
 // CHECK-NEXT:             {{.*}}operator_subscript_pullback(&b, 1, 1, &_d_b0, &_r1);
 // CHECK-NEXT:         }

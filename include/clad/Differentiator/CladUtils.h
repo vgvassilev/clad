@@ -640,14 +640,27 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// returns an element and does not modify the container. std::map, whose
     /// operator[] inserts, has no const operator[].
     bool hasElementAccessor(const clang::CXXRecordDecl* RD);
+    /// Whether \p MD only returns a reference to an element of a member array
+    /// of its object, or to a member of it, chosen by integral arguments. It
+    /// reads no other memory and writes nothing but its own parameters and
+    /// locals, like `T& operator()(int i, int j) { return m_a[i + j * N]; }`.
+    /// A call to it refers to the same element every time it is evaluated.
+    bool isPureElementAccessor(const clang::CXXMethodDecl* MD);
     /// Whether \p RD is classified as a contiguous container: whether
     /// clad::contiguous_container_check<RD>::value is true. Instantiating it
     /// checks a type classified so against what clad relies on.
     bool isClassifiedContiguous(clang::Sema& S, const clang::CXXRecordDecl* RD);
-    /// Whether \p E is `v[i]` on a class with an element accessor, where v
-    /// and i have no side effects. Such an expression refers to the same
-    /// element every time it is evaluated, like an array subscript.
+    /// Whether \p E is `v[i]` on a class with an element accessor, or a call
+    /// to a pure element accessor such as `m(i, j)` or `m.at(i)`, where the
+    /// object and the indices have no side effects. Such an expression refers
+    /// to the same element every time it is evaluated, like an array subscript.
     bool isPureElementAccess(const clang::Expr* E, const clang::ASTContext& C);
+    /// The object the method call \p CE is made on, with its other arguments
+    /// in \p Args: `m` and `i` in both `m.at(i)` and `m[i]`. Null if \p CE
+    /// does not call a method.
+    const clang::Expr*
+    splitMethodCall(const clang::CallExpr* CE,
+                    llvm::ArrayRef<const clang::Expr*>& Args);
 
     bool exprDependsOnVarDecl(const clang::Expr* E, const clang::VarDecl* VD);
 
