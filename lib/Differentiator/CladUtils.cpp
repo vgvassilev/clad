@@ -40,6 +40,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
 
@@ -1337,16 +1338,135 @@ namespace clad {
       return V && V->isInt() && V->getInt().getBoolValue();
     }
 
-    bool isPureElementAccess(const Expr* E, const ASTContext& C) {
-      const auto* OCE = dyn_cast<CXXOperatorCallExpr>(E->IgnoreParens());
-      if (!OCE || OCE->getOperator() != OO_Subscript)
+    namespace {
+    /// Walks the body of a method that may be a pure element accessor. What
+    /// it reads to pick the element must be its own parameters and locals or
+    /// constants: an adjoint object's members hold no indices, and a global
+    /// may change before the reverse sweep calls the accessor again.
+    class ElementAccessorChecker
+        : public RecursiveASTVisitor<ElementAccessorChecker> {
+      const FunctionDecl* m_Def;
+      const ASTContext& m_Context;
+      /// The members the method returns, or whose elements it returns.
+      llvm::SmallPtrSet<const MemberExpr*, 2> m_Returned;
+
+      /// Whether \p E designates a member of the object, or an element of a
+      /// member array: `m_a[i]`, `this->m_a[i][j]`. Not `m_p[i]` for a
+      /// pointer m_p, which reaches memory outside the object.
+      bool designatesMember(const Expr* E) {
+        E = E->IgnoreParenImpCasts();
+        if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+          const Expr* Base = ASE->getBase()->IgnoreParenImpCasts();
+          return Base->getType()->isArrayType() && designatesMember(Base);
+        }
+        const auto* ME = dyn_cast<MemberExpr>(E);
+        if (!ME || !isa<FieldDecl>(ME->getMemberDecl()) ||
+            !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()))
+          return false;
+        m_Returned.insert(ME);
+        return true;
+      }
+
+      /// Whether \p E names a parameter or a non-static local of the method.
+      bool isOwnVar(const Expr* E) const {
+        const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+        const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+        return VD && VD->getDeclContext() == m_Def && VD->hasLocalStorage();
+      }
+
+      bool fail() { return Pure = false; }
+
+    public:
+      bool Pure = true;
+      bool Returns = false;
+      ElementAccessorChecker(const FunctionDecl* Def)
+          : m_Def(Def), m_Context(Def->getASTContext()) {}
+
+      // What computing an index and returning an element is written with.
+      // Anything else, a call or a construction among them, may have an
+      // effect.
+      bool VisitStmt(Stmt* S) {
+        return isa<CompoundStmt, DeclStmt, IfStmt, NullStmt, ReturnStmt,
+                   DeclRefExpr, MemberExpr, CXXThisExpr, ArraySubscriptExpr,
+                   IntegerLiteral, CharacterLiteral, CXXBoolLiteralExpr,
+                   ParenExpr, ImplicitCastExpr, CStyleCastExpr,
+                   CXXStaticCastExpr, CXXFunctionalCastExpr, UnaryOperator,
+                   BinaryOperator, ConditionalOperator, ConstantExpr,
+                   SubstNonTypeTemplateParmExpr, UnaryExprOrTypeTraitExpr>(S) ||
+               fail();
+      }
+      bool VisitUnaryOperator(UnaryOperator* UO) {
+        return !UO->isIncrementDecrementOp() || isOwnVar(UO->getSubExpr()) ||
+               fail();
+      }
+      bool VisitBinaryOperator(BinaryOperator* BO) {
+        return !BO->isAssignmentOp() || isOwnVar(BO->getLHS()) || fail();
+      }
+      // A return is visited before what it returns, so the members it
+      // returns are known when the walk reaches them.
+      bool VisitReturnStmt(ReturnStmt* RS) {
+        Returns = true;
+        return (RS->getRetValue() && designatesMember(RS->getRetValue())) ||
+               fail();
+      }
+      bool VisitMemberExpr(MemberExpr* ME) {
+        return m_Returned.contains(ME) || fail();
+      }
+      bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+        const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
+        return !VD || isOwnVar(DRE) ||
+               VD->isUsableInConstantExpressions(m_Context) || fail();
+      }
+    };
+    } // namespace
+
+    bool isPureElementAccessor(const CXXMethodDecl* MD) {
+      // A conversion is named by its type, not chosen by arguments.
+      if (!MD || !MD->isInstance() || MD->isVirtual() || !MD->hasBody() ||
+          isa<CXXConversionDecl>(MD) ||
+          !MD->getReturnType()->isLValueReferenceType() ||
+          MD->getReturnType().getNonReferenceType()->isRecordType() ||
+          llvm::any_of(MD->parameters(), [](const ParmVarDecl* P) {
+            return !P->getType()->isIntegralOrEnumerationType();
+          }))
         return false;
-      const auto* MD = dyn_cast_or_null<CXXMethodDecl>(OCE->getDirectCallee());
-      return MD && MD->getReturnType()->isLValueReferenceType() &&
-             hasElementAccessor(MD->getParent()) &&
-             llvm::none_of(OCE->arguments(), [&C](const Expr* A) {
-               return A->HasSideEffects(C);
-             });
+      const FunctionDecl* Def = nullptr;
+      const Stmt* Body = MD->getBody(Def);
+      ElementAccessorChecker Check(Def);
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      Check.TraverseStmt(const_cast<Stmt*>(Body));
+      return Check.Pure && Check.Returns;
+    }
+
+    const Expr* splitMethodCall(const CallExpr* CE,
+                                llvm::ArrayRef<const Expr*>& Args) {
+      Args = llvm::ArrayRef<const Expr*>(CE->getArgs(), CE->getNumArgs());
+      if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE))
+        return MCE->getImplicitObjectArgument();
+      const auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE);
+      if (!OCE || !isa_and_nonnull<CXXMethodDecl>(OCE->getDirectCallee()))
+        return nullptr;
+      Args = Args.drop_front();
+      return OCE->getArg(0);
+    }
+
+    bool isPureElementAccess(const Expr* E, const ASTContext& C) {
+      const auto* CE = dyn_cast<CallExpr>(E->IgnoreParens());
+      llvm::ArrayRef<const Expr*> Args;
+      const Expr* Obj = CE ? splitMethodCall(CE, Args) : nullptr;
+      if (!Obj)
+        return false;
+      const auto* MD = cast<CXXMethodDecl>(CE->getDirectCallee());
+      const auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE);
+      bool Accessor = isPureElementAccessor(MD) ||
+                      (OCE && OCE->getOperator() == OO_Subscript &&
+                       MD->getReturnType()->isLValueReferenceType() &&
+                       hasElementAccessor(MD->getParent()));
+      auto HasSideEffects = [&C](const Expr* A) {
+        return A->HasSideEffects(C);
+      };
+      return Accessor && !HasSideEffects(Obj) &&
+             llvm::none_of(Args, HasSideEffects);
     }
 
     bool isCopyable(const clang::CXXRecordDecl* RD) {
@@ -2955,11 +3075,11 @@ namespace clad {
     bool ShouldRecompute(const Expr* E, const ASTContext& C) {
       // Reading `v[i]` again costs what reading `a[i]` does.
       if (isPureElementAccess(E->IgnoreParenImpCasts(), C)) {
-        const auto* CE = cast<CallExpr>(E->IgnoreParenImpCasts());
-        const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE);
+        llvm::ArrayRef<const Expr*> Indices;
+        const Expr* Obj =
+            splitMethodCall(cast<CallExpr>(E->IgnoreParenImpCasts()), Indices);
         auto Recompute = [&C](const Expr* A) { return ShouldRecompute(A, C); };
-        return (!MCE || Recompute(MCE->getImplicitObjectArgument())) &&
-               llvm::all_of(CE->arguments(), Recompute);
+        return Recompute(Obj) && llvm::all_of(Indices, Recompute);
       }
       return !(utils::ContainsFunctionCalls(E) || E->HasSideEffects(C)) ||
              isCUDABuiltInIndex(E);

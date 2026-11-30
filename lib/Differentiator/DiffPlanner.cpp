@@ -52,6 +52,7 @@
 #include "clang/Sema/SemaDiagnostic.h"
 #include "clang/Sema/TemplateDeduction.h"
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -2332,12 +2333,15 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     std::function<void(const Stmt*)> walk = [&](const Stmt* S) {
       if (!S)
         return;
-      const auto* OCE = dyn_cast<CXXOperatorCallExpr>(S);
-      const auto* MD =
-          OCE && OCE->getOperator() == OO_Subscript
-              ? dyn_cast_or_null<CXXMethodDecl>(OCE->getDirectCallee())
-              : nullptr;
-      if (MD) {
+      const auto* CE = dyn_cast<CallExpr>(S);
+      llvm::ArrayRef<const Expr*> Args;
+      const auto* MD = CE && utils::splitMethodCall(CE, Args)
+                           ? cast<CXXMethodDecl>(CE->getDirectCallee())
+                           : nullptr;
+      const auto* OCE = dyn_cast_or_null<CXXOperatorCallExpr>(CE);
+      bool Subscript = OCE && OCE->getOperator() == OO_Subscript;
+      bool Pure = MD && utils::isPureElementAccessor(MD);
+      if (Subscript || Pure) {
         auto Known = m_ElidedAccessors.find(MD);
         if (Known == m_ElidedAccessors.end()) {
           DiffRequest Forw;
@@ -2345,13 +2349,25 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           Forw.BaseFunctionName = utils::ComputeEffectiveFnName(MD);
           Forw.Mode = DiffMode::reverse_mode_forward_pass;
           // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-          Forw.CallContext = const_cast<CXXOperatorCallExpr*>(OCE);
-          bool Elided = LookupCustomDerivativeDecl(Forw) &&
-                        isElidableReverseForw(Forw.CustomDerivative);
+          Forw.CallContext = const_cast<CallExpr*>(CE);
+          DiffRequest Pullback = Forw;
+          Pullback.Mode = DiffMode::pullback;
+          // A derivative the user wrote decides. Without one, a pure element
+          // accessor needs no reverse_forw either: called on the adjoint
+          // object, it gives the adjoint of the element.
+          bool OwnForw = false;
+          bool OwnPullback = false;
+          bool Elided = false;
+          if (LookupCustomDerivativeDecl(Forw, &OwnForw))
+            Elided = isElidableReverseForw(Forw.CustomDerivative);
+          else if (Pure)
+            Elided = !OwnForw &&
+                     !LookupCustomDerivativeDecl(Pullback, &OwnPullback) &&
+                     !OwnPullback;
           Known = m_ElidedAccessors.insert({MD, Elided}).first;
         }
         if (Known->second)
-          request.ElementAccesses.insert(OCE);
+          request.ElementAccesses.insert(CE);
       }
       const auto* MCE = dyn_cast<CXXMemberCallExpr>(S);
       const CXXRecordDecl* RD = MCE ? MCE->getRecordDecl() : nullptr;

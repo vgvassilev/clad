@@ -12,7 +12,9 @@
 
 struct M {
   double m[2];
-  double& at(int i) { return m[i]; }
+  // Not `m[i]`: clad reads a call to such a pure element accessor directly,
+  // with no reference to return.
+  double& at(int i) { return *(m + i); }
 };
 
 double f(double x, double c) {

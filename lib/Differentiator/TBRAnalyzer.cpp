@@ -25,6 +25,7 @@
 #include "clad/Differentiator/Compatibility.h"
 #include "clad/Differentiator/DiffPlanner.h"
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -639,6 +640,29 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
     resetMode();
     return false;
   }
+  // `v[i]` through an element accessor whose derivative accesses the element
+  // directly, or `m(i, j)` and `m.at(i)` through a pure element accessor, is
+  // an element access, like `a[i]`.
+  llvm::ArrayRef<const Expr*> Indices;
+  const Expr* Obj = m_Request->ElementAccesses.count(CE)
+                        ? utils::splitMethodCall(CE, Indices)
+                        : nullptr;
+  // splitMethodCall finds an object only for a call to a method.
+  const auto* Accessor = Obj ? cast<CXXMethodDecl>(FD) : nullptr;
+  if (Accessor && (utils::hasElementAccessor(Accessor->getParent()) ||
+                   utils::isPureElementAccessor(Accessor))) {
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
+    setMode(/*mode=*/0);
+    TraverseStmt(const_cast<Expr*>(Obj));
+    resetMode();
+    setIsRequired(CE);
+    setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
+    for (const Expr* Index : Indices)
+      TraverseStmt(const_cast<Expr*>(Index));
+    resetMode();
+    // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
+    return false;
+  }
   if (FD->getCanonicalDecl() == m_Function->getCanonicalDecl())
     m_CallsItself = true;
   // For a container classified as contiguous, data() refers to all elements,
@@ -783,20 +807,6 @@ bool TBRAnalyzer::TraverseCXXMemberCallExpr(clang::CXXMemberCallExpr* CE) {
 }
 
 bool TBRAnalyzer::TraverseCXXOperatorCallExpr(clang::CXXOperatorCallExpr* CE) {
-  // `v[i]` through an element accessor whose derivative accesses the element
-  // directly is an element access, like `a[i]`.
-  const auto* MD = dyn_cast_or_null<CXXMethodDecl>(CE->getDirectCallee());
-  if (MD && m_Request->ElementAccesses.count(CE) &&
-      utils::hasElementAccessor(MD->getParent())) {
-    setMode(/*mode=*/0);
-    TraverseStmt(CE->getArg(0));
-    resetMode();
-    setIsRequired(CE);
-    setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
-    TraverseStmt(CE->getArg(1));
-    resetMode();
-    return false;
-  }
   TBRAnalyzer::TraverseCallExpr(CE);
   return false;
 }
