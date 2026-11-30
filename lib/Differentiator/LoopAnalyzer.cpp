@@ -14,6 +14,7 @@
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/DenseMap.h"
@@ -303,6 +304,128 @@ static const DeclRefExpr* carriedRead(Stmt* Body, const VarDecl* IndVar) {
 }
 
 namespace {
+/// Collects the arguments a function passes its callback parameter, in
+/// the order it passes them, where that order is known when compiling.
+class UnrolledCallbacks {
+  const ASTContext& m_Context;
+  llvm::SmallVectorImpl<int64_t>& m_Args;
+  /// How many calls deep the walk is, against a callee that recurses
+  /// without end.
+  unsigned m_Depth = 0;
+
+  static bool refersTo(const Expr* E, const ParmVarDecl* F) {
+    const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreImplicit());
+    return DRE && DRE->getDecl() == F;
+  }
+
+  /// A call that uses F: one to F with a constant, or one passing F on to
+  /// a function, once and as it is.
+  bool walkCall(const CallExpr* CE, const ParmVarDecl* F) {
+    const auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE);
+    if (OCE && OCE->getOperator() == OO_Call && refersTo(CE->getArg(0), F)) {
+      Expr::EvalResult R;
+      bool Known = CE->getNumArgs() == 2 &&
+                   !utils::namesVar(CE->getArg(1), F) &&
+                   CE->getArg(1)->EvaluateAsInt(R, m_Context);
+      if (Known)
+        m_Args.push_back(R.Val.getInt().getExtValue());
+      return Known;
+    }
+    const FunctionDecl* Callee = CE->getDirectCallee();
+    bool OnlyArg = Callee && !isa<CXXMethodDecl>(Callee) &&
+                   !utils::namesVar(CE->getCallee(), F) && m_Depth < 1024;
+    const ParmVarDecl* Passed = nullptr;
+    for (unsigned I = 0, N = CE->getNumArgs(); I < N && OnlyArg; ++I) {
+      if (!utils::namesVar(CE->getArg(I), F))
+        continue;
+      OnlyArg =
+          !Passed && refersTo(CE->getArg(I), F) && I < Callee->getNumParams();
+      Passed = OnlyArg ? Callee->getParamDecl(I) : nullptr;
+    }
+    ++m_Depth;
+    bool Known = OnlyArg && Passed && walkFunction(Callee, Passed);
+    --m_Depth;
+    return Known;
+  }
+
+  /// Whether the calls \p S makes to F are known; \p Returned is set when
+  /// \p S returns, so that nothing after it runs. A return reached only
+  /// through `if constexpr` is decided when compiling; one inside a branch
+  /// decided when the function runs makes the count unknown.
+  bool walkStmt(const Stmt* S, const ParmVarDecl* F, bool& Returned) {
+    if (isa<ReturnStmt>(S)) {
+      Returned = true;
+      return !utils::namesVar(S, F);
+    }
+    if (const auto* CS = dyn_cast<CompoundStmt>(S)) {
+      bool Known = true;
+      for (const Stmt* Child : CS->body())
+        if (Known && !Returned)
+          Known = walkStmt(Child, F, Returned);
+      return Known;
+    }
+    // Only the branch an `if constexpr` takes is there to run, even
+    // where the other one is all that calls F.
+    const auto* IS = dyn_cast<IfStmt>(S);
+    if (IS && IS->isConstexpr()) {
+      bool Cond = false;
+      bool Known = !IS->getInit() &&
+                   IS->getCond()->EvaluateAsBooleanCondition(Cond, m_Context);
+      const Stmt* Taken = Cond ? IS->getThen() : IS->getElse();
+      return Known && (!Taken || walkStmt(Taken, F, Returned));
+    }
+    if (!utils::namesVar(S, F))
+      return !findEarlyExit(S);
+    const auto* E = dyn_cast<Expr>(S);
+    const auto* CE = E ? dyn_cast<CallExpr>(E->IgnoreImplicit()) : nullptr;
+    return CE && walkCall(CE, F);
+  }
+
+public:
+  UnrolledCallbacks(const ASTContext& C, llvm::SmallVectorImpl<int64_t>& Args)
+      : m_Context(C), m_Args(Args) {}
+
+  bool walkFunction(const FunctionDecl* FD, const ParmVarDecl* F) {
+    const FunctionDecl* Def = nullptr;
+    const Stmt* Body = FD->getBody(Def);
+    bool Returned = false;
+    // The parameter of the definition, where the declaration differs.
+    return Body && walkStmt(Body, Def->getParamDecl(F->getFunctionScopeIndex()),
+                            Returned);
+  }
+};
+} // namespace
+
+/// Whether the call \p CE runs the lambda \p LE it passes (GetCallbackLambda)
+/// once for each of Begin, Begin + 1, ..., End - 1, in that order, as a loop
+/// unrolled when compiling does:
+///
+///   template <int I, int N, class F> void unroll(const F& f) {
+///     if constexpr (I < N) { f(I); unroll<I + 1, N>(f); }
+///   }
+///
+/// The callee may only pass the lambda its arguments as constants, and reach
+/// those calls through `if constexpr` and calls it passes the lambda on to,
+/// not through branches or loops taken when it runs.
+static bool unrolledRange(const CallExpr* CE, const LambdaExpr* LE,
+                          int64_t& Begin, int64_t& End) {
+  const FunctionDecl* FD = CE->getDirectCallee();
+  unsigned Idx = 0;
+  while (utils::GetLambdaArg(CE->getArg(Idx)) != LE)
+    ++Idx;
+  llvm::SmallVector<int64_t, 16> Args;
+  UnrolledCallbacks Walk(FD->getASTContext(), Args);
+  if (Idx >= FD->getNumParams() ||
+      !Walk.walkFunction(FD, FD->getParamDecl(Idx)))
+    return false;
+  Begin = Args.empty() ? 0 : Args.front();
+  End = Begin + static_cast<int64_t>(Args.size());
+  return llvm::all_of(llvm::enumerate(Args), [Begin](const auto& A) {
+    return A.value() == Begin + static_cast<int64_t>(A.index());
+  });
+}
+
+namespace {
 /// Fills in what each `for` in a body is, in one walk.
 ///
 /// The chain of loops a statement sits in is what makes a nested loop's
@@ -439,6 +562,38 @@ public:
       }
     }
     return F;
+  }
+
+  /// A function template passed a lambda that it calls once for each index
+  /// of a range fixed when compiling, as an unrolled loop does, runs the
+  /// lambda's body as a counted loop runs its own, with a count known while
+  /// compiling. Not where the function can return before the call, nor where
+  /// the body leaves early or moves its index, as for a `for`.
+  bool VisitCallExpr(CallExpr* CE) {
+    const LambdaExpr* LE = utils::GetCallbackLambda(CE);
+    if (!LE)
+      return true;
+    const CXXMethodDecl* Op = LE->getCallOperator();
+    const ParmVarDecl* Index =
+        Op->getNumParams() == 1 ? Op->getParamDecl(0) : nullptr;
+    std::set<const VarDecl*> Written;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    utils::collectWrittenVars(const_cast<Stmt*>(Op->getBody()), Written);
+    int64_t Begin = 0;
+    int64_t End = 0;
+    LoopFacts F;
+    if (Index && Index->getType()->isIntegralOrEnumerationType() &&
+        !m_Request.hasEarlyReturns() && !findEarlyExit(Op->getBody()) &&
+        !Written.count(Index) && unrolledRange(CE, LE, Begin, End)) {
+      F.IndVar = Index;
+      F.OwnsIndVar = true;
+      F.BoundsAreStable = true;
+      F.InitIsNonNegative = Begin >= 0;
+      F.Start = Begin;
+      F.Count = End - Begin;
+    }
+    m_Out[Op->getBody()] = F;
+    return true;
   }
 
   bool TraverseForStmt(ForStmt* FS) {
