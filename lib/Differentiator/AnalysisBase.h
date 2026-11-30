@@ -268,8 +268,8 @@ protected:
 
   VarsData& getCurBlockVarsData() { return *m_BlockData[m_CurBlockID]; }
   /// Determines the set of all variables that the expression E depends on.
-  static void getDependencySet(const clang::Expr* E,
-                               std::set<const clang::VarDecl*>& vars);
+  void getDependencySet(const clang::Expr* E,
+                        std::set<const clang::VarDecl*>& vars);
 };
 
 } // namespace clad

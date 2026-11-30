@@ -1229,47 +1229,43 @@ int main() {
 // CHECK-NEXT:     int _d_j = 0;
 // CHECK-NEXT:     int j = 0;
 // CHECK-NEXT:     double _t0 = v[j];
-// CHECK-NEXT:     double _t1 = v[j];
-// CHECK-NEXT:     v[j] = x * _t1;
-// CHECK-NEXT:     double *_t2 = &g[j];
-// CHECK-NEXT:     double _t3 = *_t2;
-// CHECK-NEXT:     double _t4 = g[j];
-// CHECK-NEXT:     *_t2 = x * _t4;
-// CHECK-NEXT:     int _t5 = j;
+// CHECK-NEXT:     v[j] = x * v[j];
+// CHECK-NEXT:     double *_t1 = &g[j];
+// CHECK-NEXT:     double _t2 = *_t1;
+// CHECK-NEXT:     double _t3 = g[j];
+// CHECK-NEXT:     *_t1 = x * _t3;
+// CHECK-NEXT:     int _t4 = j;
 // CHECK-NEXT:     j = 2;
-// CHECK-NEXT:     double _t6 = v[j];
-// CHECK-NEXT:     double _t7 = v[j];
-// CHECK-NEXT:     v[j] = x * _t7;
-// CHECK-NEXT:     double _t9 = v[0];
-// CHECK-NEXT:     double _t8 = v[2];
+// CHECK-NEXT:     double _t5 = v[j];
+// CHECK-NEXT:     v[j] = x * v[j];
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_v[0] += 1 * _t8;
-// CHECK-NEXT:         _d_v[2] += _t9 * 1;
+// CHECK-NEXT:         _d_v[0] += 1 * v[2];
+// CHECK-NEXT:         _d_v[2] += v[0] * 1;
 // CHECK-NEXT:         _d_g[0] += 1;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         v[j] = _t6;
+// CHECK-NEXT:         v[j] = _t5;
 // CHECK-NEXT:         double _r_d2 = _d_v[j];
 // CHECK-NEXT:         _d_v[j] = 0.;
-// CHECK-NEXT:         *_d_x += _r_d2 * _t7;
+// CHECK-NEXT:         *_d_x += _r_d2 * v[j];
 // CHECK-NEXT:         _d_v[j] += x * _r_d2;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         j = _t5;
+// CHECK-NEXT:         j = _t4;
 // CHECK-NEXT:         _d_j = 0;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_t2 = _t3;
+// CHECK-NEXT:         *_t1 = _t2;
 // CHECK-NEXT:         double _r_d1 = _d_g[j];
 // CHECK-NEXT:         _d_g[j] = 0.;
-// CHECK-NEXT:         *_d_x += _r_d1 * _t4;
+// CHECK-NEXT:         *_d_x += _r_d1 * _t3;
 // CHECK-NEXT:         _d_g[j] += x * _r_d1;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         v[j] = _t0;
 // CHECK-NEXT:         double _r_d0 = _d_v[j];
 // CHECK-NEXT:         _d_v[j] = 0.;
-// CHECK-NEXT:         *_d_x += _r_d0 * _t1;
+// CHECK-NEXT:         *_d_x += _r_d0 * v[j];
 // CHECK-NEXT:         _d_v[j] += x * _r_d0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }

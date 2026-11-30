@@ -2953,6 +2953,14 @@ namespace clad {
     }
 
     bool ShouldRecompute(const Expr* E, const ASTContext& C) {
+      // Reading `v[i]` again costs what reading `a[i]` does.
+      if (isPureElementAccess(E->IgnoreParenImpCasts(), C)) {
+        const auto* CE = cast<CallExpr>(E->IgnoreParenImpCasts());
+        const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE);
+        auto Recompute = [&C](const Expr* A) { return ShouldRecompute(A, C); };
+        return (!MCE || Recompute(MCE->getImplicitObjectArgument())) &&
+               llvm::all_of(CE->arguments(), Recompute);
+      }
       return !(utils::ContainsFunctionCalls(E) || E->HasSideEffects(C)) ||
              isCUDABuiltInIndex(E);
     }
