@@ -631,11 +631,14 @@ void InitTimers();
           break;
         case WrittenExtent::Kind::Range:
           llvm::outs() << "[0, ";
-          if (W.BoundIsParam)
+          if (W.BoundIsParam) {
             llvm::outs()
                 << FD->getParamDecl(W.BoundParamIdx)->getNameAsString();
-          else
+            if (W.BoundDivisor != 1)
+              llvm::outs() << " / " << W.BoundDivisor;
+          } else {
             llvm::outs() << W.BoundConst;
+          }
           llvm::outs() << ")";
           break;
         case WrittenExtent::Kind::Unknown:
