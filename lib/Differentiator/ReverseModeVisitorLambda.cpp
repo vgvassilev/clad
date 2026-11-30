@@ -7,6 +7,8 @@
 
 #include "clad/Differentiator/ReverseModeVisitor.h"
 
+#include "ConstantFolder.h"
+#include "LoopAnalyzer.h"
 #include "LoopScope.h"
 
 #include "clad/Differentiator/CladUtils.h"
@@ -124,14 +126,25 @@ StmtDiff ReverseModeVisitor::DifferentiateCallbackCall(const CallExpr* CE,
   if (diagnoseUnsupportedCallback(CE, LE))
     return {};
   const CXXMethodDecl* CallOp = LE->getCallOperator();
+  // Where the callee runs the lambda for a range of indices fixed when
+  // compiling, the loop analysis counts the calls as it counts a `for`: the
+  // reverse sweep runs as many times and works each index out again, and
+  // what the body stores takes a slot by the index (see MakeCladTapeFor).
+  const LoopFacts& Facts = m_DiffReq.getLoopFacts(CallOp->getBody());
+  bool Counted = Facts.IndVar != nullptr;
+  QualType CountTy = m_Context.getSizeType();
+  Expr* TripCount =
+      Counted
+          ? ConstantFolder::synthesizeLiteral(CountTy, m_Context, Facts.Count)
+          : nullptr;
 
   beginBlock(direction::reverse);
-  LoopCounter loopCounter(*this);
+  LoopCounter loopCounter(*this, TripCount, Counted ? CountTy : QualType());
   ScopeRAII callScope(*this, Scope::DeclScope | Scope::ControlScope |
                                  Scope::BreakScope | Scope::ContinueScope);
   LoopScope Loop(*this);
   Loop.Tapes = true;
-  Loop.Facts = &m_DiffReq.getLoopFacts(CallOp->getBody());
+  Loop.Facts = &Facts;
   llvm::SaveAndRestore<Expr*> SaveCurrentBreakFlagExpr(m_CurrentBreakFlagExpr);
   m_CurrentBreakFlagExpr = nullptr;
   llvm::SaveAndRestore<llvm::SmallVector<Expr*, 4>> SaveLoopAdjointIterators(
@@ -149,11 +162,14 @@ StmtDiff ReverseModeVisitor::DifferentiateCallbackCall(const CallExpr* CE,
     AddToGlobalBlock(BuildDeclStmt(VD));
     m_DeclReplacements[PVD] = VD;
     ParamVars.push_back(VD);
-    ParamStores.push_back(StoreAndRestore(BuildDeclRef(VD)));
+    if (!Counted)
+      ParamStores.push_back(StoreAndRestore(BuildDeclRef(VD)));
   }
+  if (Counted)
+    Loop.Index = ParamVars.front();
   StmtDiff BodyDiff = DifferentiateLoopBody(
       CallOp->getBody(), loopCounter, /*condVarDiff=*/nullptr,
-      /*forLoopIncDiff=*/nullptr, /*isForLoop=*/false, LE->getBeginLoc());
+      /*forLoopIncDiff=*/nullptr, /*isForLoop=*/Counted, LE->getBeginLoc());
   for (const ParmVarDecl* PVD : CallOp->parameters())
     m_DeclReplacements.erase(PVD);
   // The reverse sweep runs in the derivative, where what the lambda captured
@@ -166,7 +182,8 @@ StmtDiff ReverseModeVisitor::DifferentiateCallbackCall(const CallExpr* CE,
   Expr* Closure =
       buildCallbackClosure(LE, [&](llvm::ArrayRef<ParmVarDecl*> Params) {
         for (unsigned I = 0, N = ParamVars.size(); I < N; ++I) {
-          addToCurrentBlock(ParamStores[I].getStmt(), direction::forward);
+          if (!Counted)
+            addToCurrentBlock(ParamStores[I].getStmt(), direction::forward);
           addToCurrentBlock(BuildOp(BO_Assign, BuildDeclRef(ParamVars[I]),
                                     BuildDeclRef(Params[I])),
                             direction::forward);
@@ -176,6 +193,36 @@ StmtDiff ReverseModeVisitor::DifferentiateCallbackCall(const CallExpr* CE,
       });
 
   Expr* Call = buildCallWithCallback(CE, LE, Closure);
+
+  if (Counted) {
+    // for (_t0 = Count; _t0; _t0--) {
+    //   i = Start - 1 + _t0; <reverse sweep of the body>
+    // }
+    // A reverse block comes out last statement first.
+    beginBlock(direction::reverse);
+    addToCurrentBlock(BodyDiff.getStmt_dx(), direction::reverse);
+    QualType IndexTy = ParamVars.front()->getType();
+    Expr* Counter = m_Sema
+                        .BuildCStyleCastExpr(
+                            noLoc, m_Context.getTrivialTypeSourceInfo(IndexTy),
+                            noLoc, loopCounter.cloneRef())
+                        .get();
+    addToCurrentBlock(BuildOp(BO_Assign, BuildDeclRef(ParamVars.front()),
+                              BuildOp(BO_Add,
+                                      ConstantFolder::synthesizeLiteral(
+                                          IndexTy, m_Context, Facts.Start - 1),
+                                      Counter)),
+                      direction::reverse);
+    CompoundStmt* RevBody = endBlock(direction::reverse);
+    Stmt* Reverse = new (m_Context) ForStmt(
+        m_Context, loopCounter.getCounterInit(),
+        loopCounter.getCounterConditionResult().get().second, nullptr,
+        loopCounter.getCounterDecrement(), RevBody, noLoc, noLoc, noLoc);
+    addToCurrentBlock(Reverse, direction::reverse);
+    Reverse = utils::unwrapIfSingleStmt(endBlock(direction::reverse));
+    addToCurrentBlock(Reverse, direction::reverse);
+    return StmtDiff(Call);
+  }
 
   // while (_t0) { <reverse sweep of the body>; _t0--; i = clad::pop(_t1); }
   // A reverse block comes out last statement first.

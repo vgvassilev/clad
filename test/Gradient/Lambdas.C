@@ -441,6 +441,22 @@ double f17(double x) {
   return a[0] + a[1];
 }
 
+// unroll<0, 2> calls the lambda with 0, then 1, so clad counts the calls as
+// the iterations of a loop: nothing is taped.
+// CHECK: void f17_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// Each call keeps the a[i] it overwrites in a slot of its own.
+// CHECK: unroll<0, 2>([&](int i0) {
+// CHECK-NEXT: i = i0;
+// CHECK-NEXT: [[SLOT:_t[0-9]+]][k][i] = a[i];
+// In the reverse sweep of each k, the calls run twice, with i = 1, then
+// i = 0, and restore a[i].
+// CHECK: for ({{_t[0-9]+}} = {{2U|2UL|2ULL}}; {{_t[0-9]+}}; {{_t[0-9]+}}--) {
+// CHECK-NEXT: --k;
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -1 + (int)[[COUNT]];
+// CHECK: a[i] = [[SLOT]][k][i];
+
 // The call is made again with the template arguments it wrote, and without
 // the arguments it left to their defaults.
 template <class T, class F> void eachT(const F& f, T n = 3) {
@@ -547,6 +563,134 @@ double f23(double x) {
 
 // CHECK: void scaledIf_pullback(const Pair &a, double s, Pair _d_y, Pair *_d_a, double *_d_s) {
 // CHECK: clad::push(_t{{[0-9]+}}, r);
+
+// The calls an unrolled loop makes to a lambda. Where clad can count them,
+// the reverse sweep is a loop that sets the index back down, and nothing is
+// taped. Where it cannot, each call pushes its index onto a tape.
+
+// Counted: a branch in the body takes its arm on each call.
+double unrollBranch(double x) {
+  double s = 0;
+  unroll<0, 2>([&](int i) {
+    if (i)
+      s += x * x;
+    else
+      s += x;
+  });
+  return s;
+}
+
+// CHECK: void unrollBranch_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -1 + (int)[[COUNT]];
+
+// Counted: the indices start at 1, so the reverse sweep sets i to 2, then 1.
+double unrollFromOne(double x) {
+  double s = 0;
+  unroll<1, 3>([&](int i) { s += x * x * i; });
+  return s;
+}
+
+// CHECK: void unrollFromOne_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = 0 + (int)[[COUNT]];
+
+// Counted: from -1, each call keeps what it overwrites in the slot of its
+// index less -1, and the reverse sweep sets i to 0, then -1.
+double unrollFromMinusOne(double x) {
+  double a[2] = {x, 1};
+  unroll<-1, 1>([&](int i) { a[i + 1] = a[i + 1] * x; });
+  return a[0] + a[1];
+}
+
+// CHECK: void unrollFromMinusOne_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: [[SLOT:_t[0-9]+]][i - -1] = a[i + 1];
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -2 + (int)[[COUNT]];
+// CHECK: a[i + 1] = [[SLOT]][i - -1];
+
+// Counted: the callee stops with a return that `if constexpr` chooses when
+// compiling.
+template <int I, int N, class F> void unrollRet(const F& f) {
+  if constexpr (I >= N)
+    return;
+  else {
+    f(I);
+    unrollRet<I + 1, N>(f);
+  }
+}
+
+double returnsInCallee(double x) {
+  double s = 0;
+  unrollRet<1, 3>([&](int i) { s += x * x * i; });
+  return s;
+}
+
+// CHECK: void returnsInCallee_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = 0 + (int)[[COUNT]];
+
+// Counted: an empty range makes no call, and the reverse sweep runs no time.
+double unrollNone(double x) {
+  double s = x;
+  unroll<0, 0>([&](int i) { s *= x; });
+  return s;
+}
+
+// CHECK: void unrollNone_grad(double x, double *_d_x) {
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{0U|0UL|0ULL}}; [[COUNT]]; [[COUNT]]--) {
+
+// Taped: the body changes its index, and the reverse sweep needs the value
+// it left.
+double movesIndex(double x) {
+  double s = 0;
+  unroll<0, 2>([&](int i) {
+    i = 2 * i + 1;
+    s += x * x * i;
+  });
+  return s;
+}
+
+// CHECK: void movesIndex_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
+
+// Taped: how many calls the callee makes is decided when it runs.
+template <int I, int N, class F> void unrollUntil(const F& f, int stop) {
+  if constexpr (I < N) {
+    if (I == stop)
+      return;
+    f(std::integral_constant<int, I>());
+    unrollUntil<I + 1, N>(f, stop);
+  }
+}
+
+double stopsAtRunTime(double x) {
+  double s = 0;
+  unrollUntil<0, 3>([&](int i) { s += x * (i + 1); }, 2);
+  return s;
+}
+
+// CHECK: void stopsAtRunTime_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
+
+// Taped: the indices 0 and 2 are not consecutive, so no loop counts them.
+template <class F> void evens(const F& f) {
+  f(0);
+  f(2);
+}
+
+double skipsIndex(double x) {
+  double s = 0;
+  evens([&](int i) { s += x * x * (i + 1); });
+  return s;
+}
+
+// CHECK: void skipsIndex_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
 
 int main() {
   auto df1 = clad::gradient(f1);
@@ -671,4 +815,44 @@ int main() {
   auto d_f23 = clad::gradient(f23);
   d_f23.execute(3, &di);
   printf("%.2f\n", di);                       // CHECK-EXEC: 2.00
+
+  // s = x + x^2: 1 + 2x
+  di = 0;
+  clad::gradient(unrollBranch).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 7.00
+
+  // s = x^2 (1 + 2): 6x
+  di = 0;
+  clad::gradient(unrollFromOne).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 18.00
+
+  // a = {x^2, x}: 2x + 1
+  di = 0;
+  clad::gradient(unrollFromMinusOne).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 7.00
+
+  // s = x^2 (1 + 2): 6x
+  di = 0;
+  clad::gradient(returnsInCallee).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 18.00
+
+  // s = x: 1
+  di = 0;
+  clad::gradient(unrollNone).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 1.00
+
+  // i becomes 1, then 3, so s = x^2 (1 + 3): 8x
+  di = 0;
+  clad::gradient(movesIndex).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
+
+  // stops before i = 2, so s = x (1 + 2): 3
+  di = 0;
+  clad::gradient(stopsAtRunTime).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
+
+  // s = x^2 (1 + 3): 8x
+  di = 0;
+  clad::gradient(skipsIndex).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
 }
