@@ -1525,6 +1525,25 @@ double fn38(double x) {
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
+// scale3 writes p[0, 3) and returns p. Nothing reads what it returns here, so
+// no reverse_forw is needed for it: the call's writes are recorded as a range
+// and the primal is called.
+double* scale3(double* p, double v) {
+  for (int i = 0; i < 3; ++i)
+    p[i] = p[i] * v;
+  return p;
+}
+double fn39(double x) {
+  double a[3] = {x, 2, 3};
+  scale3(a, x);
+  return a[0] + a[1];
+}
+
+// CHECK: void fn39_grad(double x, double *_d_x) {
+// CHECK-NOT: scale3_reverse_forw
+// CHECK: clad::record_range(_rec0, a, 3UL);
+// CHECK-NEXT: scale3(a, x);
+
 int main() {
   double result[7];
   float fresult[7];
@@ -1671,6 +1690,11 @@ int main() {
   double d38 = 0;
   clad::gradient(fn38).execute(2, &d38);
   printf("%.2f\n", d38); // CHECK-EXEC: 14.00
+
+  // x^2 + 2x
+  double d39 = 0;
+  clad::gradient(fn39).execute(3, &d39);
+  printf("%.2f\n", d39); // CHECK-EXEC: 8.00
 }
 
 double sq_defined_later(double x) {
