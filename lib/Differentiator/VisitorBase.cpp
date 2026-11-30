@@ -91,7 +91,8 @@ namespace clad {
     if (!S)
       return false;
     if (Expr* E = dyn_cast<Expr>(S)) {
-      if (isUnusedResult(E->IgnoreCasts()))
+      // A discarded value can still change state, as in (i++ + 1, rhs).
+      if (isUnusedResult(E->IgnoreCasts()) && !E->HasSideEffects(m_Context))
         return false;
     }
     block.push_back(S);
