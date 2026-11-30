@@ -2590,8 +2590,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       diagUnsupportedIndirectCalls(CE);
       return StmtDiff(Clone(CE));
     }
-    if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, CE))
-      return Visit(typed);
+    // A byte copy of floating-point data is differentiated as the element-wise
+    // copy it stands for. That call is not in the body; what the body does
+    // with the value is asked of the call that is.
+    const CallExpr* InBody = CE;
+    if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, CE)) {
+      CE = typed;
+      FD = typed->getDirectCallee();
+    }
     if (const LambdaExpr* LE = utils::GetCallbackLambda(CE))
       return DifferentiateCallbackCall(CE, LE);
 
@@ -2795,6 +2801,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // A callee allocating into a record argument must shape its adjoint too.
     bool needsForwPass = utils::returnsAdjoint(returnType) ||
                          utils::allocatesIntoRecordParam(FD);
+    // Nothing reads the result of a call made for what it writes, such as a
+    // memcpy, so nothing needs the adjoint a reverse_forw would return with
+    // it either.
+    bool resultUnused =
+        !dfdx() && utils::hasUnusedReturnValue(m_Context, InBody);
     bool hasStoredParams = false;
     // If the function has a single arg and does not return a reference or
     // take arg by reference, we can request a derivative w.r.t. to this arg
@@ -3396,9 +3407,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // The pullback of such a call does not re-execute the callee, so these
     // range records are the only restore.
     bool nonReplaying = m_DiffReq.NonReplayingCalls.count(CE) != 0;
+    // The tracker is taken for stored arguments, or for the adjoint a
+    // reverse_forw returns; where nothing reads that, its records are all it
+    // gives.
+    bool onlyForRecords = !utils::allocatesIntoRecordParam(FD) &&
+                          (!utils::returnsAdjoint(returnType) || resultUnused);
     if ((usingRestoreTracker || (nonReplaying && !m_RestoreTracker)) &&
-        !recordsAreDead && hasStoredParams && !needsForwPass &&
-        pullbackStateType.isNull() && !isMethodOperatorCall &&
+        !recordsAreDead && (hasStoredParams || needsForwPass) &&
+        onlyForRecords && pullbackStateType.isNull() && !isMethodOperatorCall &&
         !callerRestoresWrites) {
       llvm::ArrayRef<WrittenExtent> extents =
           pullbackRequest.getWrittenExtents();
@@ -3667,8 +3683,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         bool forwReturnsPair =
             forwRetTy->getAsCXXRecordDecl() &&
             forwRetTy->getAsCXXRecordDecl()->getName() == "ValueAndAdjoint";
-        if (!needsForwPass || !forwReturnsPair ||
-            (!dfdx() && utils::hasUnusedReturnValue(m_Context, CE))) {
+        if (!needsForwPass || !forwReturnsPair || resultUnused) {
           // The result is returned by value and its adjoint arrives through
           // dfdx(); like the plain call below, hand back a zero to start a
           // declaration's adjoint from, rather than leaving it uninitialized.
