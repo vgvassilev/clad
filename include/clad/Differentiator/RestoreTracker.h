@@ -193,6 +193,13 @@ public:
     m_cnt++;
   }
 
+  /// Stores the n elements of T at p. A device tracker records each.
+  template <typename T>
+  CUDA_HOST_DEVICE void store_range(const T* p, size_t n) {
+    for (size_t i = 0; i < n; ++i)
+      store(p[i]);
+  }
+
   // Newest first, so where records overlap the oldest snapshot wins.
   CUDA_HOST_DEVICE void restore() {
     for (size_t i = m_cnt; i-- > 0;)
@@ -316,6 +323,11 @@ public:
       return;
     }
     storeSlow(addr, sizeof(T));
+  }
+  /// Stores the n elements of T at p, in one record.
+  template <typename T> void store_range(const T* p, std::size_t n) {
+    if (n)
+      storeSlow((Address)p, n * sizeof(T));
   }
   // Set all stored addresses to the corresponding values bitwise. Keeps the
   // stored values: the reverse sweep restores the same state again after the
