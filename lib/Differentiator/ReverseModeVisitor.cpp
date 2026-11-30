@@ -3454,13 +3454,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             // in between would leave the record and its replays disagreeing
             // about how many elements there are. Read it once instead; inside
             // a loop that tapes it, so each iteration replays its own extent.
-            // A constant needs none of this.
-            if (auto val = arg->getIntegerConstantExpr(m_Context))
+            // A constant needs none of this. A bound counted in bytes is
+            // divided into elements.
+            uint64_t div = W.BoundDivisor;
+            if (auto val = arg->getIntegerConstantExpr(m_Context)) {
               bound = ConstantFolder::synthesizeLiteral(
-                  m_Context.UnsignedLongTy, m_Context, val->getZExtValue());
-            else
-              bound = GlobalStoreAndRef(Clone(arg), m_Context.UnsignedLongTy,
+                  m_Context.UnsignedLongTy, m_Context,
+                  val->getZExtValue() / div);
+            } else {
+              Expr* count = Clone(arg);
+              if (div != 1)
+                count = BuildOp(BO_Div, BuildParens(count),
+                                ConstantFolder::synthesizeLiteral(
+                                    m_Context.UnsignedLongTy, m_Context, div));
+              bound = GlobalStoreAndRef(count, m_Context.UnsignedLongTy,
                                         "_recn", /*force=*/true);
+            }
           } else if (!W.BoundIsParam)
             bound = ConstantFolder::synthesizeLiteral(m_Context.UnsignedLongTy,
                                                       m_Context, W.BoundConst);

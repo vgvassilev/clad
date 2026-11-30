@@ -45,6 +45,68 @@ void qtimesx(int d, const double* Qd, const double* x, double* out) {
 // CHECK-NEXT: written-extent: qtimesx: x = none
 // CHECK-NEXT: written-extent: qtimesx: out = [0, d)
 
+// A loop that counts down writes `out[i - 1]` for i from n down to 1, which
+// is [0, n) again.
+void countDown(int n, const double* x, double* out) {
+  for (int i = n; i > 0; --i)
+    out[i - 1] = x[i - 1];
+}
+// CHECK: written-extent: countDown: n = none
+// CHECK-NEXT: written-extent: countDown: x = none
+// CHECK-NEXT: written-extent: countDown: out = [0, n)
+
+// `out[i]` there reaches out[n], one past the end.
+void countDownPast(int n, double* out) {
+  int i;
+  for (i = n; 0 < i; i--)
+    out[i] = 0;
+}
+// CHECK: written-extent: countDownPast: n = none
+// CHECK-NEXT: written-extent: countDownPast: out = unknown
+
+// A count of bytes kept in a local bounds a count of elements, which a call
+// site works out from the bytes it passed.
+void copyBytes(unsigned long bytes, const double* x, double* out) {
+  unsigned long n = bytes / sizeof(double);
+  for (unsigned long i = 0; i < n; ++i)
+    out[i] = x[i];
+}
+// CHECK: written-extent: copyBytes: bytes = none
+// CHECK-NEXT: written-extent: copyBytes: x = none
+// CHECK-NEXT: written-extent: copyBytes: out = [0, bytes / 8)
+
+// Not where the local changes after it is set: the caller could not work the
+// count out from what it passed.
+void copyBytesMoved(unsigned long bytes, const double* x, double* out) {
+  unsigned long n = bytes / sizeof(double);
+  n = n / 2;
+  for (unsigned long i = 0; i < n; ++i)
+    out[i] = x[i];
+}
+// CHECK: written-extent: copyBytesMoved: bytes = none
+// CHECK-NEXT: written-extent: copyBytesMoved: x = none
+// CHECK-NEXT: written-extent: copyBytesMoved: out = unknown
+
+// Nor where the parameter it is made from changes, nor where the local is
+// static and so set by the first call only.
+void copyBytesParamMoved(unsigned long bytes, const double* x, double* out) {
+  unsigned long n = bytes / sizeof(double);
+  bytes = 0;
+  for (unsigned long i = 0; i < n; ++i)
+    out[i] = x[i];
+}
+void copyBytesStatic(unsigned long bytes, const double* x, double* out) {
+  static unsigned long n = bytes / sizeof(double);
+  for (unsigned long i = 0; i < n; ++i)
+    out[i] = x[i];
+}
+// CHECK: written-extent: copyBytesParamMoved: bytes = none
+// CHECK-NEXT: written-extent: copyBytesParamMoved: x = none
+// CHECK-NEXT: written-extent: copyBytesParamMoved: out = unknown
+// CHECK: written-extent: copyBytesStatic: bytes = none
+// CHECK-NEXT: written-extent: copyBytesStatic: x = none
+// CHECK-NEXT: written-extent: copyBytesStatic: out = unknown
+
 // Two different constant offsets do not describe one range. Every run writes
 // v[2], so v has three elements, and the prefix up to v[2] is a range:
 // putting back v[1], which nothing writes, leaves it as it was.
@@ -303,6 +365,13 @@ double f(double a) {
   double o2[4] = {0, 0, 0, 0};
   subtract(4, x, y, o);
   qtimesx(4, x, y, o2);
+  countDown(4, x, o2);
+  countDownPast(3, o2);
+  int n = 4;
+  copyBytes(n * sizeof(double), x, o2);
+  copyBytesMoved(n * sizeof(double), x, o2);
+  copyBytesParamMoved(n * sizeof(double), x, o2);
+  copyBytesStatic(n * sizeof(double), x, o2);
   constIdx(o);
   condIdx(a > 0, o);
   fixedLoop(o);

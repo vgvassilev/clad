@@ -144,6 +144,9 @@ struct WrittenExtent {
   unsigned BoundParamIdx = 0;
   /// For Kind::Range without BoundIsParam: the constant bound.
   std::uint64_t BoundConst = 0;
+  /// For Kind::Range with BoundIsParam: what the parameter is divided by, as
+  /// a count of bytes is by the size of an element.
+  std::uint64_t BoundDivisor = 1;
 
   [[nodiscard]] bool isProven() const { return K != Kind::Unknown; }
 };

@@ -675,6 +675,9 @@ class ExtentVisitor : public RecursiveASTVisitor<ExtentVisitor> {
   /// A local the function never writes again, as an affine form of the loop
   /// indices around its declaration, which are still around every use of it.
   llvm::DenseMap<const VarDecl*, AffineIndex> m_LocalForms;
+  /// The enclosing loops that count their index down to zero, as
+  /// `for (i = B; i > 0; --i)` does, with each one's start B.
+  llvm::SmallVector<std::pair<const VarDecl*, const Expr*>, 2> m_CountDowns;
   /// Per parameter, one past the last element every complete run writes, by
   /// a statement of the body itself ahead of anything that may leave early:
   /// the elements below it exist.
@@ -770,11 +773,88 @@ public:
   bool TraverseForStmt(ForStmt* FS) {
     bool Entered = !breaksShape(FS) && m_Loops.enter(FS);
     bool Ranged = Entered && pushIndexRange(FS);
+    const Expr* Start = nullptr;
+    const VarDecl* Down = Entered ? nullptr : countsDown(FS, Start);
+    if (Down)
+      m_CountDowns.push_back({Down, Start});
     bool res = RecursiveASTVisitor::TraverseForStmt(FS);
+    if (Down)
+      m_CountDowns.pop_back();
     if (Ranged)
       m_Ranges.pop_back();
     m_Loops.leave(Entered);
     return res;
+  }
+
+  // FIXME: Each shape this walk proves is a rule of its own: `p[i]` over a
+  // loop that counts up, `p[i - 1]` over one that counts down, a bound that
+  // is a parameter divided by a constant. One symbolic form would cover them
+  // and more, such as `p[2 * i]` or `p[n - 1 - i]`: read a subscript as a
+  // sum of loop indices and by-value parameters with constant factors,
+  // divided by a constant if need be, take its least and greatest values
+  // over the bounds of the loops, and keep the bound in that form in
+  // WrittenExtent for a call site to fill in with its arguments. Loops that
+  // count down would then be recognised with those that count up, in
+  // recogniseCountedForLoop, and the reverse sweep could work out their
+  // trip counts too.
+  /// The index of \p FS when it counts down to zero, as in
+  /// `for (i = B; i > 0; --i)`, with B in \p Start. As for a counted loop,
+  /// the body may only read the index and may not leave early, and B has to
+  /// hold still for the whole call. The index then takes B, ..., 1.
+  const VarDecl* countsDown(const ForStmt* FS, const Expr*& Start) const {
+    const auto* Cond = dyn_cast_or_null<BinaryOperator>(FS->getCond());
+    const Expr* Index = nullptr;
+    const Expr* Zero = nullptr;
+    if (Cond && Cond->getOpcode() == BO_GT) { // i > 0
+      Index = Cond->getLHS();
+      Zero = Cond->getRHS();
+    } else if (Cond && Cond->getOpcode() == BO_LT) { // 0 < i
+      Index = Cond->getRHS();
+      Zero = Cond->getLHS();
+    }
+    const VarDecl* VD = Index ? namedVar(Index) : nullptr;
+    Expr::EvalResult R;
+    bool ToZero = VD && Zero && VD->getType()->isIntegerType() &&
+                  Zero->EvaluateAsInt(R, m_Context) && R.Val.getInt().isZero();
+    const auto* DS = dyn_cast_or_null<DeclStmt>(FS->getInit());
+    const auto* BO = dyn_cast_or_null<BinaryOperator>(FS->getInit());
+    if (ToZero && DS && DS->isSingleDecl() && DS->getSingleDecl() == VD)
+      Start = VD->getInit();
+    else if (ToZero && BO && BO->getOpcode() == BO_Assign &&
+             namedVar(BO->getLHS()) == VD)
+      Start = BO->getRHS();
+    const auto* Dec = dyn_cast_or_null<UnaryOperator>(FS->getInc());
+    const VarDecl* StartVD = Start ? namedVar(Start) : nullptr;
+    bool Shaped = ToZero && Start && Dec && Dec->isDecrementOp() &&
+                  namedVar(Dec->getSubExpr()) == VD &&
+                  ReadOnlyVars(FS->getBody()).onlyRead(VD) &&
+                  !findEarlyExit(FS->getBody()) &&
+                  (!StartVD || m_ReadOnly.onlyRead(StartVD));
+    return Shaped ? VD : nullptr;
+  }
+
+  /// The variable \p E names, if it is one.
+  static const VarDecl* namedVar(const Expr* E) {
+    const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+    return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  }
+
+  /// The start of the loop counting down that \p Idx is one below the index
+  /// of, as `i - 1` is: such a subscript takes B - 1, ..., 0, inside
+  /// [0, B). Null for any other subscript.
+  const Expr* countedDownFrom(const Expr* Idx) const {
+    const auto* BO = dyn_cast<BinaryOperator>(Idx);
+    const auto* One =
+        BO && BO->getOpcode() == BO_Sub
+            ? dyn_cast<IntegerLiteral>(BO->getRHS()->IgnoreParenImpCasts())
+            : nullptr;
+    if (!One || One->getValue() != 1)
+      return nullptr;
+    const VarDecl* VD = namedVar(BO->getLHS());
+    for (const auto& [Index, Start] : llvm::reverse(m_CountDowns))
+      if (Index == VD)
+        return Start;
+    return nullptr;
   }
 
   bool VisitVarDecl(VarDecl* VD) {
@@ -1065,7 +1145,9 @@ private:
 
   /// Records `[0, Bound)` in \p E when a call site can work Bound out for
   /// itself -- when it folds to a constant, or names a by-value parameter it
-  /// passed. Marks \p E BoundNotReadable otherwise, leaving it Unknown.
+  /// passed, directly or through a local that only its initialiser writes,
+  /// such as `n = bytes / sizeof(T)`. Marks \p E BoundNotReadable otherwise,
+  /// leaving it Unknown.
   void classifyBound(const Expr* B, WrittenExtent& E) const {
     E.Why = AnalysisMiss::BoundNotUsable;
     B = B->IgnoreParenImpCasts();
@@ -1085,17 +1167,38 @@ private:
       E.BoundConst = V.getZExtValue();
       return;
     }
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(B))
-      if (const auto* PVD = dyn_cast<ParmVarDecl>(DRE->getDecl())) {
-        auto it = m_ParamIdx.find(PVD);
-        // A reference parameter names storage a callee can change under us.
-        if (it == m_ParamIdx.end() || PVD->getType()->isReferenceType())
-          return;
-        E.K = WrittenExtent::Kind::Range;
-        E.Why = AnalysisMiss::None;
-        E.BoundIsParam = true;
-        E.BoundParamIdx = it->second;
+    uint64_t Divisor = 1;
+    const VarDecl* VD = namedVar(B);
+    if (VD && !isa<ParmVarDecl>(VD)) {
+      // A local stands for what initialised it while nothing else writes it,
+      // and so does the parameter that is made from.
+      const Expr* Init = VD->hasLocalStorage() && m_ReadOnly.onlyRead(VD)
+                             ? VD->getInit()
+                             : nullptr;
+      const auto* Div =
+          Init ? dyn_cast<BinaryOperator>(Init->IgnoreParenImpCasts())
+               : nullptr;
+      if (Div && Div->getOpcode() == BO_Div &&
+          Div->getRHS()->EvaluateAsInt(R, m_Context) &&
+          R.Val.getInt().isStrictlyPositive()) {
+        Divisor = R.Val.getInt().getZExtValue();
+        Init = Div->getLHS();
       }
+      VD = Init ? namedVar(Init) : nullptr;
+      if (VD && !m_ReadOnly.onlyRead(VD))
+        VD = nullptr;
+    }
+    if (const auto* PVD = dyn_cast_or_null<ParmVarDecl>(VD)) {
+      auto it = m_ParamIdx.find(PVD);
+      // A reference parameter names storage a callee can change under us.
+      if (it == m_ParamIdx.end() || PVD->getType()->isReferenceType())
+        return;
+      E.K = WrittenExtent::Kind::Range;
+      E.Why = AnalysisMiss::None;
+      E.BoundIsParam = true;
+      E.BoundParamIdx = it->second;
+      E.BoundDivisor = Divisor;
+    }
   }
 
   /// Widens the recorded extent for `Idx` so it also covers `New`. Two
@@ -1133,6 +1236,7 @@ private:
                                ? Cur.Offset == New.Offset
                                : Cur.BoundIsParam == New.BoundIsParam &&
                                      Cur.BoundParamIdx == New.BoundParamIdx &&
+                                     Cur.BoundDivisor == New.BoundDivisor &&
                                      Cur.BoundConst == New.BoundConst);
     if (same)
       return;
@@ -1234,6 +1338,10 @@ private:
         // be one with constant bounds, or a local computed from such.
         if (E.K == WrittenExtent::Kind::Unknown)
           classifyAffine(Idx, E);
+      } else if (const Expr* Start = countedDownFrom(Idx)) {
+        E.K = WrittenExtent::Kind::Unknown;
+        E.RefusedAt = Idx->getBeginLoc();
+        classifyBound(Start, E);
       } else if (!classifyAffine(Idx, E)) {
         E.K = WrittenExtent::Kind::Unknown;
         E.Why = AnalysisMiss::IndexNotUnderstood;
