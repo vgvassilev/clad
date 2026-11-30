@@ -402,6 +402,30 @@ double f16(double x, double y) {
 // CHECK-NEXT:         }
 // CHECK-NEXT: }
 
+// The loop around the call is still counted: the loop analysis sees what the
+// lambda writes, as it sees what any statement in the loop writes.
+double f27(double x) {
+  double s = 0;
+  for (int k = 0; k < 3; ++k)
+    each(2, [&](int i) { s += x * (i + k); });
+  return s;
+}
+
+// CHECK: void f27_grad(double x, double *_d_x) {
+// CHECK: for (_t{{[0-9]+}} = 3U; _t{{[0-9]+}}; _t{{[0-9]+}}--) {
+
+// A lambda that moves the loop's index is seen to: that loop keeps a counter.
+double f29(double x) {
+  double s = 0;
+  for (int k = 0; k < 4; ++k)
+    each(1, [&](int) { s += x * k++; });
+  return s;
+}
+
+// CHECK: void f29_grad(double x, double *_d_x) {
+// CHECK: for (k = 0; k < 4; ++k) {
+// CHECK-NEXT: _t{{[0-9]+}}++;
+
 // AMReX's constexpr_for, called once per iteration of a loop.
 template <int I, int N, class F> void unroll(const F& f) {
   if constexpr (I < N) {
@@ -604,6 +628,14 @@ int main() {
   auto d_f16 = clad::gradient(f16);
   d_f16.execute(2, 1, &di, &dj);
   printf("%.2f %.2f\n", di, dj);              // CHECK-EXEC: 26.00 20.00
+
+  di = 0;
+  clad::gradient(f27).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 9.00
+
+  di = 0;
+  clad::gradient(f29).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 2.00
 
   di = 0;
   auto d_f17 = clad::gradient(f17);
