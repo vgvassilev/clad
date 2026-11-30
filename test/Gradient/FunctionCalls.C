@@ -999,9 +999,13 @@ double& nested(double* x, double y) {
   return x[1];
 }
 
+// mult writes x[0, 3), so nested_reverse_forw saves that range in its tracker
+// and calls mult itself; the second save finds the range already saved.
 // CHECK-NEXT: clad::ValueAndAdjoint<double &, double &> nested_reverse_forw(double *x, double y, double *_d_x, double _d_y, clad::restore_tracker &_tracker0) {
-// CHECK-NEXT:     mult_reverse_forw(x, y, _d_x, 0., _tracker0);
-// CHECK-NEXT:     mult_reverse_forw(x, 3, _d_x, 0, _tracker0);
+// CHECK-NEXT:     _tracker0.store_range(x, 3UL);
+// CHECK-NEXT:     mult(x, y);
+// CHECK-NEXT:     _tracker0.store_range(x, 3UL);
+// CHECK-NEXT:     mult(x, 3);
 // CHECK-NEXT:     return {x[1], _d_x[1]};
 // CHECK-NEXT: }
 

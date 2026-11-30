@@ -3385,7 +3385,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // those ranges replaces the tracker: one copy per buffer instead of an
     // address and a scan per element. Only where the tracker's records are the
     // sole reason to route through the reverse_forw, since the primal is then
-    // equivalent.
+    // equivalent. A reverse_forw records the ranges in its own tracker.
     struct RecordedRange {
       Expr* Buffer;  // the argument whose range is recorded
       Expr* Bound;   // how many elements, evaluated at this call site
@@ -3396,9 +3396,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // The pullback of such a call does not re-execute the callee, so these
     // range records are the only restore.
     bool nonReplaying = m_DiffReq.NonReplayingCalls.count(CE) != 0;
-    if ((usingRestoreTracker || nonReplaying) && !m_RestoreTracker &&
-        hasStoredParams && !needsForwPass && pullbackStateType.isNull() &&
-        !isMethodOperatorCall && !callerRestoresWrites) {
+    if ((usingRestoreTracker || (nonReplaying && !m_RestoreTracker)) &&
+        !recordsAreDead && hasStoredParams && !needsForwPass &&
+        pullbackStateType.isNull() && !isMethodOperatorCall &&
+        !callerRestoresWrites) {
       llvm::ArrayRef<WrittenExtent> extents =
           pullbackRequest.getWrittenExtents();
       // Empty where the loop analysis did not run, and there is then nothing
@@ -3485,7 +3486,15 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // ValueAndAdjoint is unused: those bodies only replay the primal.
     // Recording the ranges replaces what the reverse_forw was carrying, so the
     // primal is enough here too.
-    if (useRangeRecords) {
+    if (useRangeRecords && m_RestoreTracker) {
+      for (const RecordedRange& R : recordedRanges) {
+        llvm::SmallVector<Expr*, 2> args{CloneNode(R.Buffer),
+                                         CloneNode(R.Bound)};
+        addToCurrentBlock(BuildCallExprToMemFn(CloneNode(m_RestoreTracker),
+                                               "store_range", args),
+                          direction::forward);
+      }
+    } else if (useRangeRecords) {
       llvm::SmallVector<Stmt*, 4> peeksBefore;
       llvm::SmallVector<Stmt*, 8> peeksAfter;
       for (const RecordedRange& R : recordedRanges) {
