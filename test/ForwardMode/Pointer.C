@@ -268,6 +268,58 @@ double fn12(double x) {
 // CHECK-NEXT:     return _d_c.v * x + _t1 * _d_x;
 // CHECK-NEXT: }
 
+// A read through a pointer that the same expression steps is an operand of
+// the product rule: it is stored, so that the pointer steps once.
+double fn13(double x) {
+  double v[4] = {x, 2 * x, 3 * x, 4 * x};
+  double* p = v;
+  double s = 0;
+  for (int i = 0; i < 2; ++i)
+    s += *p++ * x;
+  return s;
+}
+
+// CHECK: double fn13_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_v[4] = {_d_x, 2 * _d_x, 3 * _d_x, 4 * _d_x};
+// CHECK-NEXT:     double v[4] = {x, 2 * x, 3 * x, 4 * x};
+// CHECK-NEXT:     double *_d_p = _d_v;
+// CHECK-NEXT:     double *p = v;
+// CHECK-NEXT:     double _d_s = 0;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int _d_i = 0;
+// CHECK-NEXT:         for (int i = 0; i < 2; ++i) {
+// CHECK-NEXT:             double *_t0 = _d_p++;
+// CHECK-NEXT:             double &_t1 = *p++;
+// CHECK-NEXT:             _d_s += *_t0 * x + _t1 * _d_x;
+// CHECK-NEXT:             s += _t1 * x;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return _d_s;
+// CHECK-NEXT: }
+
+// The same for the quotient rule and a pre-increment.
+double fn14(double x) {
+  double v[2] = {x, 3 * x};
+  double* p = v;
+  double s = *++p / x;
+  return s * *p;
+}
+
+// CHECK: double fn14_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_v[2] = {_d_x, 3 * _d_x};
+// CHECK-NEXT:     double v[2] = {x, 3 * x};
+// CHECK-NEXT:     double *_d_p = _d_v;
+// CHECK-NEXT:     double *p = v;
+// CHECK-NEXT:     double *&_t0 = ++_d_p;
+// CHECK-NEXT:     double &_t1 = *++p;
+// CHECK-NEXT:     double _d_s = (*_t0 * x - _t1 * _d_x) / (x * x);
+// CHECK-NEXT:     double s = _t1 / x;
+// CHECK-NEXT:     return _d_s * *p + s * *_d_p;
+// CHECK-NEXT: }
+
 int main() {
   INIT_DIFFERENTIATE(fn1, "i");
   INIT_DIFFERENTIATE(fn2, "i");
@@ -304,4 +356,10 @@ int main() {
 
   INIT_DIFFERENTIATE(fn12, "x");
   TEST_DIFFERENTIATE(fn12, 3); // CHECK-EXEC: {27.00}
+
+  INIT_DIFFERENTIATE(fn13, "x");
+  TEST_DIFFERENTIATE(fn13, 3); // CHECK-EXEC: {18.00}
+
+  INIT_DIFFERENTIATE(fn14, "x");
+  TEST_DIFFERENTIATE(fn14, 3); // CHECK-EXEC: {9.00}
 }

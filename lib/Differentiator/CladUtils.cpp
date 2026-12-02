@@ -1191,6 +1191,17 @@ namespace clad {
         auto OpKind = UO->getOpcode();
         if (OpKind == UO_Plus || OpKind == UO_Minus)
           return UsefulToStore(UO->getSubExpr());
+        // A read through a pointer that the same expression steps, such as
+        // `*p++` or `*(p += 1)`, must be evaluated once: a copy of it would
+        // step the pointer again.
+        if (OpKind == UO_Deref) {
+          const Expr* Ptr = UO->getSubExpr()->IgnoreParenImpCasts();
+          if (const auto* PtrUO = dyn_cast<UnaryOperator>(Ptr))
+            return PtrUO->isIncrementDecrementOp();
+          if (const auto* PtrBO = dyn_cast<BinaryOperator>(Ptr))
+            return PtrBO->isAssignmentOp();
+          return false;
+        }
         return UO->isIncrementDecrementOp();
       }
       if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E))
