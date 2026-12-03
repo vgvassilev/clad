@@ -12,6 +12,7 @@
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -349,24 +350,203 @@ static bool onlyInStores(const Stmt* S, const ParmVarDecl* P,
   });
 }
 
-/// Adds to \p Dead the stores `p[i] = e;` of a pullback into a restrict
-/// pointer parameter p whose values nothing reads: p appears only in such
-/// stores and as terms of their sums. The pullback's reverse sweep does not
-/// read p, and its caller restores what the call wrote where it reads it.
+/// \p P if it is a pointer to numbers, as `double* p` or `const double* p`.
+static const ParmVarDecl* numberPointerParamDecl(const ParmVarDecl* P) {
+  return P && P->getType()->isPointerType() &&
+                 P->getType()->getPointeeType()->isArithmeticType()
+             ? P
+             : nullptr;
+}
+
+/// The pointer parameter to numbers \p E names.
+static const ParmVarDecl* numberPointerParam(const Expr* E) {
+  const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+  return numberPointerParamDecl(DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl())
+                                    : nullptr);
+}
+
+/// One that the function may store through.
+static bool isOutputParam(const ParmVarDecl* P) {
+  return P && !P->getType()->getPointeeType().isConstQualified();
+}
+
+/// The pointer parameter to numbers whose element \p E is, as `p[i]` or
+/// `*p`, and the index, null for `*p`.
+static const ParmVarDecl* elementOf(const Expr* E, const Expr*& Idx) {
+  E = E->IgnoreParenImpCasts();
+  Idx = nullptr;
+  if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+    Idx = ASE->getIdx();
+    return numberPointerParam(ASE->getBase());
+  }
+  const auto* UO = dyn_cast<UnaryOperator>(E);
+  return UO && UO->getOpcode() == UO_Deref
+             ? numberPointerParam(UO->getSubExpr())
+             : nullptr;
+}
+
+namespace {
+/// Finds the stores of a function that touch memory only through its pointer
+/// parameters, as a copy does:
+///
+///   for (std::size_t i = 0; i < n; ++i)
+///     dst[i] = src[i];
+///
+/// Every store is `p[i] = e` with e a sum of elements `q[j]` and of terms
+/// that read no memory, and nothing else reads or writes memory: no pointer
+/// is used but to index it or to compare its address, and no reference, no
+/// global, no call. Whatever the parameters point to, and however it
+/// overlaps, the pullback then reads none of it: the reverse sweep of such a
+/// store adds adjoints without reading the elements.
+class OutputStoreFinder {
+  const FunctionDecl* m_Fn;
+  AnalysisMiss m_Why = AnalysisMiss::None;
+  SourceLocation m_At;
+
+  /// An implicit function, such as a defaulted assignment, has no location
+  /// of its own in its body: point at the function.
+  bool miss(AnalysisMiss M, const Stmt* S) {
+    m_Why = M;
+    m_At = S->getBeginLoc().isValid() ? S->getBeginLoc() : m_Fn->getLocation();
+    return false;
+  }
+
+  /// A term that reads memory only as an element of a pointer parameter.
+  bool isTerm(const Expr* E) {
+    E = E->IgnoreParenImpCasts();
+    if (const auto* BO = dyn_cast<BinaryOperator>(E))
+      if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub)
+        return isTerm(BO->getLHS()) && isTerm(BO->getRHS());
+    const Expr* Idx = nullptr;
+    if (elementOf(E, Idx))
+      return walk(Idx);
+    OutputStoreFinder Inner(m_Fn);
+    bool SideEffects = E->HasSideEffects(m_Fn->getASTContext());
+    if (!SideEffects && Inner.walk(E) && Inner.Stores.empty())
+      return true;
+    // A product, say, has a reverse sweep that reads its factors, and a call
+    // or a side effect is more than a value.
+    if (SideEffects || isa<BinaryOperator, CallExpr>(E) ||
+        Inner.m_Why == AnalysisMiss::None)
+      return miss(AnalysisMiss::StoredValueReadsMemory, E);
+    m_Why = Inner.m_Why;
+    m_At = Inner.m_At;
+    return false;
+  }
+
+public:
+  llvm::SmallVector<const Stmt*, 4> Stores;
+
+  explicit OutputStoreFinder(const FunctionDecl* Fn) : m_Fn(Fn) {}
+
+  /// \p IsStmt says that \p S is a statement of its own, which the forward
+  /// sweep can leave out: one of a block, the body of a loop or a branch of
+  /// an if.
+  bool walk(const Stmt* S, bool IsStmt = false) {
+    if (!S)
+      return true;
+    if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
+      const Expr* Idx = nullptr;
+      if (BO->getOpcode() == BO_Assign &&
+          isOutputParam(elementOf(BO->getLHS(), Idx))) {
+        if (!IsStmt)
+          return miss(AnalysisMiss::StoreInExpression, BO);
+        if (Idx && Idx->HasSideEffects(m_Fn->getASTContext()))
+          return miss(AnalysisMiss::IndexChangesState, Idx);
+        if (!walk(Idx) || !isTerm(BO->getRHS()))
+          return false;
+        Stores.push_back(BO);
+        return true;
+      }
+      // Two addresses compared, as a copy does to pick its direction.
+      if (BO->isComparisonOp() && numberPointerParam(BO->getLHS()) &&
+          numberPointerParam(BO->getRHS()))
+        return true;
+    }
+    // A pullback does not return the value.
+    if (const auto* RS = dyn_cast<ReturnStmt>(S))
+      if (RS->getRetValue() && numberPointerParam(RS->getRetValue()))
+        return true;
+    // The operand of sizeof is not evaluated.
+    if (isa<UnaryExprOrTypeTraitExpr>(S))
+      return true;
+    if (const auto* DRE = dyn_cast<DeclRefExpr>(S)) {
+      const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
+      if (isOutputParam(numberPointerParam(DRE)))
+        return miss(AnalysisMiss::OutputUsedOtherwise, DRE);
+      if (VD && (VD->getType()->isReferenceType() ||
+                 VD->getType()->isPointerType() || isGlobal(VD)))
+        return miss(AnalysisMiss::OtherMemoryRead, DRE);
+      return true;
+    }
+    const auto* UO = dyn_cast<UnaryOperator>(S);
+    const auto* ME = dyn_cast<MemberExpr>(S);
+    if (isa<CallExpr, CXXConstructExpr, CXXThisExpr, LambdaExpr>(S) ||
+        (UO && UO->getOpcode() == UO_Deref) || (ME && ME->isArrow()))
+      return miss(AnalysisMiss::OtherMemoryRead, S);
+    if (const auto* CS = dyn_cast<CompoundStmt>(S))
+      return llvm::all_of(CS->body(), [this](const Stmt* Child) {
+        return walk(Child, /*IsStmt=*/true);
+      });
+    const Stmt* Body = nullptr;
+    if (const auto* FS = dyn_cast<ForStmt>(S))
+      Body = FS->getBody();
+    else if (const auto* WS = dyn_cast<WhileStmt>(S))
+      Body = WS->getBody();
+    else if (const auto* DS = dyn_cast<DoStmt>(S))
+      Body = DS->getBody();
+    const auto* IS = dyn_cast<IfStmt>(S);
+    return llvm::all_of(S->children(), [&](const Stmt* Child) {
+      bool Own =
+          Child && (Child == Body ||
+                    (IS && (Child == IS->getThen() || Child == IS->getElse())));
+      return walk(Child, Own);
+    });
+  }
+
+  Proven<llvm::SmallVector<const Stmt*, 4>> verdict() const {
+    if (m_Why != AnalysisMiss::None)
+      return Proven<llvm::SmallVector<const Stmt*, 4>>::miss(m_Why, m_At);
+    return Stores;
+  }
+};
+} // namespace
+
+static Proven<llvm::SmallVector<const Stmt*, 4>>
+findOutputStores(const FunctionDecl* Fn) {
+  OutputStoreFinder Find(Fn);
+  Find.walk(Fn->getBody());
+  return Find.verdict();
+}
+
+/// Adds to \p Dead the stores `p[i] = e;` of a pullback into its pointer
+/// parameters that nothing in it reads: the pullback's reverse sweep does not
+/// read them, and its caller restores what the call wrote where it reads it.
+/// Either the whole function touches memory only as findOutputStores says,
+/// or p is restrict, so that no other pointer reaches it, and p appears only
+/// in such stores and as terms of their sums.
 static void findDeadOutputStores(const DiffRequest& R,
                                  std::set<const Stmt*>& Dead) {
   const FunctionDecl* Fn = R.Function->getDefinition();
-  const ASTContext& C = Fn->getASTContext();
-  for (const ParmVarDecl* P : Fn->parameters()) {
-    QualType T = P->getType();
-    if (!T->isPointerType() || !T.isRestrictQualified() ||
-        T->getPointeeType().isConstQualified() ||
-        !T->getPointeeType()->isArithmeticType())
-      continue;
-    llvm::SmallVector<const Stmt*, 4> Stores;
-    if (onlyInStores(Fn->getBody(), P, C, Stores))
-      Dead.insert(Stores.begin(), Stores.end());
+  Proven<llvm::SmallVector<const Stmt*, 4>> All = findOutputStores(Fn);
+  if (All) {
+    Dead.insert(All->begin(), All->end());
+    return;
   }
+  const ASTContext& C = Fn->getASTContext();
+  bool Kept = false;
+  for (const ParmVarDecl* P : Fn->parameters()) {
+    if (!isOutputParam(numberPointerParamDecl(P)))
+      continue;
+    QualType T = P->getType();
+    llvm::SmallVector<const Stmt*, 4> Stores;
+    if (T.isRestrictQualified() && onlyInStores(Fn->getBody(), P, C, Stores))
+      Dead.insert(Stores.begin(), Stores.end());
+    else
+      Kept |= namesParam(Fn->getBody(), P);
+  }
+  if (Kept)
+    R.recordMiss(All.why(), All.where());
 }
 
 void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {

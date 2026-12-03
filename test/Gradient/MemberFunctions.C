@@ -576,7 +576,6 @@ double fn6(double u, double v) {
 
 // CHECK: inline void constructor_pullback(double x, double *y, SafeTestClass *_d_this, double *_d_x, double *_d_y) {
 // CHECK-NEXT:     SafeTestClass *_this = (SafeTestClass *)malloc(sizeof(SafeTestClass));
-// CHECK-NEXT:     *y = x;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = *_d_y;
 // CHECK-NEXT:         *_d_y = 0.;
