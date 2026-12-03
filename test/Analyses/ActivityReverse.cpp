@@ -312,10 +312,7 @@ double f10(double x){
 // CHECK-NEXT: }
 
 // CHECK: void f10_1_pullback(double x, double *t, double *_d_x, double *_d_t) {
-// CHECK-NEXT:     double _t0 = t[0];
-// CHECK-NEXT:     t[0] = x;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         t[0] = _t0;
 // CHECK-NEXT:         double _r_d0 = _d_t[0];
 // CHECK-NEXT:         _d_t[0] = 0.;
 // CHECK-NEXT:         *_d_x += _r_d0;

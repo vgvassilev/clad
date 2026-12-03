@@ -124,6 +124,9 @@ double global(double x) {
 }
 
 void copyOut(S& s, double* out) { *out = s.a; }
+// CHECK-REMARK: :[[@LINE-1]]:42: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+// CHECK-REMARK: :[[@LINE-2]]:42: note: this reads memory a store through a pointer parameter may change
+// CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
 
 double pointer(double x) {
   S s{x, 2};
@@ -294,6 +297,9 @@ double useMatvec(double a) {
 void matvecAlias(const double* Q, const double* x, double* out) {
   for (int i = 0; i < 2; i++) {
     out[i] = Q[2 * i] * x[0];
+    // CHECK-REMARK: :[[@LINE-1]]:14: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+    // CHECK-REMARK: :[[@LINE-2]]:14: note: the value stored is not a plain sum of elements, so its reverse sweep reads memory
+    // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
     out[i] = out[i] + Q[2 * i + 1] * x[1];
   }
 }
@@ -312,10 +318,67 @@ double useMatvecAlias(double a) {
 // CHECK-NEXT:         out[i] = out[i] + Q[2 * i + 1] * x[1];
 // CHECK-NEXT:     }
 
+// Without restrict too, a function that reads memory only as elements it
+// copies needs none of it in its pullback, however dst and src overlap.
+void copyBack(double* dst, const double* src, int n) {
+  for (int i = n; i > 0; --i)
+    dst[i - 1] = src[i - 1];
+}
+
+double useCopyBack(double a) {
+  double buf[3] = {a, 2 * a, 3};
+  copyBack(buf + 1, buf, 2); // overlaps, as a memmove may
+  return buf[1] * buf[2];
+}
+
+// CHECK: void copyBack_pullback(double *dst, const double *src, int n, double *_d_dst, double *_d_src, int *_d_n) {
+// CHECK-NOT: dst[i - 1] = src[i - 1];
+// CHECK: void useCopyBack_grad(
+
+// A store inside a condition runs with it, so it stays.
+void storeInIf(double* p, double a) {
+  if ((p[0] = a) > 0)
+    // CHECK-REMARK: :[[@LINE-1]]:8: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+    // CHECK-REMARK: :[[@LINE-2]]:8: note: this store is part of a larger expression, which runs as a whole
+    // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
+    p[1] = a;
+}
+
+double useStoreInIf(double a) {
+  double p[2] = {0, 0};
+  storeInIf(p, a);
+  return p[0] * p[1];
+}
+
+// CHECK: void storeInIf_pullback(double *p, double a, double *_d_p, double *_d_a) {
+// CHECK: p[1] = a;
+
+// The index of the first store sets k, which the second reads.
+void fillAt(double* p, double a) {
+  int k = 0;
+  p[k = 1] = a;
+  // CHECK-REMARK: :[[@LINE-1]]:5: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+  // CHECK-REMARK: :[[@LINE-2]]:5: note: the index of this store changes something too
+  // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
+  p[0] = a + k;
+}
+
+double useFillAt(double a) {
+  double p[2] = {0, 0};
+  fillAt(p, a);
+  return p[0] * p[1];
+}
+
+// CHECK: void fillAt_pullback(double *p, double a, double *_d_p, double *_d_a) {
+// CHECK: p[0] = a + k;
+
 // The reverse sweep of the product reads out, so the stores stay.
 void scaleOut(const double* __restrict__ x, double* __restrict__ out) {
   out[0] = x[0];
   out[0] = out[0] * x[1];
+  // CHECK-REMARK: :[[@LINE-1]]:12: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+  // CHECK-REMARK: :[[@LINE-2]]:12: note: the value stored is not a plain sum of elements, so its reverse sweep reads memory
+  // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
 }
 
 double useScaleOut(double a) {
@@ -335,11 +398,17 @@ double twice(double v) { return 2 * v; }
 // A call or a side effect in a stored value keeps the stores.
 void callOut(const double* __restrict__ x, double* __restrict__ out) {
   out[0] = twice(x[0]);
+  // CHECK-REMARK: :[[@LINE-1]]:12: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+  // CHECK-REMARK: :[[@LINE-2]]:12: note: the value stored is not a plain sum of elements, so its reverse sweep reads memory
+  // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
 }
 
 void stepOut(const double* __restrict__ x, double* __restrict__ out) {
   int k = 1;
   out[0] = x[0] * k++;
+  // CHECK-REMARK: :[[@LINE-1]]:12: remark: clad runs the stores of this function again in its pullback, although only the caller reads them
+  // CHECK-REMARK: :[[@LINE-2]]:12: note: the value stored is not a plain sum of elements, so its reverse sweep reads memory
+  // CHECK-REMARK: note: to avoid this, make it a store only the caller reads (CLAD1007)
   out[1] = x[1] * k;
 }
 
@@ -403,6 +472,10 @@ int main() {
   dx = 0;
   clad::gradient(indirect).execute(3, &dx);
   printf("%.2f\n", dx); // CHECK-EXEC: 6.00
+#ifdef REMARKS
+  clad::gradient(noBody);
+  clad::gradient(globals);
+#endif
   // 4 x^3
   dx = 0;
   clad::gradient(throughLocalRef).execute(3, &dx);
@@ -414,6 +487,18 @@ int main() {
   dx = 0;
   clad::gradient(useMatvecAlias).execute(2, &dx);
   printf("%.2f\n", dx); // CHECK-EXEC: 75.00
+  // 4 a
+  dx = 0;
+  clad::gradient(useCopyBack).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 12.00
+  // 2 a
+  dx = 0;
+  clad::gradient(useStoreInIf).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 6.00
+  // 2 a + 1
+  dx = 0;
+  clad::gradient(useFillAt).execute(3, &dx);
+  printf("%.2f\n", dx); // CHECK-EXEC: 7.00
   // 2 a
   dx = 0;
   clad::gradient(useScaleOut).execute(2, &dx);
@@ -426,8 +511,4 @@ int main() {
   dx = 0;
   clad::gradient(useStepOut).execute(3, &dx);
   printf("%.2f\n", dx); // CHECK-EXEC: 12.00
-#ifdef REMARKS
-  clad::gradient(noBody);
-  clad::gradient(globals);
-#endif
 }

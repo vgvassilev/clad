@@ -1064,17 +1064,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       if (m_ExternalSource)
         m_ExternalSource->ActBeforeDifferentiatingStmtInVisitCompoundStmt();
       StmtDiff SDiff = DifferentiateSingleStmt(S);
-      // A call whose results nothing reads need not run: its reverse puts
-      // back what it changed.
-      // A dead store is left out only as the plain assignment: anything else
-      // records a value its reverse sweep reads back.
-      bool skip = m_DiffReq.isUnreadCall(S);
-      if (skip && isa<BinaryOperator>(S)) {
-        const auto* Fwd = dyn_cast_or_null<BinaryOperator>(SDiff.getStmt());
-        skip = Fwd && Fwd->getOpcode() == BO_Assign;
-      }
-      if (!skip)
-        addToCurrentBlock(SDiff.getStmt(), direction::forward);
+      addToCurrentBlock(SDiff.getStmt(), direction::forward);
       Stmt* rev = SDiff.getStmt_dx();
       if (rev && skipRestAlways) {
         rev = nullptr;
@@ -4292,8 +4282,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       }
 
       // Store the value of the LHS of the assignment in the forward pass
-      // and restore it in the reverse pass.
-      if (m_DiffReq.shouldBeRecorded(L) && !isReallocAssignment) {
+      // and restore it in the reverse pass. A store the forward sweep leaves
+      // out changes nothing to restore.
+      if (m_DiffReq.shouldBeRecorded(L) && !isReallocAssignment &&
+          !m_DiffReq.isUnreadCall(BinOp)) {
         // In a loop a call-shaped LHS (`v[i]` through a user-defined
         // operator[] or at()) is restored by re-evaluating the lvalue rather
         // than through the call's cached result pointer, whose per-iteration
@@ -4899,7 +4891,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // Keep the if-condition used as a reverse-sweep gate so statements after
     // `if (c) return;` can skip their reverse on the iteration that returned.
     Stmt* revSweep = isa<IfStmt>(S) ? SDiff.getRevSweepStmt() : nullptr;
-    return StmtDiff(SDiff.getStmt(), ReverseResult, revSweep);
+    // A call whose results nothing reads need not run: its reverse puts back
+    // what it changed. A dead store is left out only as the plain assignment:
+    // anything else records a value its reverse sweep reads back.
+    Stmt* Forward = SDiff.getStmt();
+    if (m_DiffReq.isUnreadCall(S)) {
+      const auto* Assign = dyn_cast_or_null<BinaryOperator>(Forward);
+      if (!isa<BinaryOperator>(S) ||
+          (Assign && Assign->getOpcode() == BO_Assign))
+        Forward = nullptr;
+    }
+    return StmtDiff(Forward, ReverseResult, revSweep);
   }
 
   std::pair<StmtDiff, StmtDiff>

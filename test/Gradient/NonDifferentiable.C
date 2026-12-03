@@ -252,7 +252,6 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: void result_pullback(int *out, Input in, int *_d_out) {
-  // CHECK-NEXT: *out = in.i;
   // CHECK-NEXT: {
   // CHECK-NEXT:    int _r_d0 = *_d_out;
   // CHECK-NEXT:    *_d_out = 0;

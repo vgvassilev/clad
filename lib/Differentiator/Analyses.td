@@ -206,6 +206,17 @@ def CalleeCallsIndirectly : Miss<"the callee, or a function it calls, calls "
                                  "through a pointer, so what it writes is not "
                                  "known">;
 
+def OutputUsedOtherwise : Miss<"this pointer is used other than to store into "
+                               "one of its elements">;
+def StoredValueReadsMemory : Miss<"the value stored is not a plain sum of "
+                                  "elements, so its reverse sweep reads "
+                                  "memory">;
+def OtherMemoryRead : Miss<"this reads memory a store through a pointer "
+                           "parameter may change">;
+def StoreInExpression : Miss<"this store is part of a larger expression, "
+                             "which runs as a whole">;
+def IndexChangesState : Miss<"the index of this store changes something too">;
+
 // One message clad emits. The wording is user-facing: worth reviewing on its
 // own, worth quoting in the documentation without drifting, and worth finding
 // when someone asks what clad says about a subject. Text takes clang's %0
@@ -473,10 +484,45 @@ through its arguments.
 }];
 }
 
+def OutputStore : Desc<Liveness, 1007, "a store only the caller reads",
+                       "clad runs the stores of this function again in its "
+                       "pullback, although only the caller reads them"> {
+  let Misses = [OutputUsedOtherwise, StoredValueReadsMemory, OtherMemoryRead,
+                StoreInExpression, IndexChangesState];
+  let Doc = [{
+A store into an element of a pointer parameter, in a function that reads
+memory only to make such stores::
+
+  void copy(double* dst, const double* src, int n) {
+    for (int i = 0; i < n; i++)
+      dst[i] = src[i];            // only the caller reads dst
+  }
+
+The pullback of such a function needs none of what it stores: the reverse
+sweep of ``dst[i] = src[i]`` moves the adjoint of ``dst[i]`` to ``src[i]``
+without reading either. Its caller puts back what the call wrote wherever
+it reads it. So clad leaves the stores out of the pullback, and the pullback
+touches no memory but the adjoints.
+
+That holds however dst and src overlap, as long as the function reads memory
+nowhere else, and each value it stores is a sum of elements and of terms
+that read no memory. A product would have a reverse sweep that reads its
+factors, which may be what an earlier store wrote::
+
+  void scale(double* out, const double* x, const double* k, int n) {
+    for (int i = 0; i < n; i++)
+      out[i] = x[i] * k[i];       // the reverse sweep reads x[i] and k[i]
+  }
+
+Declaring every pointer parameter ``__restrict`` says they do not overlap,
+and then the stores into a parameter used nowhere else are left out too.
+}];
+}
+
 // What is generated, and in which order.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
-                      TransparentCall, ArrayRecord, UnreadCall];
+                      TransparentCall, ArrayRecord, UnreadCall, OutputStore];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,
