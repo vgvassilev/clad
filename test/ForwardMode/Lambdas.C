@@ -147,6 +147,21 @@ double fn15(double x, double y) {
 // CHECK: void fn15_dvec(double x, double y, double *_d_x, double *_d_y) {
 // CHECK: each(3, [&](int i) {
 
+double fn16(double x) {
+    auto f = [x](double a) { return x * a; };
+    return f(x + 1.0);
+}
+
+double fn17(double x) {
+    auto f = [&x](double a) { return x * a; };
+    return f(x + 1.0);
+}
+
+double fn18(double x) {
+    auto f = [&](double a) { return x * a; };
+    return f(x + 1.0);
+}
+
 int main() {
     auto fn0_dx = clad::differentiate(fn0, 0);
     printf("Result is = %.2f\n", fn0_dx.execute(7)); // CHECK-EXEC: Result is = 14.00
@@ -203,4 +218,13 @@ int main() {
     double dx = 0, dy = 0;
     fn15_dvec.execute(2, 5, &dx, &dy);
     printf("Result is = {%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: Result is = {15.00, 6.00}
+
+    auto fn16_dx = clad::differentiate(fn16, 0);
+    printf("Result is = %.2f\n", fn16_dx.execute(3)); // CHECK-EXEC: Result is = 7.00
+
+    auto fn17_dx = clad::differentiate(fn17, 0);
+    printf("Result is = %.2f\n", fn17_dx.execute(3)); // CHECK-EXEC: Result is = 7.00
+
+    auto fn18_dx = clad::differentiate(fn18, 0);
+    printf("Result is = %.2f\n", fn18_dx.execute(3)); // CHECK-EXEC: Result is = 7.00
 }
