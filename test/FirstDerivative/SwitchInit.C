@@ -22,8 +22,10 @@ double fn1(double i, double j, int choice) {
 // CHECK-NEXT:     double _d_a = 0;
 // CHECK-NEXT:     double a = 0;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         short _d_effective_choice = _d_choice + 0, _d_another_choice = _d_choice + 0;
-// CHECK-NEXT:         switch ({{(short effective_choice = choice \+ 1, another_choice = choice \+ 2; )?}}effective_choice) {
+// CHECK-NEXT:         short _d_effective_choice = _d_choice + 0;
+// CHECK-NEXT:         short effective_choice = choice + 1;
+// CHECK-NEXT:         short _d_another_choice = _d_choice + 0;
+// CHECK-NEXT:         switch ({{(short another_choice = choice \+ 2; )?}}effective_choice) {
 // CHECK-NEXT:           case 1:
 // CHECK-NEXT:             {
 // CHECK-NEXT:                 _d_a = _d_i;

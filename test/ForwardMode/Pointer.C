@@ -109,8 +109,10 @@ double fn5(double i, double j) {
 // CHECK-NEXT:     double arr[2] = {7 * i, 9 * i};
 // CHECK-NEXT:     *(_d_arr + 1) += 11 * _d_i;
 // CHECK-NEXT:     *(arr + 1) += 11 * i;
-// CHECK-NEXT:     int _d_idx1 = 0, _d_idx2 = 0;
-// CHECK-NEXT:     int idx1 = 0, idx2 = 1;
+// CHECK-NEXT:     int _d_idx1 = 0;
+// CHECK-NEXT:     int idx1 = 0;
+// CHECK-NEXT:     int _d_idx2 = 0;
+// CHECK-NEXT:     int idx2 = 1;
 // CHECK-NEXT:     double *_d_p = _d_arr;
 // CHECK-NEXT:     double *p = arr;
 // CHECK-NEXT:     _d_p += 1;

@@ -397,8 +397,12 @@ double fnTuple1(double x, double y) {
 //CHECK:      double fnTuple1_darg0(double x, double y) {
 //CHECK-NEXT:          double _d_x = 1;
 //CHECK-NEXT:          double _d_y = 0;
-//CHECK-NEXT:          double _d_u, _d_v = 288 * _d_x, _d_w;
-//CHECK-NEXT:          double u, v = 288 * x, w;
+//CHECK-NEXT:          double _d_u;
+//CHECK-NEXT:          double u;
+//CHECK-NEXT:          double _d_v = 288 * _d_x;
+//CHECK-NEXT:          double v = 288 * x;
+//CHECK-NEXT:          double _d_w;
+//CHECK-NEXT:          double w;
 //CHECK-NEXT:          {{(clad::)?}}ValueAndPushforward<{{.*}}> _t0 = clad::custom_derivatives::std::tie_pushforward(u, v, w, _d_u, _d_v, _d_w);
 //CHECK-NEXT:          {{(clad::)?}}ValueAndPushforward<{{.*}}> _t1 = pack_pushforward(x + y, _d_x + _d_y);
 //CHECK-NEXT:          {{(clad::)?}}ValueAndPushforward<{{.*}}> _t2 = clad::custom_derivatives::class_functions::operator_equal_pushforward(&_t0.value, static_cast<std::tuple<double, double, double> &&>(_t1.value), &_t0.pushforward, static_cast<std::tuple<double, double, double> &&>(_t1.pushforward));

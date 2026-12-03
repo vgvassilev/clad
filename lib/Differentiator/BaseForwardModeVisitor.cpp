@@ -2511,6 +2511,48 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   // double y = x;
   // ->
   // double _d_y = _d_x; double y = x;
+  // If there are multiple declarators, interleave each derivative/primal pair
+  // as separate declarations so later initializers can read earlier primals.
+  if (!DS->isSingleDecl()) {
+    StmtDiff lastResult;
+    auto flushLast = [&]() {
+      if (lastResult.getStmt_dx())
+        addToCurrentBlock(lastResult.getStmt_dx());
+      if (lastResult.getStmt())
+        addToCurrentBlock(lastResult.getStmt());
+      lastResult = StmtDiff();
+    };
+    for (auto D : DS->decls()) {
+      // Emit the previous declarator's pair before differentiating this one:
+      // its initializer may add statements that read the earlier variables.
+      flushLast();
+      Stmt* singleDS = nullptr;
+      Stmt* singleDSDiff = nullptr;
+      if (auto VD = dyn_cast<VarDecl>(D)) {
+        DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
+        m_DeclReplacements[VD] = VDDiff.getDecl();
+        singleDS = BuildDeclStmt(VDDiff.getDecl());
+        if (VDDiff.getDecl_dx())
+          singleDSDiff = BuildDeclStmt(VDDiff.getDecl_dx());
+      } else if (const auto* TND = dyn_cast<TypedefNameDecl>(D)) {
+        singleDS = BuildDeclStmt(BuildTypedefNameDecl(TND));
+      } else if (isa<UsingDirectiveDecl>(D) || isa<UsingDecl>(D)) {
+        singleDS = BuildDeclStmt(BuildUsing(D));
+      } else if (auto* SAD = dyn_cast<StaticAssertDecl>(D)) {
+        DeclDiff<StaticAssertDecl> SADDiff = DifferentiateStaticAssertDecl(SAD);
+        if (SADDiff.getDecl())
+          singleDS = BuildDeclStmt(SADDiff.getDecl());
+        if (SADDiff.getDecl_dx())
+          singleDSDiff = BuildDeclStmt(SADDiff.getDecl_dx());
+      } else {
+        diagUnsupported(D);
+        continue;
+      }
+      lastResult = StmtDiff(singleDS, singleDSDiff);
+    }
+    return lastResult;
+  }
+
   for (auto D : DS->decls()) {
     if (auto VD = dyn_cast<VarDecl>(D)) {
       DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
