@@ -1,6 +1,7 @@
 #include "LivenessAnalyzer.h"
 
 #include "Analyses.h"
+#include "clad/Differentiator/CladUtils.h"
 #include "clad/Differentiator/DiffMode.h"
 #include "clad/Differentiator/DiffPlanner.h"
 #include "clang/AST/ASTContext.h"
@@ -26,15 +27,17 @@
 using namespace clang;
 
 namespace clad {
-namespace {
 
-/// The variable \p E names: `s`, `s.a` or `a[i]` for an array `a`. Null for
-/// anything else, such as `*p`, `p->a` or `get()`.
-const VarDecl* rootVar(const Expr* E) {
+/// The object \p E is part of: a variable, as for `s`, `s.a` or `a[i]` with
+/// an array `a`, or the object of a method, `this`, as for `this->a` or
+/// `a[i]` with a member array `a`. Null for anything else, such as `*p`,
+/// `p->a` or `get()`.
+static const Expr* rootObject(const Expr* E) {
   while (true) {
     E = E->IgnoreParenImpCasts();
     if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-      if (ME->isArrow())
+      if (ME->isArrow() &&
+          !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()))
         return nullptr;
       E = ME->getBase();
     } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
@@ -44,10 +47,16 @@ const VarDecl* rootVar(const Expr* E) {
     } else
       break;
   }
-  if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
-    return dyn_cast<VarDecl>(DRE->getDecl());
-  return nullptr;
+  return isa<DeclRefExpr, CXXThisExpr>(E) ? E : nullptr;
 }
+
+/// The variable \p E is part of (rootObject).
+static const VarDecl* rootVar(const Expr* E) {
+  const auto* DRE = dyn_cast_or_null<DeclRefExpr>(rootObject(E));
+  return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+}
+
+namespace {
 
 /// Whether a function writing into an object of type \p T changes nothing
 /// outside it: \p T reaches no other memory.
@@ -183,26 +192,6 @@ public:
   }
 };
 
-/// Whether \p S names one of \p Vars.
-bool names(const Stmt* S, const llvm::SmallPtrSetImpl<const VarDecl*>& Vars) {
-  class Finder : public RecursiveASTVisitor<Finder> {
-    const llvm::SmallPtrSetImpl<const VarDecl*>& m_Vars;
-
-  public:
-    bool Found = false;
-    explicit Finder(const llvm::SmallPtrSetImpl<const VarDecl*>& Vars)
-        : m_Vars(Vars) {}
-    bool shouldVisitImplicitCode() const { return true; }
-    bool VisitDeclRefExpr(DeclRefExpr* DRE) {
-      if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-        Found |= m_Vars.count(VD) != 0;
-      return !Found;
-    }
-  } F(Vars);
-  F.TraverseStmt(const_cast<Stmt*>(S));
-  return F.Found;
-}
-
 /// Why the functions the call \p CE reaches, its arguments included, may
 /// change something besides the objects passed to them: a global written, or
 /// a call through a pointer. None if nothing does.
@@ -296,22 +285,6 @@ static bool returnsOnly(const Stmt* S,
   return VD && Vars.contains(VD) && VD->getType()->isArithmeticType();
 }
 
-/// Whether \p E is a member of the object of the method, as `this->m` or
-/// `m[1]` for an array member m.
-static bool isMemberOfThis(const Expr* E) {
-  while (true) {
-    E = E->IgnoreParenImpCasts();
-    const auto* ASE = dyn_cast<ArraySubscriptExpr>(E);
-    if (const auto* ME = dyn_cast<MemberExpr>(E))
-      E = ME->getBase();
-    else if (ASE &&
-             ASE->getBase()->IgnoreParenImpCasts()->getType()->isArrayType())
-      E = ASE->getBase();
-    else
-      return isa<CXXThisExpr>(E);
-  }
-}
-
 /// Whether \p S is `return;` or `return *this;`. A pullback does not return
 /// the object, and the address it would return reads nothing.
 static bool returnsThis(const Stmt* S) {
@@ -323,60 +296,6 @@ static bool returnsThis(const Stmt* S) {
       E ? dyn_cast<UnaryOperator>(E->IgnoreParenImpCasts()) : nullptr;
   return !E || (UO && UO->getOpcode() == UO_Deref &&
                 isa<CXXThisExpr>(UO->getSubExpr()->IgnoreParenImpCasts()));
-}
-
-/// The pointer parameter \p E indexes, as in `p[i]`.
-static const ParmVarDecl* indexedParam(const Expr* E) {
-  const auto* ASE = dyn_cast<ArraySubscriptExpr>(E->IgnoreParenImpCasts());
-  if (!ASE)
-    return nullptr;
-  const auto* DRE =
-      dyn_cast<DeclRefExpr>(ASE->getBase()->IgnoreParenImpCasts());
-  return DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
-}
-
-/// Whether \p S names \p P.
-static bool namesParam(const Stmt* S, const ParmVarDecl* P) {
-  if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
-    return DRE->getDecl() == P;
-  return llvm::any_of(S->children(),
-                      [P](const Stmt* C) { return C && namesParam(C, P); });
-}
-
-/// Whether \p E is a sum of terms, each a bare `P[i]` or an expression that
-/// does not name \p P, without side effects. A call counts as a side effect.
-static bool isSumOfTerms(const Expr* E, const ParmVarDecl* P,
-                         const ASTContext& C) {
-  E = E->IgnoreParenImpCasts();
-  if (const auto* BO = dyn_cast<BinaryOperator>(E))
-    if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub)
-      return isSumOfTerms(BO->getLHS(), P, C) &&
-             isSumOfTerms(BO->getRHS(), P, C);
-  if (E->HasSideEffects(C))
-    return false;
-  if (indexedParam(E) == P)
-    return true;
-  return !namesParam(E, P);
-}
-
-/// Collects into \p Stores the statements `P[i] = e;` of \p S with e a sum
-/// as above. Whether \p P appears nowhere else in \p S.
-static bool onlyInStores(const Stmt* S, const ParmVarDecl* P,
-                         const ASTContext& C,
-                         llvm::SmallVectorImpl<const Stmt*>& Stores) {
-  if (!S)
-    return true;
-  if (const auto* BO = dyn_cast<BinaryOperator>(S))
-    if (BO->getOpcode() == BO_Assign && indexedParam(BO->getLHS()) == P &&
-        !BO->getLHS()->HasSideEffects(C) && isSumOfTerms(BO->getRHS(), P, C)) {
-      Stores.push_back(BO);
-      return true;
-    }
-  if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
-    return DRE->getDecl() != P;
-  return llvm::all_of(S->children(), [&](const Stmt* Child) {
-    return onlyInStores(Child, P, C, Stores);
-  });
 }
 
 /// \p P if it is a pointer to numbers, as `double* p` or `const double* p`.
@@ -412,6 +331,45 @@ static const ParmVarDecl* elementOf(const Expr* E, const Expr*& Idx) {
   return UO && UO->getOpcode() == UO_Deref
              ? numberPointerParam(UO->getSubExpr())
              : nullptr;
+}
+
+/// Whether \p E is a sum of terms, each a bare `P[i]` or `*P`, or one that
+/// does not name \p P, without side effects. A call counts as a side effect.
+static bool isSumOfTerms(const Expr* E, const ParmVarDecl* P,
+                         const ASTContext& C) {
+  E = E->IgnoreParenImpCasts();
+  if (const auto* BO = dyn_cast<BinaryOperator>(E))
+    if (BO->getOpcode() == BO_Add || BO->getOpcode() == BO_Sub)
+      return isSumOfTerms(BO->getLHS(), P, C) &&
+             isSumOfTerms(BO->getRHS(), P, C);
+  if (E->HasSideEffects(C))
+    return false;
+  const Expr* Idx = nullptr;
+  if (elementOf(E, Idx) == P)
+    return true;
+  return !utils::namesVar(E, P);
+}
+
+/// Collects into \p Stores the statements `P[i] = e;` or `*P = e;` of \p S, e a
+/// sum as above. Whether \p P appears nowhere else in \p S.
+static bool onlyInStores(const Stmt* S, const ParmVarDecl* P,
+                         const ASTContext& C,
+                         llvm::SmallVectorImpl<const Stmt*>& Stores) {
+  if (!S)
+    return true;
+  if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
+    const Expr* Idx = nullptr;
+    if (BO->getOpcode() == BO_Assign && elementOf(BO->getLHS(), Idx) == P &&
+        !BO->getLHS()->HasSideEffects(C) && isSumOfTerms(BO->getRHS(), P, C)) {
+      Stores.push_back(BO);
+      return true;
+    }
+  }
+  if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
+    return DRE->getDecl() != P;
+  return llvm::all_of(S->children(), [&](const Stmt* Child) {
+    return onlyInStores(Child, P, C, Stores);
+  });
 }
 
 namespace {
@@ -572,7 +530,7 @@ static void findDeadOutputStores(const DiffRequest& R,
     if (T.isRestrictQualified() && onlyInStores(Fn->getBody(), P, C, Stores))
       Dead.insert(Stores.begin(), Stores.end());
     else
-      Kept |= namesParam(Fn->getBody(), P);
+      Kept |= utils::namesVar(Fn->getBody(), P);
   }
   if (Kept)
     R.recordMiss(All.why(), All.where());
@@ -623,7 +581,7 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
         ByRef.push_back(Obj);
         OwnAddress.insert(UO);
       } else if (Obj && OutputOnly && R.Mode == DiffMode::pullback &&
-                 isMemberOfThis(Obj)) {
+                 isa_and_nonnull<CXXThisExpr>(rootObject(Obj))) {
         WritesThis = true;
       } else {
         ByPointer.push_back(Arg);
@@ -649,7 +607,11 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
     // return may follow, as in an assignment operator.
     if (!known || (Written.empty() && !WritesThis) ||
         std::any_of(std::next(it), e, [&](const Stmt* Later) {
-          return (!returnsOnly(Later, Written) && names(Later, Written)) ||
+          return (!returnsOnly(Later, Written) &&
+                  utils::namesVar(Later,
+                                  [&Written](const VarDecl* VD) {
+                                    return Written.contains(VD);
+                                  })) ||
                  (WritesThis && !returnsThis(Later));
         }))
       continue;

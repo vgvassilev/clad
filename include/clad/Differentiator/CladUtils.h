@@ -18,6 +18,7 @@
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 
 #include <cassert>
@@ -816,6 +817,15 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// to them.
     void collectWrittenVars(clang::Stmt* S,
                             std::set<const clang::VarDecl*>& Written);
+
+    /// Whether \p S names a variable \p Match accepts, anywhere in it: in the
+    /// body of a lambda it contains too, and in implicit code.
+    bool namesVar(const clang::Stmt* S,
+                  llvm::function_ref<bool(const clang::VarDecl*)> Match);
+    /// Whether \p S names \p VD.
+    inline bool namesVar(const clang::Stmt* S, const clang::VarDecl* VD) {
+      return namesVar(S, [VD](const clang::VarDecl* V) { return V == VD; });
+    }
     } // namespace utils
     } // namespace clad
 

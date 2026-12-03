@@ -39,6 +39,7 @@
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -3083,6 +3084,27 @@ namespace clad {
       }
       return !(utils::ContainsFunctionCalls(E) || E->HasSideEffects(C)) ||
              isCUDABuiltInIndex(E);
+    }
+
+    bool namesVar(const Stmt* S,
+                  llvm::function_ref<bool(const VarDecl*)> Match) {
+      class Finder : public RecursiveASTVisitor<Finder> {
+        llvm::function_ref<bool(const VarDecl*)> m_Match;
+
+      public:
+        bool Found = false;
+        explicit Finder(llvm::function_ref<bool(const VarDecl*)> Match)
+            : m_Match(Match) {}
+        [[nodiscard]] bool shouldVisitImplicitCode() const { return true; }
+        bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+          if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
+            Found = m_Match(VD);
+          return !Found;
+        }
+      } F(Match);
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      F.TraverseStmt(const_cast<Stmt*>(S));
+      return F.Found;
     }
 
     void collectWrittenVars(Stmt* S, std::set<const VarDecl*>& Written) {

@@ -4940,15 +4940,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return {StmtDiff(ForwardResult, ReverseResult), EDiff};
   }
 
-  /// Whether \p S names \p VD.
-  static bool names(const Stmt* S, const VarDecl* VD) {
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
-      return DRE->getDecl() == VD;
-    return llvm::any_of(S->children(), [VD](const Stmt* Child) {
-      return Child && names(Child, VD);
-    });
-  }
-
   StmtDiff ReverseModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
     if (const auto* DD = dyn_cast_or_null<DecompositionDecl>(
             DS->isSingleDecl() ? DS->getSingleDecl() : nullptr)) {
@@ -5055,7 +5046,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         decls.push_back(VDDiff.getDecl());
         VarDecl* VDDx = VDDiff.getDecl_dx();
         if (VDDx && VDDx->getInit() &&
-            names(VDDx->getInit(), VDDiff.getDecl())) {
+            utils::namesVar(VDDx->getInit(), VDDiff.getDecl())) {
           // Its adjoint starts from the value, so it comes after it.
           declsFromValue.push_back(VDDx);
         } else if (VDDiff.getDecl_dx()) {
@@ -5610,7 +5601,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     llvm::SmallVector<LoopScope*, 2> Slots;
     for (LoopScope* L = m_CurrentLoop; L; L = L->m_Enclosing) {
       const LoopFacts* F = L->Facts;
-      if (!F || !F->IndVar || !F->Step || !names(VD->getInit(), F->IndVar) ||
+      if (!F || !F->IndVar || !F->Step ||
+          !utils::namesVar(VD->getInit(), F->IndVar) ||
           m_DiffReq.shouldBeRecorded(F->Step->getSubExpr()))
         continue;
       if (!L->Index)
