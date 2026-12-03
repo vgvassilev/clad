@@ -8,6 +8,7 @@
 #include <set>
 
 namespace clang {
+class FunctionDecl;
 class Stmt;
 } // namespace clang
 
@@ -22,6 +23,12 @@ struct DiffRequest;
 /// nothing reads still has to run.
 void findUnreadCalls(const DiffRequest& R,
                      std::set<const clang::Stmt*>& Unread);
+
+/// Whether the body of \p FD touches memory only by storing into elements of
+/// its pointer parameters, values that read memory only as such elements. Its
+/// pullback leaves those stores out, so it reads and writes none of the
+/// memory its arguments point to.
+bool touchesOnlyOutputs(const clang::FunctionDecl* FD);
 
 } // namespace clad
 
