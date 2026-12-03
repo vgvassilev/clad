@@ -58,6 +58,7 @@ clang::Expr* ReverseModeVisitor::buildDerivedLambda(const LambdaExpr* LE) {
   beginBlock();
 
   StmtDiff BodyDiff = Visit(LE->getCallOperator()->getBody());
+  assert(m_EnclosingLoopCases.empty() && "unplaced enclosing loop return case");
   for (auto* S : cast<CompoundStmt>(BodyDiff.getStmt())->body())
     addToCurrentBlock(S);
   for (auto* S : cast<CompoundStmt>(BodyDiff.getStmt_dx())->body())
@@ -153,7 +154,7 @@ StmtDiff ReverseModeVisitor::DifferentiateCallbackCall(const CallExpr* CE,
   }
   StmtDiff BodyDiff = DifferentiateLoopBody(
       CallOp->getBody(), loopCounter, /*condVarDiff=*/nullptr,
-      /*forLoopIncDiff=*/nullptr, /*isForLoop=*/false, LE->getBeginLoc());
+      /*forLoopIncDiff=*/nullptr, /*isForLoop=*/false, LE);
   for (const ParmVarDecl* PVD : CallOp->parameters())
     m_DeclReplacements.erase(PVD);
   // The reverse sweep runs in the derivative, where what the lambda captured
