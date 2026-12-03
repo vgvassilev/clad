@@ -4669,7 +4669,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
     // Build the adjoint VarDecl
     VarDecl* VDDerived = nullptr;
-    if (m_DiffReq.shouldHaveAdjoint(VD) &&
+    // Nothing can write the adjoint of a local the function never names, not
+    // even through an alias, which would have to name it. Its adjoint stays
+    // zero, and propagating it through the initializer only risks 0 * NaN
+    // where the initializer's derivative is not finite (see #1108).
+    bool isUnreferencedLocal =
+        !VD->isReferenced() && VD->hasLocalStorage() && !isa<ParmVarDecl>(VD) &&
+        !isa<DecompositionDecl>(VD) && !RD && !VDType->isReferenceType();
+    if (m_DiffReq.shouldHaveAdjoint(VD) && !isUnreferencedLocal &&
         !clad::utils::hasNonDifferentiableAttribute(VD)) {
       if (!isLambdaDS) {
         std::string Name = CloneName(VD);
