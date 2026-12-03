@@ -27,8 +27,10 @@ std::pair<double, double> fn1(double i, double j) {
 // CHECK: std::pair<double, double> fn1_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     std::pair<double, double> _d_c{0, 0}, _d_d{0., 0.};
-// CHECK-NEXT:     std::pair<double, double> c{3, 5}, d{7., 9.};
+// CHECK-NEXT:     std::pair<double, double> _d_c{0, 0};
+// CHECK-NEXT:     std::pair<double, double> c{3, 5};
+// CHECK-NEXT:     std::pair<double, double> _d_d{0., 0.};
+// CHECK-NEXT:     std::pair<double, double> d{7., 9.};
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
 // CHECK-NEXT:     std::pair<double, double> e = d;
 // CHECK-NEXT:     _d_c.first += _d_i;
@@ -55,8 +57,10 @@ std::pair<double, double> fn2(double i, double j) {
 // CHECK: std::pair<double, double> fn2_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
-// CHECK-NEXT:     std::pair<double, double> c, d;
+// CHECK-NEXT:     std::pair<double, double> _d_c;
+// CHECK-NEXT:     std::pair<double, double> c;
+// CHECK-NEXT:     std::pair<double, double> _d_d;
+// CHECK-NEXT:     std::pair<double, double> d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
 // CHECK-NEXT:     std::pair<double, double> e = d;
 // CHECK-NEXT:     return std::pair<double, double>();
@@ -71,8 +75,10 @@ std::pair<double, double> fn3(double i, double j) {
 // CHECK: std::pair<double, double> fn3_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
-// CHECK-NEXT:     std::pair<double, double> c, d;
+// CHECK-NEXT:     std::pair<double, double> _d_c;
+// CHECK-NEXT:     std::pair<double, double> c;
+// CHECK-NEXT:     std::pair<double, double> _d_d;
+// CHECK-NEXT:     std::pair<double, double> d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
 // CHECK-NEXT:     std::pair<double, double> e = d;
 // CHECK-NEXT:     return {};
@@ -87,8 +93,10 @@ std::pair<double, double> fn4(double i, double j) {
 // CHECK: std::pair<double, double> fn4_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
-// CHECK-NEXT:     std::pair<double, double> c, d;
+// CHECK-NEXT:     std::pair<double, double> _d_c;
+// CHECK-NEXT:     std::pair<double, double> c;
+// CHECK-NEXT:     std::pair<double, double> _d_d;
+// CHECK-NEXT:     std::pair<double, double> d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
 // CHECK-NEXT:     std::pair<double, double> e = d;
 // CHECK-NEXT:     return std::pair<double, double>(0, 0);
@@ -606,8 +614,10 @@ std::complex<double> fn10(double i, double j) {
 // CHECK: std::complex<double> fn10_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     std::complex<double> _d_c1{0., 0.}, _d_c2{0., 0.};
-// CHECK-NEXT:     std::complex<double> c1{0., 0.}, c2{0., 0.};
+// CHECK-NEXT:     std::complex<double> _d_c1{0., 0.};
+// CHECK-NEXT:     std::complex<double> c1{0., 0.};
+// CHECK-NEXT:     std::complex<double> _d_c2{0., 0.};
+// CHECK-NEXT:     std::complex<double> c2{0., 0.};
 // CHECK-NEXT:     std::real_pushforward(&c1, 2 * i, &_d_c1, 2 * _d_i);
 // CHECK-NEXT:     std::imag_pushforward(&c1, 5 * i, &_d_c1, 5 * _d_i);
 // CHECK-NEXT:     std::real_pushforward(&c2, 5 * i, &_d_c2, 5 * _d_i);
@@ -799,8 +809,10 @@ TensorD5 fn11(double i, double j) {
 // CHECK: TensorD5 fn11_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     TensorD5 _d_a, _d_b;
-// CHECK-NEXT:     TensorD5 a, b;
+// CHECK-NEXT:     TensorD5 _d_a;
+// CHECK-NEXT:     TensorD5 a;
+// CHECK-NEXT:     TensorD5 _d_b;
+// CHECK-NEXT:     TensorD5 b;
 // CHECK-NEXT:     operator_call_pushforward(& a, 7 * i, & _d_a, 7 * _d_i);
 // CHECK-NEXT:     operator_call_pushforward(& b, 9 * i, & _d_b, 9 * _d_i);
 // CHECK-NEXT:     clad::ValueAndPushforward<double &, double &> _t0 = operator_subscript_pushforward(& a, 0, & _d_a, 0);
@@ -809,8 +821,10 @@ TensorD5 fn11(double i, double j) {
 // CHECK-NEXT:     clad::ValueAndPushforward<double &, double &> _t1 = operator_subscript_pushforward(& b, 0, & _d_b, 0);
 // CHECK-NEXT:     _t1.pushforward += 13 * _d_i;
 // CHECK-NEXT:     _t1.value += 13 * i;
-// CHECK-NEXT:     TensorD5 _d_res1, _d_res2;
-// CHECK-NEXT:     TensorD5 res1, res2;
+// CHECK-NEXT:     TensorD5 _d_res1;
+// CHECK-NEXT:     TensorD5 res1;
+// CHECK-NEXT:     TensorD5 _d_res2;
+// CHECK-NEXT:     TensorD5 res2;
 // CHECK-NEXT:     clad::ValueAndPushforward<Tensor<double, 5{{U?}}>, Tensor<double, 5{{U?}}> > _t2 = operator_plus_pushforward(a, b, _d_a, _d_b);
 // CHECK-NEXT:     clad::ValueAndPushforward<Tensor<double, 5{{U?}}>, Tensor<double, 5{{U?}}> > _t3 = operator_star_pushforward(a, b, _d_a, _d_b);
 // CHECK-NEXT:     clad::ValueAndPushforward<Tensor<double, 5{{U?}}>, Tensor<double, 5{{U?}}> > _t4 = operator_plus_pushforward(_t2.value, _t3.value, _t2.pushforward, _t3.pushforward);
@@ -880,8 +894,10 @@ TensorD5 fn12(double i, double j) {
 // CHECK: TensorD5 fn12_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     TensorD5 _d_a, _d_b;
-// CHECK-NEXT:     TensorD5 a, b;
+// CHECK-NEXT:     TensorD5 _d_a;
+// CHECK-NEXT:     TensorD5 a;
+// CHECK-NEXT:     TensorD5 _d_b;
+// CHECK-NEXT:     TensorD5 b;
 // CHECK-NEXT:     operator_call_pushforward(& a, 7 * i, & _d_a, 7 * _d_i);
 // CHECK-NEXT:     operator_call_pushforward(& b, 9 * i, & _d_b, 9 * _d_i);
 // CHECK-NEXT:     clad::ValueAndPushforward<double &, double &> _t0 = operator_subscript_pushforward(& a, 0, & _d_a, 0);
@@ -939,8 +955,10 @@ TensorD5 fn13(double i, double j) {
 }
 
 // CHECK: clad::ValueAndPushforward<bool, bool> operator_less_pushforward(Tensor<double, 5{{U?}}> &lhs, const Tensor<double, 5{{U?}}> &rhs, Tensor<double, 5{{U?}}> &_d_lhs, const Tensor<double, 5{{U?}}> &_d_rhs) {
-// CHECK-NEXT:     double _d_lsum, _d_rsum;
-// CHECK-NEXT:     double lsum, rsum;
+// CHECK-NEXT:     double _d_lsum;
+// CHECK-NEXT:     double lsum;
+// CHECK-NEXT:     double _d_rsum;
+// CHECK-NEXT:     double rsum;
 // CHECK-NEXT:     _d_lsum = _d_rsum = 0;
 // CHECK-NEXT:     lsum = rsum = 0;
 // CHECK-NEXT:     {
@@ -956,8 +974,10 @@ TensorD5 fn13(double i, double j) {
 // CHECK-NEXT: }
 
 // CHECK: clad::ValueAndPushforward<bool, bool> operator_greater_pushforward(Tensor<double, 5{{U?}}> &lhs, const Tensor<double, 5{{U?}}> &rhs, Tensor<double, 5{{U?}}> &_d_lhs, const Tensor<double, 5{{U?}}> &_d_rhs) {
-// CHECK-NEXT:     double _d_lsum, _d_rsum;
-// CHECK-NEXT:     double lsum, rsum;
+// CHECK-NEXT:     double _d_lsum;
+// CHECK-NEXT:     double lsum;
+// CHECK-NEXT:     double _d_rsum;
+// CHECK-NEXT:     double rsum;
 // CHECK-NEXT:     _d_lsum = _d_rsum = 0;
 // CHECK-NEXT:     lsum = rsum = 0;
 // CHECK-NEXT:     {
@@ -1056,8 +1076,10 @@ TensorD5 fn13(double i, double j) {
 // CHECK: TensorD5 fn13_darg0(double i, double j) {
 // CHECK-NEXT:     double _d_i = 1;
 // CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     TensorD5 _d_a, _d_b;
-// CHECK-NEXT:     TensorD5 a, b;
+// CHECK-NEXT:     TensorD5 _d_a;
+// CHECK-NEXT:     TensorD5 a;
+// CHECK-NEXT:     TensorD5 _d_b;
+// CHECK-NEXT:     TensorD5 b;
 // CHECK-NEXT:     clad::ValueAndPushforward<double &, double &> _t0 = operator_subscript_pushforward(& a, 0, & _d_a, 0);
 // CHECK-NEXT:     _t0.pushforward = _d_i * j + i * _d_j;
 // CHECK-NEXT:     _t0.value = i * j;

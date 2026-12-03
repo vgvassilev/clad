@@ -44,8 +44,16 @@ double f3(double x){
 
 // CHECK: double f3_darg0(double x) {
 // CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_x1 = 0, _d_x2 = 0, _d_x3 = 0, _d_x4 = 0, _d_x5 = 0;
-// CHECK-NEXT:     double x1 = 0, x2 = 1, x3 = 1, x4 = 1, x5 = 1;
+// CHECK-NEXT:     double _d_x1 = 0;
+// CHECK-NEXT:     double x1 = 0;
+// CHECK-NEXT:     double _d_x2 = 0;
+// CHECK-NEXT:     double x2 = 1;
+// CHECK-NEXT:     double _d_x3 = 0;
+// CHECK-NEXT:     double x3 = 1;
+// CHECK-NEXT:     double _d_x4 = 0;
+// CHECK-NEXT:     double x4 = 1;
+// CHECK-NEXT:     double _d_x5 = 0;
+// CHECK-NEXT:     double x5 = 1;
 // CHECK-NEXT:     while (x5)
 // CHECK-NEXT:         {
 // CHECK-NEXT:             _d_x5 = _d_x4;
