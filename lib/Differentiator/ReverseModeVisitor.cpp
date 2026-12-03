@@ -2712,6 +2712,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             m_Context, utils::GetValueType(lastParamType), trackerType);
       }
     }
+    // The forward sweep leaves out a call nothing reads, and the pullback of
+    // an output-only call leaves the memory its arguments point to as it
+    // finds it: nothing changes that memory, so there is nothing to put back.
+    bool restoresNothing = m_DiffReq.OutputOnlyCalls.count(InBody) &&
+                           m_DiffReq.isUnreadCall(InBody);
 
     // A custom reverse_forw may take a trailing clad::pullback_state<S>&
     // out-param to hand per-call state to its pullback (like restore_tracker,
@@ -3015,7 +3020,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // method is.
       const auto* addrOf = dyn_cast<UnaryOperator>(finalArg->IgnoreImpCasts());
       QualType pointee = PVD->getType()->getPointeeType();
-      if (!nonDiff && !usingRestoreTracker &&
+      if (!nonDiff && !usingRestoreTracker && !restoresNothing &&
           m_DiffReq.Mode != DiffMode::reverse_mode_forward_pass &&
           !pointee.isNull() && !pointee.isConstQualified() && addrOf &&
           addrOf->getOpcode() == UO_AddrOf &&
@@ -3405,8 +3410,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     bool onlyForRecords = !utils::allocatesIntoRecordParam(FD) &&
                           (!utils::returnsAdjoint(returnType) || resultUnused);
     if ((usingRestoreTracker || (nonReplaying && !m_RestoreTracker)) &&
-        !recordsAreDead && (hasStoredParams || needsForwPass) &&
-        onlyForRecords && pullbackStateType.isNull() && !isMethodOperatorCall &&
+        !recordsAreDead && !restoresNothing &&
+        (hasStoredParams || needsForwPass) && onlyForRecords &&
+        pullbackStateType.isNull() && !isMethodOperatorCall &&
         !callerRestoresWrites) {
       llvm::ArrayRef<WrittenExtent> extents =
           pullbackRequest.getWrittenExtents();
@@ -3560,7 +3566,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                    PostCallStmts.end());
     }
 
-    if (!useRangeRecords && calleeFnForwPassFD &&
+    if (!useRangeRecords && !restoresNothing && calleeFnForwPassFD &&
         (!hasDynamicNonDiffParams || !needsForwPass) &&
         (((hasStoredParams || writesThroughValueArg) && !recordsAreDead &&
           !callerRestoresWrites) ||

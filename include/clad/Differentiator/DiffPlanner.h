@@ -411,6 +411,11 @@ public:
   /// reverse_forw. The pullback may not re-execute the callee, so the caller
   /// saves and restores the memory the call writes.
   std::set<const clang::Expr*> NonReplayingCalls;
+  /// The calls in this function whose pullback clad generates from a body
+  /// that touches memory only by storing into its pointer parameters
+  /// (touchesOnlyOutputs). That pullback leaves the stores out, so it reads
+  /// and writes none of the memory the call's arguments point to.
+  std::set<const clang::Expr*> OutputOnlyCalls;
   /// The operator[] calls in this function whose custom reverse_forw is
   /// elidable. The derivative accesses the returned element directly, like an
   /// array subscript, instead of calling the reverse_forw.
