@@ -2704,9 +2704,17 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         return true;
 
       // A byte copy of floating-point data is differentiated as the
-      // element-wise copy it stands for.
-      if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, E))
-        return VisitCallExpr(typed);
+      // element-wise copy it stands for. The body holds the byte copy, so what
+      // is learnt of that copy is recorded of it as well.
+      if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, E)) {
+        bool Continue = VisitCallExpr(typed);
+        if (m_ParentReq)
+          for (std::set<const Expr*>* Calls :
+               {&m_ParentReq->ReplayableCalls, &m_ParentReq->OutputOnlyCalls})
+            if (Calls->count(typed))
+              Calls->insert(E);
+        return Continue;
+      }
       if (diagnoseByteCopy(E))
         return true;
 
@@ -3166,6 +3174,12 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           forwPassRequest.PullbackStateParam.isNull() &&
           !utils::allocatesIntoRecordParam(request.Function))
         Saved.get()->ReplayableCalls.insert(E);
+      // The liveness analysis of the pullback leaves out its stores into its
+      // pointer parameters.
+      if (!nonDiff && Saved.get() && !hasCustomPullback &&
+          request.EnableLivenessAnalysis &&
+          touchesOnlyOutputs(request.Function))
+        Saved.get()->OutputOnlyCalls.insert(E);
       // A custom pullback without a custom reverse_forw does not restore the
       // memory the call wrote.
       if (!nonDiff && Saved.get() && hasCustomPullback && !hasCustomReverseForw)

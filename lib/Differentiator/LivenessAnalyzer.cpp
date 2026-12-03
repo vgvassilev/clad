@@ -26,15 +26,17 @@
 using namespace clang;
 
 namespace clad {
-namespace {
 
-/// The variable \p E names: `s`, `s.a` or `a[i]` for an array `a`. Null for
-/// anything else, such as `*p`, `p->a` or `get()`.
-const VarDecl* rootVar(const Expr* E) {
+/// The object \p E is part of: a variable, as for `s`, `s.a` or `a[i]` with
+/// an array `a`, or the object of a method, `this`, as for `this->a` or
+/// `a[i]` with a member array `a`. Null for anything else, such as `*p`,
+/// `p->a` or `get()`.
+static const Expr* rootObject(const Expr* E) {
   while (true) {
     E = E->IgnoreParenImpCasts();
     if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-      if (ME->isArrow())
+      if (ME->isArrow() &&
+          !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()))
         return nullptr;
       E = ME->getBase();
     } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
@@ -44,10 +46,16 @@ const VarDecl* rootVar(const Expr* E) {
     } else
       break;
   }
-  if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
-    return dyn_cast<VarDecl>(DRE->getDecl());
-  return nullptr;
+  return isa<DeclRefExpr, CXXThisExpr>(E) ? E : nullptr;
 }
+
+/// The variable \p E is part of (rootObject).
+static const VarDecl* rootVar(const Expr* E) {
+  const auto* DRE = dyn_cast_or_null<DeclRefExpr>(rootObject(E));
+  return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+}
+
+namespace {
 
 /// Whether a function writing into an object of type \p T changes nothing
 /// outside it: \p T reaches no other memory.
@@ -294,6 +302,19 @@ static bool returnsOnly(const Stmt* S,
       E ? dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts()) : nullptr;
   const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
   return VD && Vars.contains(VD) && VD->getType()->isArithmeticType();
+}
+
+/// Whether \p S is `return;` or `return *this;`. A pullback does not return
+/// the object, and the address it would return reads nothing.
+static bool returnsThis(const Stmt* S) {
+  const auto* RS = dyn_cast<ReturnStmt>(S);
+  if (!RS)
+    return false;
+  const Expr* E = RS->getRetValue();
+  const auto* UO =
+      E ? dyn_cast<UnaryOperator>(E->IgnoreParenImpCasts()) : nullptr;
+  return !E || (UO && UO->getOpcode() == UO_Deref &&
+                isa<CXXThisExpr>(UO->getSubExpr()->IgnoreParenImpCasts()));
 }
 
 /// The pointer parameter \p E indexes, as in `p[i]`.
@@ -575,16 +596,27 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
     WriteCollector W;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     W.TraverseStmt(const_cast<CallExpr*>(CE));
+    // The pullback of such a call leaves the memory its pointer arguments
+    // point to as it finds it, so there is nothing to put back there.
+    bool OutputOnly = R.OutputOnlyCalls.count(CE) != 0;
     // `&x` passed to a mutable pointer parameter writes x, as passing x by
-    // reference does.
+    // reference does. In a pullback, the address of a member writes the
+    // object of the method, which the caller reads, as it does what it
+    // passed by reference.
     llvm::SmallVector<const Expr*, 4> ByRef(W.ByRef.begin(), W.ByRef.end());
     llvm::SmallVector<const Expr*, 4> ByPointer;
     llvm::SmallPtrSet<const Expr*, 2> OwnAddress;
+    bool WritesThis = false;
     for (const Expr* Arg : W.ByPointer) {
       const auto* UO = dyn_cast<UnaryOperator>(Arg->IgnoreParenImpCasts());
-      if (UO && UO->getOpcode() == UO_AddrOf && rootVar(UO->getSubExpr())) {
-        ByRef.push_back(UO->getSubExpr());
+      const Expr* Obj =
+          UO && UO->getOpcode() == UO_AddrOf ? UO->getSubExpr() : nullptr;
+      if (Obj && rootVar(Obj)) {
+        ByRef.push_back(Obj);
         OwnAddress.insert(UO);
+      } else if (Obj && OutputOnly && R.Mode == DiffMode::pullback &&
+                 isa_and_nonnull<CXXThisExpr>(rootObject(Obj))) {
+        WritesThis = true;
       } else {
         ByPointer.push_back(Arg);
       }
@@ -605,15 +637,19 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
     }
     // A call that changes none of the function's variables is there for
     // something else, such as printing.
-    if (!known || Written.empty() ||
+    // Another pointer may reach the object of a method, so for that only a
+    // return may follow, as in an assignment operator.
+    if (!known || (Written.empty() && !WritesThis) ||
         std::any_of(std::next(it), e, [&](const Stmt* Later) {
-          return !returnsOnly(Later, Written) && names(Later, Written);
+          return (!returnsOnly(Later, Written) && names(Later, Written)) ||
+                 (WritesThis && !returnsThis(Later));
         }))
       continue;
 
-    // Nothing reads what the call writes by name. Say why it still runs.
+    // Nothing reads what the call writes by name. Say why it still runs. The
+    // call clad differentiates in place of a byte copy has a body.
     AnalysisMiss Why = AnalysisMiss::None;
-    if (!Callee->getDefinition())
+    if (!Callee->getDefinition() && !OutputOnly)
       Why = AnalysisMiss::UnreadCalleeHasNoBody;
     for (auto I = Written.begin(), E = Written.end();
          I != E && Why == AnalysisMiss::None; ++I) {
@@ -634,8 +670,18 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
       R.recordMiss(Why, CE->getBeginLoc());
       continue;
     }
+    // The statement, for the forward sweep to leave out, and the call, for
+    // its differentiation to see that it runs nowhere.
     Unread.insert(*it);
+    Unread.insert(CE);
   }
+}
+
+bool touchesOnlyOutputs(const FunctionDecl* FD) {
+  const FunctionDecl* Def = FD->getDefinition();
+  // A constructor writes its object in initializers outside its body.
+  return Def && Def->getBody() && !isa<CXXConstructorDecl>(Def) &&
+         static_cast<bool>(findOutputStores(Def));
 }
 
 } // namespace clad
