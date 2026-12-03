@@ -706,8 +706,10 @@ double fn24(double x) {
 double fn22_darg0(double x);
 // CHECK: double fn22_darg0(double x) {
 // CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = _d_x, _d_s = 0;
-// CHECK-NEXT:     double y = x, s = 0;
+// CHECK-NEXT:     double _d_y = _d_x;
+// CHECK-NEXT:     double y = x;
+// CHECK-NEXT:     double _d_s = 0;
+// CHECK-NEXT:     double s = 0;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _d__d_y;
 // CHECK-NEXT:         double _d_y0;

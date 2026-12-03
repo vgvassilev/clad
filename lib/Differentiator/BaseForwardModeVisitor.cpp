@@ -2403,8 +2403,6 @@ StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
 }
 
 StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
-  llvm::SmallVector<Decl*, 4> decls;
-  llvm::SmallVector<Decl*, 4> declsDiff;
   // If the type is marked as non_differentiable, skip generating its derivative
   // Get the iterator
   const auto* declsBegin = DS->decls().begin();
@@ -2497,6 +2495,7 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
         }
       }
 #endif // CLANG_VERSION_MAJOR
+      llvm::SmallVector<Decl*, 4> decls;
       for (auto* D : DS->decls()) {
         assert(isa<VarDecl>(D) && "Mixed decl types in a single decl stmt is "
                                   "not standard c++ syntax");
@@ -2539,33 +2538,44 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   // double y = x;
   // ->
   // double _d_y = _d_x; double y = x;
-  for (auto D : DS->decls()) {
-    if (auto VD = dyn_cast<VarDecl>(D)) {
+  // If there are multiple declarators, interleave each derivative/primal pair
+  // as separate declarations so later initializers can read earlier primals.
+  StmtDiff lastResult;
+  auto flushLast = [&]() {
+    if (lastResult.getStmt_dx())
+      addToCurrentBlock(lastResult.getStmt_dx());
+    if (lastResult.getStmt())
+      addToCurrentBlock(lastResult.getStmt());
+    lastResult = StmtDiff();
+  };
+  for (auto* D : DS->decls()) {
+    // Emit the previous declarator's pair before differentiating this one:
+    // its initializer may add statements that read the earlier variables.
+    flushLast();
+    Stmt* singleDS = nullptr;
+    Stmt* singleDSDiff = nullptr;
+    if (auto* VD = dyn_cast<VarDecl>(D)) {
       DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
-      decls.push_back(VDDiff.getDecl());
+      singleDS = BuildDeclStmt(VDDiff.getDecl());
       if (VDDiff.getDecl_dx())
-        declsDiff.push_back(VDDiff.getDecl_dx());
+        singleDSDiff = BuildDeclStmt(VDDiff.getDecl_dx());
     } else if (const auto* TND = dyn_cast<TypedefNameDecl>(D)) {
       // An alias carries no value and so no derivative, but the statements
       // after it go on naming the type by it.
-      decls.push_back(BuildTypedefNameDecl(TND));
+      singleDS = BuildDeclStmt(BuildTypedefNameDecl(TND));
     } else if (isa<UsingDirectiveDecl>(D) || isa<UsingDecl>(D)) {
       // Keep it, so the derivative read back as source finds the same names.
-      decls.push_back(BuildUsing(D));
+      singleDS = BuildDeclStmt(BuildUsing(D));
     } else if (isa<StaticAssertDecl>(D)) {
       // Checked when the primal was compiled, and nothing to differentiate.
+      continue;
     } else {
       diagUnsupported(D);
+      continue;
     }
+    lastResult = StmtDiff(singleDS, singleDSDiff);
   }
-
-  Stmt* DSClone = nullptr;
-  Stmt* DSDiff = nullptr;
-  if (!decls.empty())
-    DSClone = BuildDeclStmt(decls);
-  if (!declsDiff.empty())
-    DSDiff = BuildDeclStmt(declsDiff);
-  return StmtDiff(DSClone, DSDiff);
+  return lastResult;
 }
 
 StmtDiff
