@@ -23,17 +23,18 @@ endif()
 function(add_clad_unittest test_dirname)
 
   add_unittest(CladUnitTests ${test_dirname} ${ARGN})
-  if (TARGET clad)
-    set(CLAD_SO_PATH "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/clad${CMAKE_SHARED_LIBRARY_SUFFIX}")
-    set_source_files_properties(${ARGN} PROPERTIES OBJECT_DEPENDS "${CLAD_SO_PATH}")
-  endif()
 
   # Remove the llvm_gtest_* coming from add_unittest.
   get_target_property(GTEST_LINKED_LIBS ${test_dirname} LINK_LIBRARIES)
   list(REMOVE_ITEM GTEST_LINKED_LIBS llvm_gtest_main llvm_gtest)
   set_property(TARGET ${test_dirname} PROPERTY LINK_LIBRARIES ${GTEST_LINKED_LIBS})
 
-  enable_clad_for_target(${test_dirname})
+  # The test's own sources, as a project compiling only some of its files
+  # with clad would name them.
+  if (TARGET Clad::clad)
+    enable_clad_for_target(${test_dirname} SOURCES ${ARGN})
+  endif()
+  clad_target_defaults(${test_dirname})
 
   # Add gtest dependencies.
   set(gtest_libs gtest gtest_main)

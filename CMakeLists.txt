@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.7.0)
 
-if( CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR )
+# Clad is built inside LLVM's own build, or else against an LLVM built or
+# installed elsewhere: as a project of its own, or added to another one with
+# add_subdirectory or FetchContent.
+if (NOT DEFINED LLVM_MAIN_SRC_DIR)
   project(clad)
 endif()
 
@@ -48,8 +51,25 @@ set(LLVM_VERSION_UPPER_BOUND 23.2.0)
 
 # If we are not building as a part of LLVM, build clad as an
 # standalone project, using LLVM as an external library:
-if( CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR )
+if (NOT DEFINED LLVM_MAIN_SRC_DIR)
   set(CLAD_BUILT_STANDALONE 1)
+
+  # Added to another project, clad works with the clang that project
+  # compiles with, the one its plugin has to load into, and builds no tests
+  # of its own.
+  if (NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    if (NOT DEFINED LLVM_DIR AND NOT DEFINED Clang_DIR AND
+        CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      # Where the compiler is installed, not a link to it such as
+      # /usr/bin/clang++-18 for /usr/lib/llvm-18/bin/clang++.
+      get_filename_component(LLVM_DIR "${CMAKE_CXX_COMPILER}" REALPATH)
+      get_filename_component(LLVM_DIR "${LLVM_DIR}" DIRECTORY)
+      get_filename_component(LLVM_DIR "${LLVM_DIR}/.." ABSOLUTE)
+    endif()
+    if (NOT DEFINED CLAD_DISABLE_TESTS)
+      set(CLAD_DISABLE_TESTS ON)
+    endif()
+  endif()
 
   if (NOT DEFINED Clang_DIR)
     set(Clang_DIR ${LLVM_DIR})
@@ -207,8 +227,9 @@ if( CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR )
     add_compile_options(-Wno-macro-redefined)
   endif()
 
-  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/)
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/)
+  # Clad's own, which is not the top one when clad is added to a project.
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/lib/)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin/)
 
 else()
   # Not standalone; we are building within llvm
@@ -311,7 +332,23 @@ install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/include/
   PATTERN "*.def"
   )
 
-install(FILES cmake/modules/AddClad.cmake
+# find_package(Clad): the plugin as Clad::clad, and ENABLE_CLAD_FOR_TARGET to
+# compile with it.
+include(CMakePackageConfigHelpers)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" CLAD_VERSION LIMIT_COUNT 1)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" CLAD_VERSION "${CLAD_VERSION}")
+set(CLAD_PLUGIN_INSTALL
+  "lib${LLVM_LIBDIR_SUFFIX}/clad${CMAKE_SHARED_LIBRARY_SUFFIX}")
+configure_package_config_file(cmake/modules/CladConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/CladConfig.cmake
+  INSTALL_DESTINATION lib/cmake/clad
+  PATH_VARS CLAD_PLUGIN_INSTALL CMAKE_INSTALL_INCLUDEDIR)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/CladConfigVersion.cmake
+  VERSION ${CLAD_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES cmake/modules/AddClad.cmake cmake/modules/UseClad.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/CladConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/CladConfigVersion.cmake
   DESTINATION lib/cmake/clad
   COMPONENT clad
   )
