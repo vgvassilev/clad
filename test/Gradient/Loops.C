@@ -888,29 +888,143 @@ double fn13(double i, double j) {
 // CHECK-NEXT:     int _d_counter = 0;
 // CHECK-NEXT:     int counter = 3;
 // CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
-// CHECK-NEXT:     for (; k = counter; counter -= 1) {
+// CHECK-NEXT:     for (;; counter -= 1) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             k = counter;
+// CHECK-NEXT:             if (!k)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
 // CHECK-NEXT:         _t0++;
 // CHECK-NEXT:         k += i + 2 * j;
 // CHECK-NEXT:         temp = k;
 // CHECK-NEXT:         res += temp;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_res += 1;
-// CHECK-NEXT:     for (; _t0; _t0--) {
+// CHECK-NEXT:     for (;; _t0--) {
 // CHECK-NEXT:         {
-// CHECK-NEXT:             _d_temp += _d_res;
 // CHECK-NEXT:             {
-// CHECK-NEXT:                 _d_k += _d_temp;
-// CHECK-NEXT:                 _d_temp = 0.;
+// CHECK-NEXT:                 _d_counter += _d_k;
+// CHECK-NEXT:                 _d_k = 0;
 // CHECK-NEXT:             }
-// CHECK-NEXT:             {
-// CHECK-NEXT:                 *_d_i += _d_k;
-// CHECK-NEXT:                 *_d_j += 2 * _d_k;
-// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!_t0)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _d_temp += _d_res;
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_k += _d_temp;
+// CHECK-NEXT:             _d_temp = 0.;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
-// CHECK-NEXT:             _d_counter += _d_k;
-// CHECK-NEXT:             _d_k = 0;
+// CHECK-NEXT:             *_d_i += _d_k;
+// CHECK-NEXT:             *_d_j += 2 * _d_k;
 // CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double fn_for_condvar_double(double x) {
+  double vals[4] = {x, 2 * x, 3 * x, 0};
+  double s = 0;
+  for (int i = 0; double t = vals[i]; ++i)
+    s += t * t;
+  return s;
+}
+
+// CHECK: void fn_for_condvar_double_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     double _d_t = 0.;
+// CHECK-NEXT:     double t = 0.;
+// CHECK-NEXT:     double _d_vals[4] = {0};
+// CHECK-NEXT:     double vals[4] = {x, 2 * x, 3 * x, 0};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     for (i = 0; ; ++i) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             clad::push(_t1, t) , t = vals[i];
+// CHECK-NEXT:             if (!t)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _t0++;
+// CHECK-NEXT:         s += t * t;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (;; _t0--) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 _d_vals[i] += _d_t;
+// CHECK-NEXT:                 _d_t = 0.;
+// CHECK-NEXT:                 t = clad::pop(_t1);
+// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!_t0)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         _d_t += _d_s * t;
+// CHECK-NEXT:         _d_t += t * _d_s;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_vals[0];
+// CHECK-NEXT:         *_d_x += 2 * _d_vals[1];
+// CHECK-NEXT:         *_d_x += 3 * _d_vals[2];
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double fn_for_condvar_ptr(double x) {
+  double v[3] = {x, 2 * x, 0};
+  double* ptrs[3] = {&v[0], &v[1], nullptr};
+  double s = 0;
+  for (int i = 0; double* p = ptrs[i]; ++i)
+    s += *p * *p;
+  return s;
+}
+
+// CHECK: void fn_for_condvar_ptr_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<double *> _t1 = {};
+// CHECK-NEXT:     clad::tape<double *> _t2 = {};
+// CHECK-NEXT:     double *_d_p = nullptr;
+// CHECK-NEXT:     double *p = nullptr;
+// CHECK-NEXT:     double _d_v[3] = {0};
+// CHECK-NEXT:     double v[3] = {x, 2 * x, 0};
+// CHECK-NEXT:     double *_d_ptrs[3] = {&_d_v[0], &_d_v[1], nullptr};
+// CHECK-NEXT:     double *ptrs[3] = {&v[0], &v[1], nullptr};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     for (i = 0; ; ++i) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 clad::push(_t1, _d_p);
+// CHECK-NEXT:                 _d_p = _d_ptrs[i];
+// CHECK-NEXT:                 clad::push(_t2, p) , p = ptrs[i];
+// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!p)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _t0++;
+// CHECK-NEXT:         s += *p * *p;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (;; _t0--) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 _d_p = clad::pop(_t1);
+// CHECK-NEXT:                 p = clad::pop(_t2);
+// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!_t0)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         double _r_d0 = _d_s;
+// CHECK-NEXT:         *_d_p += _r_d0 * *p;
+// CHECK-NEXT:         *_d_p += *p * _r_d0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_v[0];
+// CHECK-NEXT:         *_d_x += 2 * _d_v[1];
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -3543,6 +3657,8 @@ int main() {
   TEST_2(fn11, 3, 5);     // CHECK-EXEC: {18.00, 3.00}
   TEST_2(fn12, 3, 5);     // CHECK-EXEC: {54.00, 18.00}
   TEST_2(fn13, 3, 5);     // CHECK-EXEC: {3.00, 6.00}
+  TEST(fn_for_condvar_double, -1.5); // CHECK-EXEC: {-42.00}
+  TEST(fn_for_condvar_ptr, -1.5); // CHECK-EXEC: {-15.00}
   TEST_2(fn14, 3, 5);     // CHECK-EXEC: {6.00, 5.00}
   TEST_2(fn15, 3, 5);     // CHECK-EXEC: {3.00, 3.00}
   TEST_2(fn16, 3, 5);     // CHECK-EXEC: {10.00, 6.00}
