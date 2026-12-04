@@ -581,10 +581,13 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     resetMode();
 
     TraverseStmt(R);
+  } else {
+    // The reverse sweep evaluates the remaining operators (comparisons,
+    // logical, bitwise, shifts, `%`) again where they are a factor, and a
+    // write in an operand has to be recorded wherever the operator appears.
+    TraverseStmt(L);
+    TraverseStmt(R);
   }
-  // else {
-  // FIXME: add logic/bitwise/comparison operators
-  // }
   return false;
 }
 

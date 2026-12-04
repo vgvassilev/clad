@@ -435,6 +435,67 @@ double memberIndex(double x) {
 //CHECK: at_reverse_forw(&s, 0
 //CHECK: at_reverse_forw(&r, 0
 
+double counterComparison(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (i < 3) * x + x * (i == 1);
+  return s;
+}
+
+//CHECK: void counterComparison_grad(double x, double *_d_x) {
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = 0;
+//CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+//CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+//CHECK-NEXT:         s += (i < 3) * x + x * (i == 1);
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+//CHECK-NEXT:         --i;
+//CHECK-NEXT:         *_d_x += (i < 3) * _d_s;
+//CHECK-NEXT:         *_d_x += _d_s * (i == 1);
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
+double conditionWrite(double x) {
+  int k = 1;
+  double s = k * x * x;
+  if (++k > 1)
+    s += k * x * x;
+  return s;
+}
+
+//CHECK: void conditionWrite_grad(double x, double *_d_x) {
+//CHECK-NEXT:     bool _cond0;
+//CHECK-NEXT:     int _d_k = 0;
+//CHECK-NEXT:     int k = 1;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = k * x * x;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _cond0 = ++k > 1;
+//CHECK-NEXT:         if (_cond0)
+//CHECK-NEXT:             s += k * x * x;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         if (_cond0) {
+//CHECK-NEXT:             _d_k += _d_s * x * x;
+//CHECK-NEXT:             *_d_x += k * _d_s * x;
+//CHECK-NEXT:             *_d_x += k * x * _d_s;
+//CHECK-NEXT:         }
+//CHECK-NEXT:         {
+//CHECK-NEXT:             --k;
+//CHECK-NEXT:         }
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_k += _d_s * x * x;
+//CHECK-NEXT:         *_d_x += k * _d_s * x;
+//CHECK-NEXT:         *_d_x += k * x * _d_s;
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -463,4 +524,6 @@ int main() {
   TEST(pureAccessor, 2); // CHECK-EXEC: {9.00}
   TEST(pointerAccessor, 2); // CHECK-EXEC: {4.00}
   TEST(memberIndex, 2); // CHECK-EXEC: {2.00}
+  TEST(counterComparison, 2); // CHECK-EXEC: {4.00}
+  TEST(conditionWrite, 2); // CHECK-EXEC: {12.00}
 }
