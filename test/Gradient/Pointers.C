@@ -626,6 +626,24 @@ double callScale(double a, double k) {
   return v[0] * v[0];
 }
 
+double constPtrTable(const double* a) {
+  const double* ptrs[2] = {a, a + 1};
+  const double* p = ptrs[1];
+  return *ptrs[0] * *p;
+}
+
+double constPtrTableVLA(const double* a, int n) {
+  #pragma clang diagnostic push
+  #pragma clang diagnostic ignored "-Wunknown-warning-option"
+  #pragma clang diagnostic ignored "-Wvla-cxx-extension"
+  const double* ptrs[n];
+  #pragma clang diagnostic pop
+  ptrs[0] = a;
+  ptrs[1] = a + 1;
+  const double* p = ptrs[1];
+  return *ptrs[0] * *p;
+}
+
 #define NON_MEM_FN_TEST(var)\
 res[0]=0;\
 var.execute(5,res);\
@@ -781,6 +799,14 @@ int main() {
   double d_a = 0, d_k = 0;
   clad::gradient(callScale).execute(2, 3, &d_a, &d_k);
   printf("%.2f %.2f\n", d_a, d_k); // CHECK-EXEC: 36.00 24.00
+
+  double table[2] = {2, 3}, d_table[2] = {0, 0};
+  clad::gradient(constPtrTable).execute(table, d_table);
+  printf("%.2f %.2f\n", d_table[0], d_table[1]); // CHECK-EXEC: 3.00 2.00
+
+  d_table[0] = d_table[1] = 0;
+  clad::gradient(constPtrTableVLA, "a").execute(table, 2, d_table);
+  printf("%.2f %.2f\n", d_table[0], d_table[1]); // CHECK-EXEC: 3.00 2.00
 }
 
 // CHECK: void parenthesizedMember_grad(double x, double *_d_x) {
@@ -796,3 +822,35 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: void scaleBy_reverse_forw(double *x, double _d_x, double *_d_x0, double _d__d_x, clad::restore_tracker &_tracker0) {
+
+// CHECK: void constPtrTable_grad(const double *a, double *_d_a) {
+// CHECK-NEXT:     double *_d_ptrs[2] = {_d_a, _d_a + 1};
+// CHECK-NEXT:     const double *ptrs[2] = {a, a + 1};
+// CHECK-NEXT:     double *_d_p = _d_ptrs[1];
+// CHECK-NEXT:     const double *p = ptrs[1];
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_ptrs[0] += 1 * *p;
+// CHECK-NEXT:         *_d_p += *ptrs[0] * 1;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+// CHECK: void constPtrTableVLA_grad_0(const double *a, int n, double *_d_a) {
+// CHECK-NEXT:     int _d_n = 0;
+// CHECK-NEXT:     const double *ptrs[n];
+// CHECK-NEXT:     double *_d_ptrs[n];
+// CHECK-NEXT:     clad::zero_init(_d_ptrs, n);
+// CHECK-NEXT:     double *_t0 = _d_ptrs[0];
+// CHECK-NEXT:     _d_ptrs[0] = _d_a;
+// CHECK-NEXT:     ptrs[0] = a;
+// CHECK-NEXT:     double *_t1 = _d_ptrs[1];
+// CHECK-NEXT:     _d_ptrs[1] = _d_a + 1;
+// CHECK-NEXT:     ptrs[1] = a + 1;
+// CHECK-NEXT:     double *_d_p = _d_ptrs[1];
+// CHECK-NEXT:     const double *p = ptrs[1];
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_ptrs[0] += 1 * *p;
+// CHECK-NEXT:         *_d_p += *ptrs[0] * 1;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_ptrs[1] = _t1;
+// CHECK-NEXT:     _d_ptrs[0] = _t0;
+// CHECK-NEXT: }

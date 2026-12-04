@@ -857,10 +857,17 @@ namespace clad {
     clang::QualType getNonConstType(clang::QualType T, clang::Sema& S) {
       bool isLValueRefType = T->isLValueReferenceType();
       if (const auto* CAT = llvm::dyn_cast<clang::ConstantArrayType>(T)) {
-        QualType elemType = GetNonConstValueType(T);
+        QualType elemType = getNonConstType(GetNonConstValueType(T), S);
         T = S.getASTContext().getConstantArrayType(
             elemType, CAT->getSize(), CAT->getSizeExpr(),
             CAT->getSizeModifier(), CAT->getIndexTypeCVRQualifiers());
+      } else if (const auto* VAT =
+                     llvm::dyn_cast<clang::VariableArrayType>(T)) {
+        QualType elemType = getNonConstType(GetNonConstValueType(T), S);
+        T = S.getASTContext().getVariableArrayType(
+            elemType, VAT->getSizeExpr(), VAT->getSizeModifier(),
+            VAT->getIndexTypeCVRQualifiers()
+                CLAD_COMPAT_CLANG21_StringLiteralParamsRange);
       }
       T = T.getNonReferenceType();
       bool isConstPtrType =
