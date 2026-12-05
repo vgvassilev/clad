@@ -1806,6 +1806,42 @@ double fn30(double i, double j) {
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
+double fn_land_factor(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (i > 0 && i != 2) * x;
+  return s;
+}
+
+// CHECK: void fn_land_factor_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     bool _cond0;
+// CHECK-NEXT:     double _d_cond0;
+// CHECK-NEXT:     _d_cond0 = 0.;
+// CHECK-NEXT:     bool _cond1[4];
+// CHECK-NEXT:     bool _cond2[4];
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _cond1[i] = i > 0;
+// CHECK-NEXT:             if (_cond1[i])
+// CHECK-NEXT:                 _cond0 = i != 2;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _cond2[i] = _cond1[i] && _cond0;
+// CHECK-NEXT:         s += _cond2[i] * x;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         if (_cond1[i])
+// CHECK-NEXT:             _d_cond0 = 0.;
+// CHECK-NEXT:         *_d_x += _cond2[i] * _d_s;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
 double fn31(double i, double j) {
   double res = 0;
   for (int c = 0; (res = i * j), (res=2*i*j), c < 3; ++c) {}
@@ -3234,6 +3270,7 @@ int main() {
   TEST_2(fn28, 3, 5);     // CHECK-EXEC: {5.00, 3.00}
   TEST_2(fn29, 3, 5);     // CHECK-EXEC: {5.00, 3.00}
   TEST_2(fn30, 3, 5);     // CHECK-EXEC: {5.00, 3.00}
+  TEST(fn_land_factor, 3); // CHECK-EXEC: {2.00}
   TEST_2(fn31, 3, 5);     // CHECK-EXEC: {10.00, 6.00}
   TEST_2(fn32, 3, 5);     // CHECK-EXEC: {45.00, 27.00}
   TEST_2(fn33, 3, 5);     // CHECK-EXEC: {15.00, 9.00}
