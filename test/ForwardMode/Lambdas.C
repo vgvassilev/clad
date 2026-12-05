@@ -147,6 +147,37 @@ double fn15(double x, double y) {
 // CHECK: void fn15_dvec(double x, double y, double *_d_x, double *_d_y) {
 // CHECK: each(3, [&](int i) {
 
+double fn17(double x) {
+  auto f = [x](double t) { return x * t; };
+  return f(x);
+}
+
+// clang-format off
+// CHECK: double fn17_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _t0 = x, _d_t = _d_x, auto f = [x](double t) {
+// CHECK-NEXT:         return x * t;
+// CHECK-NEXT:     }, _d_f = [](double t, double _d_t, double x0, double _d_x0) -> clad::ValueAndPushforward<double, double> {
+// CHECK-NEXT:         return {x0 * t, _d_x0 * t + x0 * _d_t};
+// CHECK-NEXT:     };
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t1 = _d_f(x, _d_x, _t0, _d_t);
+// CHECK-NEXT:     return _t1.pushforward;
+// CHECK-NEXT: }
+// clang-format on
+
+double fn18(double x) {
+  auto f = [&x](double t) { return x * t; };
+  return f(x);
+}
+
+double fn19(double x) {
+  if (double c = x * x) {
+    auto f = [c](double t) { return c * t; };
+    return f(x);
+  }
+  return 0;
+}
+
 int main() {
     auto fn0_dx = clad::differentiate(fn0, 0);
     printf("Result is = %.2f\n", fn0_dx.execute(7)); // CHECK-EXEC: Result is = 14.00
@@ -203,4 +234,16 @@ int main() {
     double dx = 0, dy = 0;
     fn15_dvec.execute(2, 5, &dx, &dy);
     printf("Result is = {%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: Result is = {15.00, 6.00}
+
+    auto fn17_dx = clad::differentiate(fn17, 0);
+    printf("Result is = %.2f\n",
+           fn17_dx.execute(1.3)); // CHECK-EXEC: Result is = 2.60
+
+    auto fn18_dx = clad::differentiate(fn18, 0);
+    printf("Result is = %.2f\n",
+           fn18_dx.execute(1.3)); // CHECK-EXEC: Result is = 2.60
+
+    auto fn19_dx = clad::differentiate(fn19, 0);
+    printf("Result is = %.2f\n",
+           fn19_dx.execute(2)); // CHECK-EXEC: Result is = 12.00
 }
