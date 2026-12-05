@@ -4493,7 +4493,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                         direction::reverse);
       auto* condDiffStored = IfStmtDiff.getRevSweepAsExpr();
       // condVarRef is also used in assignExpr above; clone here so they differ.
-      return BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef));
+      Expr* result = BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef));
+      // Each iteration of a loop assigns condVar again, so where the reverse
+      // sweep reads the value, a factor with an adjoint, it needs the value of
+      // every iteration.
+      if (isInsideLoop() && hasDfdx())
+        result = GlobalStoreAndRef(result, m_Context.BoolTy, "_cond",
+                                   /*force=*/true);
+      return result;
     } else if (opCode == BO_Rem) {
       return BuildOp(opCode, Visit(L).getExpr(), Visit(R).getExpr());
     } else {
