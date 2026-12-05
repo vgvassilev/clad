@@ -1649,8 +1649,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
     StmtDiff condVarRes;
     VarDecl* condVarClone = nullptr;
+    CompoundStmt* condVarForward = nullptr;
     if (FS->getConditionVariable()) {
+      beginBlock(direction::forward);
       condVarRes = DifferentiateSingleStmt(FS->getConditionVariableDeclStmt());
+      condVarForward = endBlock(direction::forward);
       if (isa<DeclStmt>(condVarRes.getStmt())) {
         Decl* decl = cast<DeclStmt>(condVarRes.getStmt())->getSingleDecl();
         condVarClone = cast<VarDecl>(decl);
@@ -1662,6 +1665,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     StmtDiff condExprDiff;
     if (FS->getCond())
       std::tie(condDiff, condExprDiff) = DifferentiateSingleExpr(FS->getCond());
+    if (condVarRes.getStmt() && isa<Expr>(condVarRes.getStmt())) {
+      // The condition variable is assigned at every evaluation of the
+      // condition, also the last one that ends the loop. Differentiate the
+      // assignment and what its declaration emits around it as the
+      // condition's own statements, as for a condition `(v = e)`.
+      Stmts forward;
+      utils::AppendIndividualStmts(forward, condVarForward);
+      forward.push_back(condVarRes.getStmt());
+      utils::AppendIndividualStmts(forward, condDiff.getStmt());
+      Stmts reverse;
+      utils::AppendIndividualStmts(reverse, condDiff.getStmt_dx());
+      utils::AppendIndividualStmts(reverse, condVarRes.getStmt_dx());
+      condDiff = {MakeCompoundStmt(forward),
+                  reverse.empty() ? nullptr : MakeCompoundStmt(reverse)};
+      condVarRes = {};
+    } else if (condVarForward) {
+      for (Stmt* S : condVarForward->body())
+        addToCurrentBlock(S, direction::forward);
+    }
 
     // Differentiate the increment expression of the for loop
     StmtDiff incDiff;
@@ -1684,6 +1706,18 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
 
     const Stmt* body = FS->getBody();
+    VarDecl* completed = nullptr;
+    if ((condDiff.getStmt_dx() || incDiff.getStmt_dx()) &&
+        m_DiffReq.hasEarlyReturns()) {
+      llvm::SmallVector<const ReturnStmt*, 4> returns;
+      collectReturns(body, returns);
+      if (!returns.empty()) {
+        completed = BuildGlobalVarDecl(m_Context.BoolTy, "_loopCompleted",
+                                       getZeroInit(m_Context.BoolTy));
+        addToBlock(BuildDeclStmt(completed), m_Globals);
+        m_CurrentBreakFlagExpr = BuildDeclRef(completed);
+      }
+    }
     StmtDiff BodyDiff;
     {
       // Only this loop's own facts apply inside it: an inner loop the analysis
@@ -1711,14 +1745,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     /// This is a temporary measure to avoid the bug that arises from
     /// overwriting local variables on different loop passes.
     Expr* forwardCond = condExprDiff.getExpr();
-    /// If there is a declaration in the condition, `cond` will be
-    /// a DeclRefExpr of the declared variable. There is no point in
-    /// inserting it since condVarRes.getExpr() represents an assignment with
-    /// that variable on the LHS.
-    /// e.g. for condition `int x = y`,
-    /// condVarRes.getExpr() will represent `x = y`
-    if (condVarRes.getExpr() != nullptr && isa<Expr>(condVarRes.getExpr()))
-      forwardCond = cast<Expr>(condVarRes.getExpr());
 
     Stmt* breakStmt =
         clad_compat::ActOnBreakStmt(m_Sema, noLoc, getCurrentScope()).get();
@@ -1757,6 +1783,20 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Expr*
         CounterCondition = loopCounter.getCounterConditionResult().get().second;
     Expr* CounterDecrement = loopCounter.getCounterDecrement();
+
+    if (completed) {
+      auto setCompleted = [&](bool value) {
+        return BuildOp(BO_Assign, BuildDeclRef(completed),
+                       ConstantFolder::synthesizeLiteral(m_Context.BoolTy,
+                                                         m_Context, value));
+      };
+      Forward =
+          MakeCompoundStmt({setCompleted(false), Forward, setCompleted(true)});
+      // A return can skip the increment and condition only on the first
+      // reverse iteration of the last invocation of this loop.
+      CounterDecrement =
+          BuildOp(BO_Comma, CounterDecrement, setCompleted(true));
+    }
 
     if (condDiff.getStmt_dx()) {
       /// This part adds the reverse pass of loop condition stmt in the body
@@ -4833,6 +4873,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (isPointerType && derivedVDE && promoteToFnScope) {
       Expr* assignDerivativeE = BuildOp(BinaryOperatorKind::BO_Assign,
                                         derivedVDE, initDiff.getExpr_dx());
+      // The reverse sweep undoes each step of the adjoint pointer taken after
+      // this declaration, so it enters the iteration with the pointer as the
+      // iteration left it, and restores the previous value only here.
+      if (isInsideLoop()) {
+        StmtDiff pushPop = StoreAndRestore(derivedVDE);
+        addToCurrentBlock(pushPop.getStmt(), direction::forward);
+        addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
+      }
       addToCurrentBlock(assignDerivativeE, direction::forward);
       // An early return between this declaration and the assignment above
       // leaves the reverse sweep writing through the placeholder.
@@ -4840,12 +4888,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           BuildDereferenceablePlaceholder(VDDerivedType, m_Globals);
       SetDeclInit(VDDerived,
                   placeholder ? placeholder : getZeroInit(VDDerivedType));
-      if (isInsideLoop()) {
-        StmtDiff pushPop = StoreAndRestore(derivedVDE);
-        if (!keepLocal)
-          addToCurrentBlock(pushPop.getStmt(), direction::forward);
-        m_LoopBlock.back().push_back(pushPop.getStmt_dx());
-      }
     }
 
     if (!valueDx)
