@@ -39,6 +39,174 @@ double f1(double x) {
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
+double forEarly(double x) {
+  double a[] = {x, x * x, 2 * x, 0};
+  double s = 0, t = 0;
+  int i = 0;
+  for (; (t = a[i]);) {
+    s += t * x;
+    ++i;
+    if (i == 2)
+      return s;
+  }
+  return s;
+}
+
+// CHECK: void forEarly_grad(double x, double *_d_x) {
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     bool _loopCompleted0 = false;
+// CHECK-NEXT:     clad::tape<bool> _cond0 = {};
+// CHECK-NEXT:     double _d_a[4] = {0};
+// CHECK-NEXT:     double a[4] = {x, x * x, 2 * x, 0};
+// CHECK-NEXT:     double _d_s = 0., _d_t = 0.;
+// CHECK-NEXT:     double s = 0, t = 0;
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     clad::forward_sweep([&] {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _loopCompleted0 = false;
+// CHECK-NEXT:             for (;;) {
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     clad::push(_t1, t);
+// CHECK-NEXT:                     if (!(t = a[i]))
+// CHECK-NEXT:                         break;
+// CHECK-NEXT:                 }
+// CHECK-NEXT:                 _t0++;
+// CHECK-NEXT:                 s += t * x;
+// CHECK-NEXT:                 ++i;
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     clad::push(_cond0, i == 2);
+// CHECK-NEXT:                     if (clad::back(_cond0))
+// CHECK-NEXT:                         return;
+// CHECK-NEXT:                 }
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _loopCompleted0 = true;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _d_s += 1;
+// CHECK-NEXT:     });
+// CHECK-NEXT:     for (unsigned {{int|long|long long}} _numRevIterations0 = _t0; ; _t0-- , _loopCompleted0 = true) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             if (!_t0 || _loopCompleted0) {
+// CHECK-NEXT:                 t = clad::pop(_t1);
+// CHECK-NEXT:                 double _r_d0 = _d_t;
+// CHECK-NEXT:                 _d_t = 0.;
+// CHECK-NEXT:                 _d_a[i] += _r_d0;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!_t0)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         {
+// CHECK-NEXT:             if (clad::back(_cond0))
+// CHECK-NEXT:                 _d_s += 1;
+// CHECK-NEXT:             clad::pop(_cond0);
+// CHECK-NEXT:         }
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_t += _d_s * x;
+// CHECK-NEXT:             *_d_x += t * _d_s;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_a[0];
+// CHECK-NEXT:         *_d_x += _d_a[1] * x;
+// CHECK-NEXT:         *_d_x += x * _d_a[1];
+// CHECK-NEXT:         *_d_x += 2 * _d_a[2];
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double forEarlyWithCounterCondition(double x) {
+  double s = 0;
+  int i = 0;
+  for (; i++ < 3;) {
+    s += x * i;
+    if (i == 1)
+      return s;
+  }
+  return s;
+}
+
+double forEarlyWithIncrement(double x) {
+  double a[] = {x, x * x, 2 * x, 0};
+  double s = 0, t = 0;
+  for (int i = 0; (t = a[i]); ++i) {
+    s += t * x;
+    if (i == 1)
+      return s;
+  }
+  return s;
+}
+
+double forFirstConditionFalse(double x) {
+  double t = 0;
+  for (; (t = x);)
+    return t;
+  return t;
+}
+
+double forEarlyCounted(double x) {
+  double s = 0;
+  for (int i = 0; i < 3; ++i) {
+    s += x * (i + 1);
+    if (i == 1)
+      return s;
+  }
+  return s;
+}
+
+// CHECK: void forEarlyCounted_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     bool _loopCompleted0 = false;
+// CHECK-NEXT:     clad::tape<bool> _cond0 = {};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     clad::forward_sweep([&] {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _loopCompleted0 = false;
+// CHECK-NEXT:             for (i = 0; i < 3; ++i) {
+// CHECK-NEXT:                 _t0++;
+// CHECK-NEXT:                 s += x * (i + 1);
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     clad::push(_cond0, i == 1);
+// CHECK-NEXT:                     if (clad::back(_cond0))
+// CHECK-NEXT:                         return;
+// CHECK-NEXT:                 }
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _loopCompleted0 = true;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _d_s += 1;
+// CHECK-NEXT:     });
+// CHECK-NEXT:     for (unsigned {{int|long|long long}} _numRevIterations0 = _t0; _t0; _t0-- , _loopCompleted0 = true) {
+// CHECK-NEXT:         if (_t0 != _numRevIterations0 || _loopCompleted0)
+// CHECK-NEXT:             --i;
+// CHECK-NEXT:         {
+// CHECK-NEXT:             if (clad::back(_cond0))
+// CHECK-NEXT:                 _d_s += 1;
+// CHECK-NEXT:             clad::pop(_cond0);
+// CHECK-NEXT:         }
+// CHECK-NEXT:         {
+// CHECK-NEXT:             *_d_x += _d_s * (i + 1);
+// CHECK-NEXT:             _d_i += x * _d_s;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double forEarlyTapedIncrement(double x, int mode) {
+  double s = 0, t = x;
+  for (int i = 0; i < 3; ++i, t *= x) {
+    if (mode == 1 && i == 0)
+      continue;
+    s += t;
+    if (mode == 2 && i == 1)
+      break;
+    if (mode == 3 && i == 1)
+      return s;
+  }
+  return s;
+}
+
 double f2(double x) {
   double t = 1;
   for (int i = 0; i < 3; i++)
@@ -3169,9 +3337,294 @@ double fn56(const double* x) {
 //CHECK:         i--;
 //CHECK-NEXT:         a = -x[i];
 
+double whileCondition(double x) {
+  double a[4] = {x, x * x, 2 * x, 0.};
+  double s = 0, t = 0;
+  int i = 0;
+  while ((t = a[i])) {
+    s += t * x;
+    ++i;
+  }
+  return s;
+}
+// CHECK: void whileCondition_grad(double x, double *_d_x) {
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     double _d_a[4] = {0};
+// CHECK-NEXT:     double a[4] = {x, x * x, 2 * x, 0.};
+// CHECK-NEXT:     double _d_s = 0., _d_t = 0.;
+// CHECK-NEXT:     double s = 0, t = 0;
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     for (;;) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             clad::push(_t1, t);
+// CHECK-NEXT:             if (!(t = a[i]))
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _t0++;
+// CHECK-NEXT:         s += t * x;
+// CHECK-NEXT:         ++i;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (;; _t0--) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 t = clad::pop(_t1);
+// CHECK-NEXT:                 double _r_d0 = _d_t;
+// CHECK-NEXT:                 _d_t = 0.;
+// CHECK-NEXT:                 _d_a[i] += _r_d0;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             if (!_t0)
+// CHECK-NEXT:                 break;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_t += _d_s * x;
+// CHECK-NEXT:             *_d_x += t * _d_s;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_a[0];
+// CHECK-NEXT:         *_d_x += _d_a[1] * x;
+// CHECK-NEXT:         *_d_x += x * _d_a[1];
+// CHECK-NEXT:         *_d_x += 2 * _d_a[2];
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double nestedCondition(double x) {
+  double a[4] = {x, x * x, 2 * x, 0.};
+  double s = 0, t = 0;
+  int j = 0;
+  while (j < 2) {
+    int i = 0;
+    while ((t = a[i])) { s += t * x; ++i; }
+    ++j;
+  }
+  return s;
+}
+double controlCondition(double x) {
+  double a[4] = {x, x * x, 2 * x, 0.};
+  double s = 0, t = 0;
+  int i = 0;
+  while ((t = a[i])) {
+    ++i;
+    if (i == 2) continue;
+    s += t * x;
+    if (i == 3) break;
+  }
+  return s;
+}
+double returnCondition(double x) {
+  double a[4] = {x, x * x, 2 * x, 0.};
+  double s = 0, t = 0;
+  int i = 0;
+  while ((t = a[i])) {
+    s += t * x;
+    ++i;
+    if (i == 2)
+      return s;
+  }
+  return s;
+}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunevaluated-expression"
+double whileUnevaluated(double x) {
+  double s = 0;
+  int i = 3;
+  while (i-- + (int)(sizeof(x++) - sizeof(double)))
+    s += x;
+  return s;
+}
+#pragma clang diagnostic pop
+// CHECK: void whileUnevaluated_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 3;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     while (i-- + (int)(sizeof (x++) - sizeof(double)))
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _t0++;
+// CHECK-NEXT:             s += x;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     while (_t0)
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 *_d_x += _d_s;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _t0--;
+// CHECK-NEXT:         }
+// CHECK-NEXT: }
+double whileIncCondition(double x) {
+  double s = 0, k = 3;
+  while (k--)
+    s += k * x;
+  return s;
+}
+double whileArithmeticCondition(double x) {
+  double s = 0, k = 3;
+  while (k-- - 1)
+    s += k * x;
+  return s;
+}
+
+double whileRemainderAssignment(double x) {
+  double a[] = {0., x + 3};
+  double s = 0, t = 0;
+  int k = 3;
+  while ((t = a[k %= 2])) {
+    s += 2 * x;
+    break;
+  }
+  return s;
+}
+
+// CHECK-LABEL: void whileRemainderAssignment_grad(
+// CHECK: while ((t = a[k %= 2]))
+
+double whileProductCondition(double x) {
+  double s = 0, k = 3;
+  while ((x + 3) * k--)
+    s += x;
+  return s;
+}
+
+// CHECK-LABEL: void whileProductCondition_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_s = 0., _d_k = 0.;
+// CHECK-NEXT:     double s = 0, k = 3;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     while ((x + 3) * k--)
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _t0++;
+// CHECK-NEXT:             s += x;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     while (_t0)
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 *_d_x += _d_s;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _t0--;
+// CHECK-NEXT:         }
+// CHECK-NEXT: }
+
+double whileDivisionCondition(double x) {
+  double s = 0, k = 3;
+  while (k-- / (x + 3))
+    s += x;
+  return s;
+}
+
+// CHECK-LABEL: void whileDivisionCondition_grad(
+// CHECK-NOT: clad::tape
+// CHECK: while (k-- / (x + 3))
+
+struct WhileGuard {
+  double value;
+  explicit WhileGuard(double value) : value(value) {}
+  explicit operator bool() const { return value != 0.; }
+};
+
+double whileConstructedCondition(double x) {
+  double s = 0, k = 3;
+  while (WhileGuard(k--))
+    s += x;
+  return s;
+}
+
+// CHECK: void whileConstructedCondition_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_s = 0., _d_k = 0.;
+// CHECK-NEXT:     double s = 0, k = 3;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     while (WhileGuard(k--))
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _t0++;
+// CHECK-NEXT:             s += x;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     while (_t0)
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 *_d_x += _d_s;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _t0--;
+// CHECK-NEXT:         }
+// CHECK-NEXT: }
+
+double whileNestedConstruction(double x) {
+  double s = 0, k = 3;
+  while (!!WhileGuard(k--))
+    s += 2 * x;
+  return s;
+}
+
+double whileShortCircuit(double x) {
+  double s = 0, u = x, k = 2;
+  while (k-- || (u = 0.))
+    s += u;
+  return s;
+}
+double whileTernary(double x) {
+  double s = 0, k = 2;
+  while (k-- ? 1 : 0)
+    s += x;
+  return s;
+}
+double whileCommaAnd(double x) {
+  double s = 0, t = 0;
+  int i = 0;
+  while ((t = ++i), (i < 3 && true))
+    s += x;
+  return s;
+}
+double whileCommaPush(double x) {
+  double a[4] = {x, x * x, 0., 0.};
+  double s = 0, t = 0;
+  int i = 0;
+  while ((t = a[i]), (void)(a[i++] * t), t)
+    s += x;
+  return s;
+}
+double whileCommaOr(double x) {
+  double s = 0, t = 0, u = x;
+  int i = 0;
+  while ((t = x), (void)(i >= 0 || (u = 0.)), i++ < 2)
+    s += u * x;
+  return s;
+}
+double plainWhile(double x) {
+  double s = 0;
+  int i = 0, n = 3;
+  while (i < n) { s += x * x; ++i; }
+  return s;
+}
+
 int main() {
   double result[5] = {};
   TEST(f1, 3); // CHECK-EXEC: {27.00}
+  TEST(forEarly, 0); // CHECK-EXEC: {0.00}
+  TEST(forEarly, 1.5); // CHECK-EXEC: {9.75}
+  TEST(forEarlyWithCounterCondition, 1.5); // CHECK-EXEC: {1.00}
+  TEST(forEarlyWithIncrement, 1.5); // CHECK-EXEC: {9.75}
+  TEST(forFirstConditionFalse, 0); // CHECK-EXEC: {1.00}
+  TEST(forEarlyCounted, 1.5); // CHECK-EXEC: {3.00}
+  {
+    auto g = clad::gradient(forEarlyTapedIncrement, "x");
+    double dx = 0;
+    g.execute(2.0, 0, &dx);
+    printf("{%.2f}\n", dx); // CHECK-EXEC: {17.00}
+    dx = 0;
+    g.execute(2.0, 1, &dx);
+    printf("{%.2f}\n", dx); // CHECK-EXEC: {16.00}
+    dx = 0;
+    g.execute(2.0, 2, &dx);
+    printf("{%.2f}\n", dx); // CHECK-EXEC: {5.00}
+    dx = 0;
+    g.execute(2.0, 3, &dx);
+    printf("{%.2f}\n", dx); // CHECK-EXEC: {5.00}
+  }
   TEST(f2, 3); // CHECK-EXEC: {59049.00}
   TEST(f3, 3); // CHECK-EXEC: {6.00}
   TEST(f4, 3); // CHECK-EXEC: {27.00}
@@ -3314,4 +3767,24 @@ int main() {
   double x56[3] = {0.5, 1.5, 1.2}, d56[3] = {0};
   clad::gradient(fn56).execute(x56, d56);
   printf("{%.2f, %.2f, %.2f}\n", d56[0], d56[1], d56[2]); // CHECK-EXEC: {0.01, -279.10, -139.48}
+  TEST(whileCondition, 1.5); // CHECK-EXEC: {15.75}
+  TEST(whileCondition, -1.0); // CHECK-EXEC: {-3.00}
+  TEST(nestedCondition, 1.5); // CHECK-EXEC: {31.50}
+  TEST(controlCondition, 1.5); // CHECK-EXEC: {9.00}
+  TEST(returnCondition, 1.5); // CHECK-EXEC: {9.75}
+  TEST(returnCondition, -2); // CHECK-EXEC: {8.00}
+  TEST(whileUnevaluated, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileIncCondition, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileArithmeticCondition, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileRemainderAssignment, 1.5); // CHECK-EXEC: {2.00}
+  TEST(whileProductCondition, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileDivisionCondition, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileConstructedCondition, 1.5); // CHECK-EXEC: {3.00}
+  TEST(whileNestedConstruction, 1.5); // CHECK-EXEC: {6.00}
+  TEST(whileShortCircuit, 1.5); // CHECK-EXEC: {2.00}
+  TEST(whileTernary, 1.5); // CHECK-EXEC: {2.00}
+  TEST(whileCommaAnd, 1.5); // CHECK-EXEC: {2.00}
+  TEST(whileCommaPush, 2.0); // CHECK-EXEC: {2.00}
+  TEST(whileCommaOr, 2.0); // CHECK-EXEC: {8.00}
+  TEST(plainWhile, 1.5); // CHECK-EXEC: {9.00}
 }

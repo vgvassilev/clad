@@ -1604,8 +1604,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   }
 
   StmtDiff ReverseModeVisitor::VisitForStmt(const ForStmt* FS) {
+    return DifferentiateForLoop(FS, FS);
+  }
+
+  StmtDiff ReverseModeVisitor::DifferentiateForLoop(const ForStmt* FS,
+                                                    const Stmt* OriginalLoop) {
     beginBlock(direction::reverse);
-    const LoopFacts& CLF = m_DiffReq.getLoopFacts(FS);
+    const LoopFacts& CLF = m_DiffReq.getLoopFacts(OriginalLoop);
     CountedLoopCode CL = BuildCountedLoop(CLF);
     LoopCounter loopCounter(*this, CL.TripCount, CL.CountType);
     ScopeRAII forScope(*this, Scope::DeclScope | Scope::ControlScope |
@@ -1684,6 +1689,18 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
 
     const Stmt* body = FS->getBody();
+    VarDecl* completed = nullptr;
+    if ((condDiff.getStmt_dx() || incDiff.getStmt_dx()) &&
+        m_DiffReq.hasEarlyReturns()) {
+      llvm::SmallVector<const ReturnStmt*, 4> returns;
+      collectReturns(body, returns);
+      if (!returns.empty()) {
+        completed = BuildGlobalVarDecl(m_Context.BoolTy, "_loopCompleted",
+                                       getZeroInit(m_Context.BoolTy));
+        addToBlock(BuildDeclStmt(completed), m_Globals);
+        m_CurrentBreakFlagExpr = BuildDeclRef(completed);
+      }
+    }
     StmtDiff BodyDiff;
     {
       // Only this loop's own facts apply inside it: an inner loop the analysis
@@ -1694,7 +1711,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                                                CLF.IndVar ? &Loop : nullptr);
       BodyDiff = DifferentiateLoopBody(
           body, loopCounter, condVarRes.getStmt_dx(), incDiff.getStmt_dx(),
-          /*isForLoop=*/true, FS->getForLoc());
+          /*isForLoop=*/true, OriginalLoop->getBeginLoc());
     }
     // A slot is read back by the index, so the reverse sweep steps it back
     // in every iteration, ahead of the body that reads it. The increment's
@@ -1757,6 +1774,20 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Expr*
         CounterCondition = loopCounter.getCounterConditionResult().get().second;
     Expr* CounterDecrement = loopCounter.getCounterDecrement();
+
+    if (completed) {
+      auto setCompleted = [&](bool value) {
+        return BuildOp(BO_Assign, BuildDeclRef(completed),
+                       ConstantFolder::synthesizeLiteral(m_Context.BoolTy,
+                                                         m_Context, value));
+      };
+      Forward =
+          MakeCompoundStmt({setCompleted(false), Forward, setCompleted(true)});
+      // A return can skip the increment and condition only on the first
+      // reverse iteration of the last invocation of this loop.
+      CounterDecrement =
+          BuildOp(BO_Comma, CounterDecrement, setCompleted(true));
+    }
 
     if (condDiff.getStmt_dx()) {
       /// This part adds the reverse pass of loop condition stmt in the body
@@ -5905,6 +5936,61 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   }
 
   StmtDiff ReverseModeVisitor::VisitWhileStmt(const WhileStmt* WS) {
+    // Lower only expressions the for-loop sweep can rebuild without
+    // differentiating calls or changing conditional evaluation.
+    bool hasFloatingWrite = false;
+    auto canLowerCondition = [&](auto&& self, const Stmt* S) -> bool {
+      if (!S)
+        return false;
+      if (const auto* Trait = dyn_cast<UnaryExprOrTypeTraitExpr>(S))
+        return !Trait->getTypeOfArgument()->isVariablyModifiedType();
+      if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
+        auto Op = BO->getOpcode();
+        if (BO->isCompoundAssignmentOp())
+          Op = BinaryOperator::getOpForCompoundAssignment(Op);
+        // Multiplication and division can record operands even when the
+        // condition has no adjoint seed to consume them.
+        if (Op != BO_Assign && !BinaryOperator::isAdditiveOp(Op))
+          return false;
+        if (BO->isAssignmentOp()) {
+          QualType T = BO->getLHS()->getType();
+          if (T->isPointerType())
+            return false;
+          hasFloatingWrite |= T->isRealFloatingType();
+        }
+      } else if (const auto* UO = dyn_cast<UnaryOperator>(S)) {
+        if (UO->isIncrementDecrementOp()) {
+          if (UO->getType()->isPointerType())
+            return false;
+          hasFloatingWrite |= UO->getType()->isRealFloatingType();
+        } else {
+          auto Op = UO->getOpcode();
+          if (Op != UO_Plus && Op != UO_Minus && Op != UO_LNot &&
+              Op != UO_Deref && Op != UO_AddrOf)
+            return false;
+        }
+      } else if (!isa<ParenExpr, ImplicitCastExpr, CStyleCastExpr,
+                      CXXFunctionalCastExpr, CXXStaticCastExpr, DeclRefExpr,
+                      MemberExpr, ArraySubscriptExpr, CXXThisExpr,
+                      IntegerLiteral, FloatingLiteral, CharacterLiteral,
+                      CXXBoolLiteralExpr, CXXNullPtrLiteralExpr>(S)) {
+        return false;
+      }
+      return llvm::all_of(S->children(),
+                          [&](const Stmt* C) { return self(self, C); });
+    };
+    if (!WS->getConditionVariable() &&
+        canLowerCondition(canLowerCondition, WS->getCond()) &&
+        hasFloatingWrite) {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      Expr* Cond = const_cast<Expr*>(WS->getCond());
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      Stmt* Body = const_cast<Stmt*>(WS->getBody());
+      return DifferentiateForLoop(
+          new (m_Context) ForStmt(m_Context, nullptr, Cond, nullptr, nullptr,
+                                  Body, noLoc, noLoc, noLoc),
+          WS);
+    }
     beginBlock(direction::reverse);
     LoopCounter loopCounter(*this);
 
