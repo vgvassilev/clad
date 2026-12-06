@@ -3059,11 +3059,32 @@ namespace clad {
       return false;
     }
 
+    /// Whether the type \p TL spells out refers to a variable or a parameter
+    /// of a function, as `std::conditional<wide, double, float>::type` does
+    /// to a local `wide`.
+    static bool namesLocalVar(TypeLoc TL) {
+      struct Finder : RecursiveASTVisitor<Finder> {
+        bool Found = false;
+        bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+          if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
+            Found |= VD->isLocalVarDeclOrParm();
+          return !Found;
+        }
+      } F;
+      F.TraverseTypeLoc(TL);
+      return F.Found;
+    }
+
     TypedefNameDecl* BuildTypedefNameDecl(ASTContext& C, DeclContext* DC,
                                           SourceLocation StartLoc,
                                           SourceLocation IdLoc,
                                           const TypedefNameDecl* TND) {
       TypeSourceInfo* TSI = TND->getTypeSourceInfo();
+      // A type written with a local of the original function would refer to it
+      // from the derivative. The type it stands for refers to nothing local.
+      if (TSI && namesLocalVar(TSI->getTypeLoc()))
+        TSI = C.getTrivialTypeSourceInfo(
+            TND->getUnderlyingType().getCanonicalType(), IdLoc);
       if (isa<TypeAliasDecl>(TND))
         return TypeAliasDecl::Create(C, DC, StartLoc, IdLoc,
                                      TND->getIdentifier(), TSI);
