@@ -1690,12 +1690,16 @@ namespace clad {
       }
     }
 
+    static bool holdsFloatingData(QualType T);
+
     bool returnsAdjoint(QualType T) {
       if (T->isPointerType())
         return true;
       // A reference to a real refers to storage the adjoint of which the
-      // caller writes, const or not, lvalue or rvalue.
-      if (T->isReferenceType() && T.getNonReferenceType()->isRealFloatingType())
+      // caller writes, const or not, lvalue or rvalue. So does a reference to
+      // a class that holds reals, such as the element `const T&
+      // operator[](size_t) const` returns.
+      if (T->isReferenceType() && holdsFloatingData(T.getNonReferenceType()))
         return true;
       // So does a class of such references, as the pushforward of a function
       // returning one is.
@@ -2328,6 +2332,16 @@ namespace clad {
         }
       }
 
+      // The reference to a const real, or to a const class that holds reals,
+      // a reverse_forw returns may refer into a const parameter or object; its
+      // adjoint refers into the adjoint of that parameter or object, which it
+      // must be able to write through, as a pullback does through its pointer.
+      QualType Referee = oRetTy.getNonReferenceType();
+      bool AdjointRefersIntoArg = mode == DiffMode::reverse_mode_forward_pass &&
+                                  oRetTy->isReferenceType() &&
+                                  Referee.isConstQualified() &&
+                                  holdsFloatingData(Referee);
+
       QualType thisTy;
       if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
         const CXXRecordDecl* RD = MD->getParent();
@@ -2335,6 +2349,9 @@ namespace clad {
             !isa<CXXConstructorDecl>(MD)) {
           thisTy = MD->getThisType();
           QualType dthisTy = utils::GetParameterDerivativeType(S, mode, thisTy);
+          if (AdjointRefersIntoArg)
+            dthisTy =
+                C.getPointerType(getNonConstType(dthisTy->getPointeeType(), S));
           FnTypes.push_back(dthisTy);
           if (MD->isConst()) {
             QualType constObjTy = C.getConstType(thisTy->getPointeeType());
@@ -2371,14 +2388,7 @@ namespace clad {
         } else if (mode == DiffMode::reverse_mode_forward_pass ||
                    utils::IsDifferentiableType(PVDTy)) {
           QualType dPVDTy = utils::GetParameterDerivativeType(S, mode, PVDTy);
-          // The reference to a const real a reverse_forw returns may refer
-          // into a const parameter; its adjoint refers into the adjoint of
-          // that parameter, which it must be able to write through, as a
-          // pullback does through its pointer.
-          QualType Referee = oRetTy.getNonReferenceType();
-          if (mode == DiffMode::reverse_mode_forward_pass &&
-              oRetTy->isReferenceType() && Referee.isConstQualified() &&
-              Referee->isRealFloatingType() && dPVDTy->isReferenceType() &&
+          if (AdjointRefersIntoArg && dPVDTy->isReferenceType() &&
               dPVDTy.getNonReferenceType().isConstQualified()) {
             QualType NonConst = dPVDTy.getNonReferenceType();
             NonConst.removeLocalConst();

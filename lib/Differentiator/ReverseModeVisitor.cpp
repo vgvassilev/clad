@@ -2569,6 +2569,30 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return false;
   }
 
+  /// \p Adjoint, cast to \p ParamTy where it differs from it only in being
+  /// const: a pointer to a const object passed for a pointer to it, or a const
+  /// object for a reference to it.
+  static Expr* castAwayAdjointConst(Sema& S, Expr* Adjoint, QualType ParamTy) {
+    ASTContext& C = S.getASTContext();
+    QualType ArgTy = Adjoint->getType();
+    QualType Want;
+    QualType Have;
+    if (ParamTy->isPointerType() && ArgTy->isPointerType()) {
+      Want = ParamTy->getPointeeType();
+      Have = ArgTy->getPointeeType();
+    } else if (ParamTy->isLValueReferenceType() && Adjoint->isLValue()) {
+      Want = ParamTy.getNonReferenceType();
+      Have = ArgTy;
+    }
+    if (Want.isNull() || Want.isConstQualified() || !Have.isConstQualified() ||
+        !C.hasSameUnqualifiedType(Want, Have))
+      return Adjoint;
+    ExprResult Cast = S.BuildCXXNamedCast(noLoc, tok::TokenKind::kw_const_cast,
+                                          C.getTrivialTypeSourceInfo(ParamTy),
+                                          Adjoint, noLoc, noLoc);
+    return Cast.isUsable() ? Cast.get() : Adjoint;
+  }
+
   StmtDiff ReverseModeVisitor::VisitCallExpr(const CallExpr* CE) {
     // FIXME: Add general support for non-direct calls
     // Pseudo and trivial destructors do nothing and there's no need to
@@ -3577,8 +3601,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       if (const auto* CD = dyn_cast<CXXConversionDecl>(FD))
         CallArgs.push_back(
             utils::GetCladTagExpr(m_Sema, CD->getConversionType()));
+      std::size_t FirstAdjointArg = CallArgs.size();
       CallArgs.insert(CallArgs.end(), revForwAdjointArgs.begin(),
                       revForwAdjointArgs.end());
+      // FIXME: A reverse_forw takes as writable the adjoint of the object or
+      // parameter it returns a reference into, but the reverse_forw calling it
+      // may hold that adjoint as const: it copies the constness of its own
+      // parameter. An adjoint is clad's writable storage, so cast the const
+      // away until reverse_forw signatures agree on it.
+      for (std::size_t I = FirstAdjointArg,
+                       E = std::min<std::size_t>(
+                           FirstAdjointArg + revForwAdjointArgs.size(),
+                           calleeFnForwPassFD->getNumParams());
+           I < E; ++I)
+        CallArgs[I] = castAwayAdjointConst(
+            m_Sema, CallArgs[I],
+            calleeFnForwPassFD->getParamDecl(I)->getType());
       // Pass the same _state carrier the pullback receives, so the reverse_forw
       // fills it in the forward sweep. It precedes any restore_tracker, which
       // remains the trailing argument.

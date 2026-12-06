@@ -1535,6 +1535,49 @@ double fnConstRefReturn(double x) {
   return r * p.b;
 }
 
+// So does a const member function returning a reference to a const class that
+// holds reals, as std::vector's `const T& operator[](size_t) const` does.
+struct Cell {
+  double z;
+  double plus(double x) const { return x + z; }
+};
+struct Cells {
+  Cell* p;
+  const Cell& operator[](int n) const { return *(p + n); }
+};
+double fnConstClassRef(const Cells& c, double x) { return c[1].plus(x); }
+
+// A custom reverse_forw for such a member takes the adjoint object as
+// writable, as clad's own does, and is found.
+struct CustomCells {
+  Cell* p;
+  const Cell& operator[](int n) const { return *(p + n); }
+};
+namespace clad {
+namespace custom_derivatives {
+namespace class_functions {
+clad::ValueAndAdjoint<const Cell&, Cell&>
+operator_subscript_reverse_forw(const CustomCells* self, int n,
+                                CustomCells* d_self, int /*d_n*/) {
+  return {self->p[n], d_self->p[n]};
+}
+} // namespace class_functions
+} // namespace custom_derivatives
+} // namespace clad
+double fnCustomConstClassRef(const CustomCells& c, double x) {
+  return c[1].plus(x);
+}
+
+// A reference to a class without reals has no adjoint to return.
+struct Id {
+  int k;
+};
+struct Ids {
+  Id* p;
+  const Id& operator[](int n) const { return *(p + n); }
+};
+double fnConstIntClassRef(const Ids& ids, double x) { return ids[1].k * x; }
+
 int main() {
     pairdd p(3, 5), d_p;
     double i = 3, d_i, d_j;
@@ -1683,4 +1726,17 @@ int main() {
     double d_fcr = 0;
     clad::gradient(fnConstRefReturn).execute(3, &d_fcr);
     printf("{%.2f}\n", d_fcr);    // CHECK-EXEC: {12.00}
+  Cell cs[2] = {{3}, {4}}, d_cs[2] = {{0}, {0}};
+  Cells c{cs}, d_c{d_cs};
+  clad::gradient(fnConstClassRef, "c").execute(c, 2, &d_c);
+  printf("%.2f %.2f\n", d_cs[0].z, d_cs[1].z); // CHECK-EXEC: 0.00 1.00
+  Cell ccs[2] = {{3}, {4}}, d_ccs[2] = {{0}, {0}};
+  CustomCells cc{ccs}, d_cc{d_ccs};
+  clad::gradient(fnCustomConstClassRef, "c").execute(cc, 2, &d_cc);
+  printf("%.2f %.2f\n", d_ccs[0].z, d_ccs[1].z); // CHECK-EXEC: 0.00 1.00
+  Id is[2] = {{3}, {4}};
+  Ids ids{is};
+  double d_xIds = 0;
+  clad::gradient(fnConstIntClassRef, "x").execute(ids, 2, &d_xIds);
+  printf("%.2f\n", d_xIds); // CHECK-EXEC: 4.00
 }
