@@ -4,6 +4,7 @@
 // RUN: ./Pointers.out | %filecheck_exec %s
 
 #include "clad/Differentiator/Differentiator.h"
+#include <memory>
 
 double nonMemFn(double i) {
   return i*i;
@@ -649,6 +650,26 @@ res[0]=0;\
 var.execute(5,res);\
 printf("%.2f\n", res[0]);
 
+// std::addressof and __builtin_addressof take the address of their argument,
+// and are differentiated as `&` is.
+double viaBuiltinAddressof(double x) {
+  double* p = __builtin_addressof(x);
+  return *p * 3;
+}
+
+// What std::addressof is for: a type whose operator& does not give its
+// address. Neither the derivative nor its adjoint calls it.
+struct Box {
+  double v;
+  Box* operator&() { return nullptr; }
+  const Box* operator&() const { return nullptr; }
+};
+double viaAddressofOfBox(double x) {
+  Box b{x};
+  Box* p = std::addressof(b);
+  return p->v * p->v;
+}
+
 int main() {
   auto nonMemFnPtr = &nonMemFn;
   auto nonMemFnPtrToPtr = &nonMemFnPtr;
@@ -807,6 +828,11 @@ int main() {
   d_table[0] = d_table[1] = 0;
   clad::gradient(constPtrTableVLA, "a").execute(table, 2, d_table);
   printf("%.2f %.2f\n", d_table[0], d_table[1]); // CHECK-EXEC: 3.00 2.00
+
+  double d_bao = 0, d_box = 0;
+  clad::gradient(viaBuiltinAddressof).execute(3, &d_bao);
+  clad::gradient(viaAddressofOfBox).execute(3, &d_box);
+  printf("%.2f %.2f\n", d_bao, d_box); // CHECK-EXEC: 3.00 6.00
 }
 
 // CHECK: void parenthesizedMember_grad(double x, double *_d_x) {
@@ -853,4 +879,22 @@ int main() {
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_ptrs[1] = _t1;
 // CHECK-NEXT:     _d_ptrs[0] = _t0;
+// CHECK-NEXT: }
+
+// CHECK: void viaBuiltinAddressof_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double *_d_p = clad_addressof(*_d_x);
+// CHECK-NEXT:     double *p = __builtin_addressof(x);
+// CHECK-NEXT:     *_d_p += 1 * 3;
+// CHECK-NEXT: }
+
+// CHECK: void viaAddressofOfBox_grad(double x, double *_d_x) {
+// CHECK-NEXT:     Box _d_b = {0.};
+// CHECK-NEXT:     Box b{x};
+// CHECK-NEXT:     Box *_d_p = clad_addressof(_d_b);
+// CHECK-NEXT:     Box *p = std::addressof(b);
+// CHECK-NEXT:     {
+// CHECK-NEXT:         _d_p->v += 1 * p->v;
+// CHECK-NEXT:         _d_p->v += p->v * 1;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_b.v;
 // CHECK-NEXT: }
