@@ -782,7 +782,7 @@ Decl* StmtClone::CloneDecl(Decl* Node)  {
     return cloned_Decl;
   }
   // An alias declares no storage and holds no initializer to remap, so a
-  // re-declaration of the same written type is a complete copy.
+  // re-declaration of the same type is a complete copy.
   if (auto* TND = dyn_cast<TypedefNameDecl>(Node))
     return utils::BuildTypedefNameDecl(Ctx, TND->getDeclContext(),
                                        TND->getBeginLoc(), TND->getLocation(),
