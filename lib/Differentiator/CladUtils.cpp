@@ -1091,6 +1091,11 @@ namespace clad {
         if (auto FD = CE->getDirectCallee()) {
           if (hasNonDifferentiableAttribute(FD))
             return true;
+          // Nothing runs after a call that does not return, such as the
+          // library's throw of an out-of-range error: there is nothing of it
+          // to differentiate.
+          if (FD->isNoReturn())
+            return true;
         }
 
         // Check if the base class is non-differentiable
