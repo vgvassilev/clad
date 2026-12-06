@@ -2585,7 +2585,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     DiffRequest request;
 
     FunctionDecl* FD = E->getDirectCallee();
-    if (!FD || utils::isNoOpDestructorCall(E))
+    // Taking an address needs no derivative of its own: it is differentiated
+    // as `&` is.
+    if (!FD || utils::isNoOpDestructorCall(E) || utils::isAddressOfCall(E))
       return true;
 
     bool nonDiff = false;

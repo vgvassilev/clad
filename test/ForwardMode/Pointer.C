@@ -4,6 +4,7 @@
 #include "clad/Differentiator/Differentiator.h"
 
 #include "../TestUtils.h"
+#include <memory>
 
 double fn1(double i, double j) {
   double *p = &i;
@@ -268,6 +269,31 @@ double fn12(double x) {
 // CHECK-NEXT:     return _d_c.v * x + _t1 * _d_x;
 // CHECK-NEXT: }
 
+// std::addressof and __builtin_addressof take the address of their argument,
+// and are differentiated as `&` is.
+double fn13(double x) {
+  double* p = std::addressof(x);
+  return *p * *p;
+}
+
+double fn14(double x) {
+  double* p = __builtin_addressof(x);
+  return *p * 3;
+}
+
+// What std::addressof is for: a type whose operator& does not give its
+// address. Neither the derivative nor its adjoint calls it.
+struct Box {
+  double v;
+  Box* operator&() { return nullptr; }
+  const Box* operator&() const { return nullptr; }
+};
+double fn15(double x) {
+  Box b{x};
+  Box* p = std::addressof(b);
+  return p->v * p->v;
+}
+
 int main() {
   INIT_DIFFERENTIATE(fn1, "i");
   INIT_DIFFERENTIATE(fn2, "i");
@@ -304,4 +330,13 @@ int main() {
 
   INIT_DIFFERENTIATE(fn12, "x");
   TEST_DIFFERENTIATE(fn12, 3); // CHECK-EXEC: {27.00}
+
+  INIT_DIFFERENTIATE(fn13, "x");
+  TEST_DIFFERENTIATE(fn13, 3); // CHECK-EXEC: {6.00}
+
+  INIT_DIFFERENTIATE(fn14, "x");
+  TEST_DIFFERENTIATE(fn14, 3); // CHECK-EXEC: {3.00}
+
+  INIT_DIFFERENTIATE(fn15, "x");
+  TEST_DIFFERENTIATE(fn15, 3); // CHECK-EXEC: {6.00}
 }

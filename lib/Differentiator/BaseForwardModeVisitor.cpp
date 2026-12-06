@@ -1274,6 +1274,12 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
   // differentiate or clone them.
   if (utils::isNoOpDestructorCall(CE))
     return {};
+  if (utils::isAddressOfCall(CE)) {
+    StmtDiff Diff = DifferentiateAddressOfCall(CE, Visit(CE->getArg(0)));
+    if (!Diff.getExpr_dx())
+      Diff.updateStmtDx(getZeroInit(CE->getType()));
+    return Diff;
+  }
   if (const LambdaExpr* LE = utils::GetCallbackLambda(CE))
     return DifferentiateCallbackCall(CE, LE);
   const FunctionDecl* FD = CE->getDirectCallee();
