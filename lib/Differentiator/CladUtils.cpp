@@ -580,6 +580,17 @@ namespace clad {
       return DD && DD->isTrivial();
     }
 
+    bool isAddressOfCall(const clang::CallExpr* CE) {
+      const FunctionDecl* FD = CE->getDirectCallee();
+      if (!FD || CE->getNumArgs() != 1)
+        return false;
+      if (FD->getBuiltinID() == Builtin::BI__builtin_addressof)
+        return true;
+      // libstdc++ forwards std::addressof to std::__addressof.
+      return FD->isInStdNamespace() && FD->getDeclName().isIdentifier() &&
+             (FD->getName() == "addressof" || FD->getName() == "__addressof");
+    }
+
     bool constructorReverseForwIsElidable(const clang::CXXConstructorDecl* CD,
                                           const clang::ASTContext& C) {
       const CXXRecordDecl* RD = CD->getParent();

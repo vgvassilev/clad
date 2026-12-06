@@ -598,6 +598,12 @@ namespace clad {
     /// Rebuilds `&E`. Clang's implicit move assignment takes the address of an
     /// xvalue, which Sema refuses to build, so that one is created directly.
     clang::Expr* RebuildAddrOf(clang::Expr* E);
+    /// \p CE, a call that takes the address of its argument
+    /// (utils::isAddressOfCall), differentiated from \p ArgDiff, its argument
+    /// differentiated: the call again, and the address of the argument's
+    /// derivative when it has one. Neither calls an overloaded operator&.
+    StmtDiff DifferentiateAddressOfCall(const clang::CallExpr* CE,
+                                        StmtDiff ArgDiff);
     /// A shorthand to simplify syntax for creation of new expressions.
     /// This function uses m_Sema.BuildBin internally to build binary
     /// operations. A typical usage of this function looks like the following:
