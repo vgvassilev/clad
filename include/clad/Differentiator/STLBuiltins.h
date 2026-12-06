@@ -602,10 +602,14 @@ operator_subscript_reverse_forw(::std::vector<T>* vec,
                                 ::std::vector<T>* d_vec,
                                 typename ::std::vector<T>::size_type d_idx);
 
+// The element of a const vector is const, but its adjoint is not: the
+// adjoint vector is written.
 template <typename T>
-CLAD_ELIDABLE_REVERSE_FORW const T& operator_subscript_reverse_forw(
-    const ::std::vector<T>* vec, typename ::std::vector<T>::size_type idx,
-    const ::std::vector<T>* d_vec, typename ::std::vector<T>::size_type d_idx);
+CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<const T&, T&>
+operator_subscript_reverse_forw(const ::std::vector<T>* vec,
+                                typename ::std::vector<T>::size_type idx,
+                                ::std::vector<T>* d_vec,
+                                typename ::std::vector<T>::size_type d_idx);
 
 template <typename T, typename P,
           ::std::enable_if_t<::std::is_arithmetic<T>::value, int> = 0>
