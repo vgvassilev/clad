@@ -783,6 +783,31 @@ double fn20_cond(double* x, const double* w, bool b) {
 // CHECK-NEXT:     weighted_sum_pullback(x, q, 1, _d_x);
 // CHECK-NEXT: }
 
+// A choice between w and null that is passed as the argument itself has no
+// adjoint either, whichever arm is the null one.
+double weighted_or_plain_sum(double* x, const double* w) {
+  return w ? w[0] * x[0] + w[1] * x[1] : x[0] + x[1];
+}
+
+double fn20_null_first(double* x, const double* w, bool b) {
+  return weighted_or_plain_sum(x, b ? nullptr : w);
+}
+
+// CHECK: void fn20_null_first_grad_0(double *x, const double *w, bool b, double *_d_x) {
+// CHECK-NEXT:     bool _d_b = false;
+// CHECK-NEXT:     weighted_or_plain_sum_pullback(x, b ? nullptr : w, 1, _d_x);
+// CHECK-NEXT: }
+
+// Nor has a choice between two pointers that both lack one.
+double fn20_either(double* x, const double* w, const double* v, bool b) {
+  return weighted_sum(x, b ? w : v);
+}
+
+// CHECK: void fn20_either_grad_0(double *x, const double *w, const double *v, bool b, double *_d_x) {
+// CHECK-NEXT:     bool _d_b = false;
+// CHECK-NEXT:     weighted_sum_pullback(x, b ? w : v, 1, _d_x);
+// CHECK-NEXT: }
+
 // A local pointer that starts null but is pointed elsewhere later keeps its
 // adjoint.
 double fn20_later(double* x, const double* w) {
@@ -1611,6 +1636,18 @@ int main() {
   double dx3[] = {0.0, 0.0};
   fn20_cond_grad_0.execute(x1, w1, true, dx3);
   printf("{%.2f, %.2f}\n", dx3[0], dx3[1]);  // CHECK-EXEC: {-1.00, 2.00}
+
+  auto fn20_null_first_grad_0 = clad::gradient(fn20_null_first, "x");
+  double dx4[] = {0.0, 0.0}, dx5[] = {0.0, 0.0};
+  fn20_null_first_grad_0.execute(x1, w1, false, dx4);
+  fn20_null_first_grad_0.execute(x1, w1, true, dx5);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx4[0], dx4[1], dx5[0], dx5[1]);  // CHECK-EXEC: {-1.00, 2.00, 1.00, 1.00}
+
+  auto fn20_either_grad_0 = clad::gradient(fn20_either, "x");
+  double dx6[] = {0.0, 0.0}, dx7[] = {0.0, 0.0};
+  fn20_either_grad_0.execute(x1, w1, w1 + 1, true, dx6);
+  fn20_either_grad_0.execute(x1, w1, w1 + 1, false, dx7);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx6[0], dx6[1], dx7[0], dx7[1]);  // CHECK-EXEC: {-1.00, 2.00, 2.00, 3.00}
 
   auto fn20_later_grad_0 = clad::gradient(fn20_later, "x");
   double dx2[] = {0.0, 0.0};
