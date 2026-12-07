@@ -2011,18 +2011,32 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   static bool hasNoAdjoint(const Expr* E, const DiffRequest& Caller,
                            bool GlobalsHaveAdjoints, unsigned Depth = 0) {
     E = E->IgnoreParenImpCasts();
+    // clad writes a null tangent as nullptr of the pointer's type.
+    auto isNull = [&Caller](const Expr* P) {
+      P = P->IgnoreParenImpCasts();
+      return isa<CXXNullPtrLiteralExpr>(P) ||
+             P->isNullPointerConstant(Caller->getASTContext(),
+                                      Expr::NPC_ValueDependentIsNotNull);
+    };
     // A local that starts null has no adjoint; a null argument is passed on
-    // as its own adjoint. clad writes a null tangent as nullptr of the
-    // pointer's type.
-    if (Depth && (isa<CXXNullPtrLiteralExpr>(E) ||
-                  E->isNullPointerConstant(Caller->getASTContext(),
-                                           Expr::NPC_ValueDependentIsNotNull)))
+    // as its own adjoint.
+    if (Depth && isNull(E))
       return true;
-    if (const auto* CO = dyn_cast<ConditionalOperator>(E))
-      return hasNoAdjoint(CO->getTrueExpr(), Caller, GlobalsHaveAdjoints,
-                          Depth) &&
-             hasNoAdjoint(CO->getFalseExpr(), Caller, GlobalsHaveAdjoints,
-                          Depth);
+    if (const auto* CO = dyn_cast<ConditionalOperator>(E)) {
+      const Expr* True = CO->getTrueExpr();
+      const Expr* False = CO->getFalseExpr();
+      // Reverse mode builds the adjoint of a conditional from those of its
+      // arms, and none unless both have one. A null arm is its own, so the
+      // conditional then has one only if its other arm has: a pushforward's
+      // `(_d_x ? _d_x + 1 : nullptr)` has none where `_d_x` has none, also
+      // when it is passed as an argument.
+      if (isNull(False))
+        return hasNoAdjoint(True, Caller, GlobalsHaveAdjoints, Depth);
+      if (isNull(True))
+        return hasNoAdjoint(False, Caller, GlobalsHaveAdjoints, Depth);
+      return hasNoAdjoint(True, Caller, GlobalsHaveAdjoints, Depth) &&
+             hasNoAdjoint(False, Caller, GlobalsHaveAdjoints, Depth);
+    }
     const ValueDecl* D = pointedToDecl(E);
     if (isa_and_nonnull<FunctionDecl>(D))
       return true;
