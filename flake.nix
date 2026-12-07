@@ -27,9 +27,9 @@
       devShells = forAllSystems (
         pkgs:
         let
-          # LLVM 22 is the newest release supported by clad, see
+          # LLVM 23 is the newest release supported by clad, see
           # LLVM_MAX_SUPPORTED in CMakeLists.txt.
-          llvmPackages = pkgs.llvmPackages_22;
+          llvmPackages = pkgs.llvmPackages_23;
 
           # Teach the clang wrapper about the two things the tests need from it.
           # This has to be baked into the wrapper rather than exported by the
@@ -59,6 +59,9 @@
               llvmPackages.llvm # FileCheck, not, count, ...
               llvmPackages.llvm.dev # llvm-config
               clang
+              # lit looks here before PATH, so the debugger test reads the
+              # DWARF clang writes with the lldb of the same release.
+              llvmPackages.lldb
             ];
           };
 
@@ -88,6 +91,7 @@
               pkgs.git # the unit tests fetch googletest with ExternalProject
               pkgs.lit
               llvmPackages.llvm # FileCheck & friends, to rerun tests by hand
+              llvmPackages.lldb # to step through generated derivatives
             ];
 
             env.CMAKE_FLAGS = builtins.concatStringsSep " " cmakeFlags;
