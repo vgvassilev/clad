@@ -7,6 +7,9 @@
 #include <random>
 // expected-warning@* 0-1 {{function 'nextafter' was not differentiated}}
 // expected-note@* 0-1 {{considering 'nextafter' as 0}}
+// libstdc++ 16 counts the bits a generator yields with __builtin_popcountg.
+// expected-warning@* 0-1 {{attempted differentiation of function '__builtin_popcountg' without definition}}
+// expected-note@* 0-1 {{considering '__builtin_popcountg' as 0}}
 
 int printf(const char* fmt, ...);
 
