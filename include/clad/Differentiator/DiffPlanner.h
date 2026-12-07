@@ -452,8 +452,6 @@ public:
   /// If function appears in the call to clad::gradient/differentiate,
   /// the call must be updated and the first arg replaced by the derivative.
   bool CallUpdateRequired = false;
-  /// A flag to enable/disable diag warnings/errors during differentiation.
-  bool VerboseDiags = false;
   /// Whether each analysis runs for this request. One member per entry in
   /// Analyses.td, spelled Enable\<Id\>Analysis.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
@@ -801,13 +799,9 @@ public:
     return m_ActivityRunInfo.VariedS;
   }
 
-  void addUsefulDecl(const clang::VarDecl* init) {
-    m_UsefulRunInfo.UsefulDecls.insert(init);
-  }
   std::set<const clang::VarDecl*>& getUsefulDecls() const {
     return m_UsefulRunInfo.UsefulDecls;
   }
-  bool HasTbrAnalysisRun() const { return m_TbrRunInfo.HasAnalysisRun; }
 };
 
   /// \ingroup pipeline

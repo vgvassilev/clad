@@ -206,10 +206,6 @@ public:
   clang::OMPClause* VisitOMPSharedClause(const clang::OMPSharedClause* C);
   clang::OMPClause* VisitOMPReductionClause(const clang::OMPReductionClause* C);
 
-  static DeclDiff<clang::StaticAssertDecl>
-  DifferentiateStaticAssertDecl(const clang::StaticAssertDecl* SAD);
-
-  virtual std::string GetPushForwardFunctionSuffix();
   virtual DiffMode GetPushForwardMode();
 
 protected:

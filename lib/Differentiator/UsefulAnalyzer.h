@@ -40,7 +40,6 @@ public:
   bool VisitDeclRefExpr(clang::DeclRefExpr* DRE);
   bool VisitBinaryOperator(clang::BinaryOperator* BinOp);
   bool VisitDeclStmt(clang::DeclStmt* DS);
-  bool VisitCallExpr(clang::CallExpr* CE);
   bool TraverseCallExpr(clang::CallExpr* CE);
   bool TraverseCXXMemberCallExpr(clang::CXXMemberCallExpr* CE);
   bool TraverseCXXOperatorCallExpr(clang::CXXOperatorCallExpr* CE);

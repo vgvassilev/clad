@@ -64,12 +64,11 @@ using namespace clang;
 
 namespace clad {
 
-DerivativeBuilder::DerivativeBuilder(clang::Sema& S, plugin::CladPlugin& P,
-                                     DiffScheduler& Scheduler)
+DerivativeBuilder::DerivativeBuilder(clang::Sema& S, DiffScheduler& Scheduler)
     : m_Sema(S), m_GeneratedCode(std::make_unique<GeneratedCode>(S)),
-      m_CladPlugin(P), m_Context(S.getASTContext()), m_Scheduler(Scheduler),
+      m_Context(S.getASTContext()), m_Scheduler(Scheduler),
       m_NodeCloner(new utils::StmtClone(m_Sema, m_Context)),
-      m_BuiltinDerivativesNSD(nullptr), m_NumericalDiffNSD(nullptr) {}
+      m_BuiltinDerivativesNSD(nullptr) {}
 
 DerivativeBuilder::~DerivativeBuilder() {}
 
@@ -290,7 +289,6 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
         m_BuiltinDerivativesNSD = NSD;
       }
     } else {
-      NSD = m_NumericalDiffNSD;
       namespaceID = "numerical_diff";
     }
     if (!NSD) {

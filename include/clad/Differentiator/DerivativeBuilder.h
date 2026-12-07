@@ -43,15 +43,9 @@ namespace clang {
 } // namespace clang
 
 namespace clad {
-  namespace utils {
-    class StmtClone;
-  }
-  namespace plugin {
-    class CladPlugin;
-    clang::FunctionDecl* ProcessDiffRequest(CladPlugin& P,
-                                            DiffRequest& request);
-  } // namespace plugin
-
+namespace utils {
+class StmtClone;
+} // namespace utils
 } // namespace clad
 
 namespace clad {
@@ -118,12 +112,10 @@ struct DerivativeAndOverload {
     clang::Sema& m_Sema;
     /// Distinct locations for the nodes clad builds; see GeneratedCode.
     std::unique_ptr<GeneratedCode> m_GeneratedCode;
-    plugin::CladPlugin& m_CladPlugin;
     clang::ASTContext& m_Context;
     DiffScheduler& m_Scheduler;
     std::unique_ptr<utils::StmtClone> m_NodeCloner;
     clang::NamespaceDecl* m_BuiltinDerivativesNSD;
-    clang::NamespaceDecl* m_NumericalDiffNSD;
     /// A flag to keep track of whether error diagnostics are requested by user
     /// for numerical differentiation.
     bool m_PrintNumericalDiffErrorDiag = false;
@@ -192,8 +184,7 @@ struct DerivativeAndOverload {
         bool namespaceShouldExist = true);
 
   public:
-    DerivativeBuilder(clang::Sema& S, plugin::CladPlugin& P,
-                      DiffScheduler& Scheduler);
+    DerivativeBuilder(clang::Sema& S, DiffScheduler& Scheduler);
     ~DerivativeBuilder();
     /// A location for a node about to be built. Distinct per node, so that a
     /// line note can later say where that node really ended up.

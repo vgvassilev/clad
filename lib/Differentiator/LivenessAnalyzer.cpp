@@ -58,20 +58,6 @@ static const VarDecl* rootVar(const Expr* E) {
 
 namespace {
 
-/// Whether a function writing into an object of type \p T changes nothing
-/// outside it: \p T reaches no other memory.
-bool reachesNoOtherMemory(const ASTContext& C, QualType T) {
-  T = C.getBaseElementType(T);
-  if (T->isArithmeticType() || T->isEnumeralType())
-    return true;
-  const auto* RD = T->getAsCXXRecordDecl();
-  return RD && RD->hasDefinition() && !RD->getNumBases() && !RD->isUnion() &&
-         !RD->isPolymorphic() &&
-         llvm::all_of(RD->fields(), [&C](const FieldDecl* F) {
-           return reachesNoOtherMemory(C, F->getType());
-         });
-}
-
 bool isGlobal(const VarDecl* VD) {
   return VD && !VD->hasLocalStorage() && !VD->getType().isConstQualified();
 }
@@ -629,7 +615,8 @@ void findUnreadCalls(const DiffRequest& R, std::set<const Stmt*>& Unread) {
           llvm::any_of(TakenAt.lookup(VD),
                        [&](const Expr* E) { return !OwnAddress.contains(E); }))
         Why = AnalysisMiss::WrittenObjectEscapes;
-      else if (!reachesNoOtherMemory(C, VD->getType().getNonReferenceType()))
+      else if (!utils::reachesNoOtherMemory(
+                   C, VD->getType().getNonReferenceType()))
         Why = AnalysisMiss::WrittenObjectHoldsPointer;
     }
     if (Why == AnalysisMiss::None && !ByPointer.empty())
