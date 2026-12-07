@@ -803,7 +803,9 @@ not a constant to run 10 times, so read the percentages as a ranking.
 
 Writes the code Clad generates into ``<dir>``, one file per translation unit
 named after it, and names that file in the debug line table. A debugger then
-has something to open when it stops inside a derivative.
+has something to open when it stops inside a derivative. The file ends in a
+long run of blank lines: it holds exactly what the compiler read, which is
+what the checksum in the line table describes.
 
 .. code-block:: bash
 

@@ -97,6 +97,7 @@ std::string GeneratedCode::nextName() const {
 void GeneratedCode::writeChunksToFiles(DiagnosticsEngine& Diags) const {
   if (m_FileBase.empty())
     return;
+  const SourceManager& SM = m_Sema.getSourceManager();
   for (const Chunk& C : m_ChunkList) {
     if (!C.Used)
       continue;
@@ -109,7 +110,10 @@ void GeneratedCode::writeChunksToFiles(DiagnosticsEngine& Diags) const {
       Diags.Report(ID) << C.Name << EC.message();
       continue;
     }
-    Out << llvm::StringRef(C.Text, C.Used);
+    // The whole buffer, blank lines after the code and all: the line table
+    // carries a checksum of what the compiler read, and a debugger that finds
+    // a file with another one warns that the source has changed since.
+    Out << SM.getBufferData(C.File);
   }
 }
 
