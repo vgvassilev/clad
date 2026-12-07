@@ -78,20 +78,6 @@ public:
   llvm::SmallVector<clang::ParmVarDecl*, 8>
   BuildVectorModeParams(DiffParams& diffParams, clang::Expr*& indVarCountExpr);
 
-  /// Get an expression used to initialize the one-hot vector for the
-  /// given index and size. A one-hot vector is a vector with all elements
-  /// set to 0 except for one element which is set to 1.
-  ///
-  /// For example: for index = 2 and size = 4, the returned expression
-  /// is: {0, 0, 1, 0}
-  clang::Expr* getOneHotInitExpr(size_t index, size_t size,
-                                 clang::QualType type);
-
-  /// Get an expression used to initialize a zero vector of the given size.
-  ///
-  /// For example: for size = 4, the returned expression is: {0, 0, 0, 0}
-  clang::Expr* getZeroInitListExpr(size_t size, clang::QualType type);
-
   StmtDiff VisitFloatingLiteral(const clang::FloatingLiteral* FL) override;
   StmtDiff VisitIntegerLiteral(const clang::IntegerLiteral* IL) override;
   StmtDiff
@@ -111,7 +97,6 @@ public:
   DeclDiff<clang::VarDecl>
   DifferentiateVarDecl(const clang::VarDecl* VD) override;
 
-  std::string GetPushForwardFunctionSuffix() override;
   DiffMode GetPushForwardMode() override;
 };
 } // end namespace clad

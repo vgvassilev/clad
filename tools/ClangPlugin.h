@@ -315,11 +315,6 @@ class CladExternalSource : public clang::ExternalSemaSource {
     void HandleTopLevelDeclForClad(clang::DeclGroupRef DGR);
     };
 
-    clang::FunctionDecl* ProcessDiffRequest(CladPlugin& P,
-                                            DiffRequest& request) {
-      return P.ProcessDiffRequest(request);
-    }
-
     template <typename ConsumerType>
     class Action : public clang::PluginASTAction {
     private:

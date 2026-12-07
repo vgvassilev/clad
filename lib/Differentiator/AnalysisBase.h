@@ -237,11 +237,6 @@ protected:
   // isReq.
   void setIsRequired(VarData* targetData, bool isReq = true,
                      llvm::MutableArrayRef<ProfileID> IDSequence = {});
-  /// Sets E's corresponding VarData (or all its child nodes) to
-  /// required/not required. For isReq==true, checks if the current mode is
-  /// markingMode and nonLinearMode. E could be DeclRefExpr*,
-  /// ArraySubscriptExpr* or MemberExpr*.
-  void setIsRequired(const clang::Expr* E, bool isReq = true);
   /// Collects the data from 'varsData' and its predecessors until
   /// 'limit' into one map ('limit' VarsData is not included).
   /// If 'limit' is 'nullptr', data is collected starting with

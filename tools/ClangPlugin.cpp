@@ -715,7 +715,7 @@ void InitTimers();
       Sema& S = m_CI.getSema();
       if (!m_DerivativeBuilder) {
         m_DerivativeBuilder =
-            std::make_unique<DerivativeBuilder>(S, *this, getScheduler());
+            std::make_unique<DerivativeBuilder>(S, getScheduler());
         // Before the first chunk is made: a chunk keeps the name it was made
         // with, and that name is what the line table records.
         if (m_DO.GeneratedSourceDir && !m_DO.GeneratedSourceDir->empty())

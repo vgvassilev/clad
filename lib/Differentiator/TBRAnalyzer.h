@@ -66,15 +66,15 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   /// Marks S if it is required to store.
   /// E could be DeclRefExpr, ArraySubscriptExpr, MemberExpr, or DeclStmt.
   void markLocation(const clang::Stmt* S);
-  /// Sets E's corresponding VarData (or all its child nodes) to
-  /// required/not required. For isReq==true, checks if the current mode is
-  /// markingMode and nonLinearMode. E could be DeclRefExpr,
-  /// ArraySubscriptExpr or MemberExpr.
   /// Records every pointer or reference parameter as modified.
   void markAllMemoryParamsModified();
   /// Records that the function writes PVD, unless its caller cannot see the
   /// write. A null PVD stands for the object or a target not known.
   void markParamModified(const clang::ParmVarDecl* PVD);
+  /// Sets E's corresponding VarData (or all its child nodes) to
+  /// required/not required. For isReq==true, checks if the current mode is
+  /// markingMode and nonLinearMode. E could be DeclRefExpr,
+  /// ArraySubscriptExpr or MemberExpr.
   void setIsRequired(const clang::Expr* E, bool isReq = true);
   /// Runs \p Traverse as a branch of the current block, which may or may not
   /// be taken. \returns what the branch changed, kept apart from the block

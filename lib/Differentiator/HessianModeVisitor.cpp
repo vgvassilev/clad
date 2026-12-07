@@ -54,15 +54,13 @@ HessianModeVisitor::HessianModeVisitor(DerivativeBuilder& builder,
   /// Derives the function w.r.t both forward and reverse mode and returns the
   /// FunctionDecl obtained from reverse mode differentiation
 static FunctionDecl* DeriveUsingForwardAndReverseMode(
-    Sema& SemaRef, clad::plugin::CladPlugin& CP,
-    clad::DerivativeBuilder& Builder, DiffRequest IndependentArgRequest,
-    const Expr* ForwardModeArgs, DerivedFnCollector& DFC) {
+    Sema& SemaRef, clad::DerivativeBuilder& Builder,
+    DiffRequest IndependentArgRequest, const Expr* ForwardModeArgs) {
   const DiffRequest Hessian = IndependentArgRequest;
   // Derives function once in forward mode w.r.t to ForwardModeArgs
   IndependentArgRequest.Args = ForwardModeArgs;
   IndependentArgRequest.Mode = DiffMode::forward;
   IndependentArgRequest.CallUpdateRequired = false;
-  // FIXME: Find a way to do this without accessing plugin namespace functions
   IndependentArgRequest.UpdateDiffParamsInfo(SemaRef);
   FunctionDecl* firstDerivative =
       Builder.FindDerivedFunction(IndependentArgRequest);
@@ -76,10 +74,10 @@ static FunctionDecl* DeriveUsingForwardAndReverseMode(
 
 /// Derives the function two times with forward mode AD and returns the
 /// FunctionDecl obtained.
-static FunctionDecl* DeriveUsingForwardModeTwice(
-    Sema& SemaRef, clad::plugin::CladPlugin& CP,
-    clad::DerivativeBuilder& Builder, DiffRequest IndependentArgRequest,
-    const Expr* ForwardModeArgs, DerivedFnCollector& DFC) {
+static FunctionDecl*
+DeriveUsingForwardModeTwice(Sema& SemaRef, clad::DerivativeBuilder& Builder,
+                            DiffRequest IndependentArgRequest,
+                            const Expr* ForwardModeArgs) {
   // Set derivative order in the request to 2.
   IndependentArgRequest.RequestedDerivativeOrder = 2;
   IndependentArgRequest.Args = ForwardModeArgs;
@@ -434,8 +432,8 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
   }
 
   // Ascertains the independent arguments and differentiates the function
-  // in forward and reverse mode by calling ProcessDiffRequest twice each
-  // iteration, storing each generated second derivative function
+  // twice for each, in forward and then reverse mode (forward mode both times
+  // for the diagonal), storing each generated second derivative function
   // (corresponds to columns of Hessian matrix) in a vector for private method
   // merge.
   std::vector<FunctionDecl*> secondDerivativeFuncs;
@@ -456,13 +454,11 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
             utils::CreateStringLiteral(m_Context, independentArgString);
         FunctionDecl* DFD = nullptr;
         if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
-          DFD = DeriveUsingForwardModeTwice(
-              m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-              m_Builder.m_Scheduler.getDerivedFns());
+          DFD = DeriveUsingForwardModeTwice(m_Sema, m_Builder, m_DiffReq,
+                                            ForwardModeIASL);
         else
-          DFD = DeriveUsingForwardAndReverseMode(
-              m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-              m_Builder.m_Scheduler.getDerivedFns());
+          DFD = DeriveUsingForwardAndReverseMode(m_Sema, m_Builder, m_DiffReq,
+                                                 ForwardModeIASL);
         secondDerivativeFuncs.push_back(DFD);
       }
     } else {
@@ -472,13 +468,11 @@ DerivativeAndOverload HessianModeVisitor::Derive() {
           utils::CreateStringLiteral(m_Context, PVD->getNameAsString());
       FunctionDecl* DFD = nullptr;
       if (m_DiffReq.Mode == DiffMode::hessian_diagonal)
-        DFD = DeriveUsingForwardModeTwice(
-            m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-            m_Builder.m_Scheduler.getDerivedFns());
+        DFD = DeriveUsingForwardModeTwice(m_Sema, m_Builder, m_DiffReq,
+                                          ForwardModeIASL);
       else
-        DFD = DeriveUsingForwardAndReverseMode(
-            m_Sema, m_CladPlugin, m_Builder, m_DiffReq, ForwardModeIASL,
-            m_Builder.m_Scheduler.getDerivedFns());
+        DFD = DeriveUsingForwardAndReverseMode(m_Sema, m_Builder, m_DiffReq,
+                                               ForwardModeIASL);
       secondDerivativeFuncs.push_back(DFD);
     }
   }

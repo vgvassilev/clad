@@ -202,9 +202,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         Slots.Indices.push_back(Idx);
       }
       Expr* Slot = Slots.Last();
-      Slots.Push = isa<ArrayType>(type)
-                       ? BuildArrayAssignment(Slot, E, direction::forward)
-                       : BuildOp(BO_Assign, Slot, E);
+      Slots.Push = isa<ArrayType>(type) ? BuildArrayAssignment(Slot, E)
+                                        : BuildOp(BO_Assign, Slot, E);
       Slots.Pop = Slots.Last();
       return Slots;
     }
@@ -4072,7 +4071,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     auto opCode = BinOp->getOpcode();
     StmtDiff Ldiff{};
     StmtDiff Rdiff{};
-    StmtDiff Lstored{};
     Expr* valueForRevPass = nullptr;
     auto* L = BinOp->getLHS();
     auto* R = BinOp->getRHS();
@@ -5052,8 +5050,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
               init = getZeroInit(VD->getType());
             Expr* assignment = nullptr;
             if (isa<ArrayType>(VD->getType()))
-              assignment =
-                  BuildArrayAssignment(declRef, init, direction::forward);
+              assignment = BuildArrayAssignment(declRef, init);
             else
               assignment = BuildOp(BO_Assign, declRef, init);
             if (isInsideLoop() && VD != m_UnsavedLoopIndex) {
@@ -5132,12 +5129,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // Keep it, so the derivative read back as source finds the same
         // names. At the top, like an alias: what uses it moves there too.
         AddToGlobalBlock(BuildDeclStmt(BuildUsing(D)));
-      } else if (auto* SAD = dyn_cast<StaticAssertDecl>(D)) {
-        DeclDiff<StaticAssertDecl> SADDiff = DifferentiateStaticAssertDecl(SAD);
-        if (SADDiff.getDecl())
-          decls.push_back(SADDiff.getDecl());
-        if (SADDiff.getDecl_dx())
-          declsDiff.push_back(SADDiff.getDecl_dx());
+      } else if (isa<StaticAssertDecl>(D)) {
+        // Checked when the primal was compiled, and nothing to differentiate.
       } else {
         diagUnsupported(D);
       }
@@ -5213,21 +5206,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             SetDeclInit(vDecl, getZeroInit(vDecl->getType()),
                         /*DirectInit=*/true);
           }
-          // if (const auto* CE =
-          //         dyn_cast<CXXConstructExpr>(init->IgnoreImplicit())) {
-          //   copyInit = CE && CE->getNumArgs() == 0;
-          //   if (!copyInit && CE) {
-          //     if (const auto* DRE =
-          //             dyn_cast<DeclRefExpr>(CE->getArg(0)->IgnoreImplicit()))
-          //             {
-          //       llvm::StringRef OrigName =
-          //           cast<VarDecl>(DRE->getDecl())->getName();
-          //       std::string CleanName = "_d_" + OrigName.ltrim('_').str();
-          //       if (cast<VarDecl>(decl)->getNameAsString() == CleanName)
-          //         copyInit = true;
-          //     }
-          //   }
-          // }
         }
         if (const auto* VAT =
                 dyn_cast<VariableArrayType>(cast<VarDecl>(decl)->getType())) {
@@ -5613,8 +5591,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return Ref;
   }
 
-  Expr* ReverseModeVisitor::BuildArrayAssignment(Expr* output, Expr* input,
-                                                 direction d) {
+  Expr* ReverseModeVisitor::BuildArrayAssignment(Expr* output, Expr* input) {
     // Build `clad::move(_input, _output);`
     llvm::SmallVector<Expr*, 1> moveArgs = {input, output};
     return GetFunctionCall("move", "clad", moveArgs);
@@ -5691,7 +5668,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
 
     if (isa<ArrayType>(Type)) {
-      Expr* moveCall = BuildArrayAssignment(Clone(E), Ref, direction::reverse);
+      Expr* moveCall = BuildArrayAssignment(Clone(E), Ref);
       addToCurrentBlock(moveCall, direction::reverse);
       Restore = Pop;
     } else if (E->isModifiableLvalue(m_Context) == Expr::MLV_Valid &&
@@ -5843,7 +5820,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     assert(E && "must be provided");
     if (!utils::UsefulToStore(E)) {
       StmtDiff Ediff = Visit(E);
-      Expr::EvalResult evalRes;
       return DelayedStoreResult{*this, Ediff,
                                 /*Declaration=*/nullptr,
                                 /*isInsideLoop=*/false,
@@ -6964,14 +6940,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         DiffRequest pullbackRequest{};
         pullbackRequest.Function = CD;
 
-        // Mark the indexes of the global args. Necessary if the argument of the
-        // call has a different name than the function's signature parameter.
-        // pullbackRequest.CUDAGlobalArgsIndexes = globalCallArgs;
-
         pullbackRequest.BaseFunctionName = "constructor";
         pullbackRequest.Mode = DiffMode::pullback;
-        // Silence diag outputs in nested derivation process.
-        pullbackRequest.VerboseDiags = false;
         pullbackRequest.EnableTBRAnalysis = m_DiffReq.EnableTBRAnalysis;
         pullbackRequest.EnableVariedAnalysis = m_DiffReq.EnableVariedAnalysis;
         pullbackRequest.EnableLoopAnalysis = m_DiffReq.EnableLoopAnalysis;
@@ -7115,11 +7085,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   ReverseModeVisitor::VisitTypeTraitExpr(const clang::TypeTraitExpr* TTE) {
     // A property of types, a constant.
     return {Clone(TTE), getZeroInit(TTE->getType())};
-  }
-
-  DeclDiff<StaticAssertDecl> ReverseModeVisitor::DifferentiateStaticAssertDecl(
-      const clang::StaticAssertDecl* SAD) {
-    return DeclDiff<StaticAssertDecl>(nullptr, nullptr);
   }
 
   static bool needsDThis(const FunctionDecl* FD) {

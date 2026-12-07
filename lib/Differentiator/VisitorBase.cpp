@@ -1327,14 +1327,6 @@ namespace clad {
     return newPVD;
   }
 
-  QualType VisitorBase::DetermineCladArrayValueType(clang::QualType T) {
-    assert(isCladArrayType(T) && "Not a clad::array or clad::array_ref type");
-    auto specialization =
-        cast<ClassTemplateSpecializationDecl>(T->getAsCXXRecordDecl());
-    auto& TAL = specialization->getTemplateArgs();
-    return TAL.get(0).getAsType();
-  }
-
   void VisitorBase::ComputeEffectiveDOperands(StmtDiff& LDiff, StmtDiff& RDiff,
                                               clang::Expr*& derivedL,
                                               clang::Expr*& derivedR) {

@@ -190,12 +190,6 @@ struct RamDiskManager : public DiskManager<T, SLAB_SIZE> {
 #endif
 };
 
-struct NoOpMutex {
-  void lock() {}
-  void unlock() {}
-  static bool try_lock() { return true; }
-};
-
 } // namespace detail
 
 template <typename T, std::size_t SBO_SIZE, std::size_t SLAB_SIZE,
@@ -1007,25 +1001,6 @@ private:
       ensure_loaded(slab);
     return slab->elements() + ((index - SBO_SIZE) % SLAB_SIZE);
   }
-
-  template <typename It> using value_type_of = decltype(*std::declval<It>());
-
-  // Call destructor for every value in the given range.
-  template <typename It>
-  static typename std::enable_if<
-      !std::is_trivially_destructible<value_type_of<It>>::value>::type
-  destroy(It B, It E) {
-    for (It I = E - 1; I >= B; --I)
-      I->~value_type_of<It>();
-  }
-
-  // If type is trivially destructible, its destructor is no-op, so we can avoid
-  // for loop here.
-  template <typename It>
-  static typename std::enable_if<
-      std::is_trivially_destructible<value_type_of<It>>::value>::type
-      CUDA_HOST_DEVICE
-      destroy(It B, It E) {}
 
   /// Destroys all elements and deallocates slabs
   void clear_impl(std::true_type) {

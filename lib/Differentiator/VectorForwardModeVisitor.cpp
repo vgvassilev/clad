@@ -52,10 +52,6 @@ void VectorForwardModeVisitor::IndVarOffsetTracker::advanceByArray(
         m_V->BuildOp(BinaryOperatorKind::BO_Add, m_ArrayCount, clonedSize);
 }
 
-std::string VectorForwardModeVisitor::GetPushForwardFunctionSuffix() {
-  return "_vector_pushforward";
-}
-
 DiffMode VectorForwardModeVisitor::GetPushForwardMode() {
   return DiffMode::vector_pushforward;
 }

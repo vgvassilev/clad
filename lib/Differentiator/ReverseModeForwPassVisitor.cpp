@@ -156,7 +156,7 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
     StmtDiff bodyDiff = Visit(m_DiffReq->getBody());
     Stmt* forward = bodyDiff.getStmt();
 
-    for (Stmt* S : ReverseModeVisitor::m_Globals)
+    for (Stmt* S : m_Globals)
       addToCurrentBlock(S);
 
     if (auto* CS = dyn_cast_or_null<CompoundStmt>(forward))
@@ -302,19 +302,12 @@ StmtDiff ReverseModeForwPassVisitor::StoreAndRestore(
   return {storeCall};
 }
 
-StmtDiff ReverseModeForwPassVisitor::ProcessSingleStmt(const clang::Stmt* S) {
-  StmtDiff SDiff = Visit(S);
-  return {SDiff.getStmt()};
-}
-
 StmtDiff
 ReverseModeForwPassVisitor::VisitCompoundStmt(const clang::CompoundStmt* CS) {
   ScopeRAII compoundScope(*this, Scope::DeclScope);
   beginBlock();
-  for (Stmt* S : CS->body()) {
-    StmtDiff SDiff = ProcessSingleStmt(S);
-    addToCurrentBlock(SDiff.getStmt());
-  }
+  for (Stmt* S : CS->body())
+    addToCurrentBlock(Visit(S).getStmt());
   CompoundStmt* forward = endBlock();
   return {forward};
 }

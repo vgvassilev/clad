@@ -1448,8 +1448,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     if (isLambdaCallOperator(Function))
       return true;
 
-    if (!m_TbrRunInfo.HasAnalysisRun && !isLambdaCallOperator(Function) &&
-        Function->isDefined() && m_AnalysisDC) {
+    if (!m_TbrRunInfo.HasAnalysisRun && Function->isDefined() && m_AnalysisDC) {
       TimedAnalysisRegion R("TBR " + BaseFunctionName);
       TBRAnalyzer analyzer(m_AnalysisDC, getToBeRecorded(),
                            &getModifiedParams(), &getUsedParams());
@@ -2615,7 +2614,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       if (!findTargetFunction(request, E, m_Sema))
         return true;
 
-      request.VerboseDiags = true;
       // The root of the differentiation request graph should update the
       // CladFunction object with the generated call.
       request.CallUpdateRequired = true;
@@ -2718,7 +2716,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       if (diagnoseByteCopy(E))
         return true;
 
-      request.VerboseDiags = false;
       request.inheritAnalysesFrom(*m_TopMostReq);
       request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
       request.EnableErrorEstimation = m_TopMostReq->EnableErrorEstimation;
@@ -2730,18 +2727,13 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         // pushforward, even one a gradient uses, needs one planned for it.
         if (isLambdaCallOperator(MD) &&
             m_TopMostReq->Mode == DiffMode::reverse &&
-            m_ParentReq->Mode != DiffMode::pushforward) {
-          request.EnableVariedAnalysis = false;
+            m_ParentReq->Mode != DiffMode::pushforward)
           return true;
-        }
         // Captured lambda pushforward is built directly
         if (isLambdaCallOperator(MD) && !MD->getParent()->field_empty() &&
             (m_TopMostReq->Mode == DiffMode::forward ||
              m_TopMostReq->Mode == DiffMode::vector_forward_mode))
           return true;
-        const CXXRecordDecl* CD = MD->getParent();
-        if (clad::utils::hasNonDifferentiableAttribute(CD))
-          nonDiff = true;
       }
 
       QualType returnType = FD->getReturnType();
@@ -2781,7 +2773,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         return true;
 
       request.Function = FD;
-      request.CallContext = E;
       // A pushforward has no way to hand an adjoint to a global.
       bool canUsePushforwardInRevMode =
           m_TopMostReq->Mode == DiffMode::reverse &&
@@ -2888,8 +2879,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       }
 
       // Warn if we find pullbacks.
-      if (canUsePushforwardInRevMode &&
-          m_TopMostReq->Mode == DiffMode::reverse) {
+      if (canUsePushforwardInRevMode) {
         DiffRequest R = request;
         R.BaseFunctionName = utils::ComputeEffectiveFnName(R.Function);
         R.Mode = DiffMode::pullback;
@@ -2959,15 +2949,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // Functions with side-effects require TBR.
     bool isNonConstMethod = false;
     if (const auto* MD = dyn_cast<CXXMethodDecl>(FD))
-      isNonConstMethod = MD && MD->isInstance() && !MD->isConst();
+      isNonConstMethod = MD->isInstance() && !MD->isConst();
     else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(E))
       isNonConstMethod =
           utils::isNonConstReferenceType(OCE->getArg(0)->getType());
     bool requestTBR =
         request.EnableTBRAnalysis &&
         (request.Mode == DiffMode::pullback || isNonConstMethod) &&
-        utils::hasMemoryTypeParams(request.Function) && request->isDefined() &&
-        E->getDirectCallee();
+        utils::hasMemoryTypeParams(request.Function) && request->isDefined();
     bool shouldUseRestoreTracker =
         utils::shouldUseRestoreTracker(request.Function);
     // Literal-only calls like log(2) are non-differentiable, so their
@@ -3615,7 +3604,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     DiffRequest request;
     request.Function = CD;
     request.Mode = DiffMode::pullback;
-    request.VerboseDiags = false;
     request.inheritAnalysesFrom(*m_TopMostReq);
     request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
 
@@ -3625,9 +3613,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     request.BaseFunctionName = "constructor";
     request.CallContext = E;
 
-    if (m_ParentReq)
-      for (const auto& decl : m_ParentReq->getVariedDecls())
-        request.addVariedDecl(decl);
+    for (const auto& decl : m_ParentReq->getVariedDecls())
+      request.addVariedDecl(decl);
 
     llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &request);
     if (request.Function->getDefinition())

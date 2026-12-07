@@ -796,18 +796,6 @@ namespace clad {
       return valueType;
     }
 
-    clang::Expr* BuildCladArrayInitByConstArray(clang::Sema& semaRef,
-                                                clang::Expr* constArrE) {
-      assert(isa<ConstantArrayType>(constArrE->getType()) &&
-             "Expected a constant array expression!");
-      ASTContext& C = semaRef.getASTContext();
-      auto CAT = cast<ConstantArrayType>(constArrE->getType());
-      Expr* sizeE = ConstantFolder::synthesizeLiteral(
-          clad_compat::getSizeType(C), C, CAT->getSize().getZExtValue());
-      llvm::SmallVector<Expr*, 2> args = {constArrE, sizeE};
-      return semaRef.ActOnInitList(noLoc, args, noLoc).get();
-    }
-
     bool IsStaticMethod(const clang::FunctionDecl* FD) {
       if (auto MD = dyn_cast<CXXMethodDecl>(FD))
         return MD->isStatic();

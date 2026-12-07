@@ -348,14 +348,6 @@ clang::Sema::SemaDiagnosticBuilder diag(
         bool ADL = false,
         const clang::TemplateArgumentListInfo* TemplateArgs = nullptr);
 
-    /// Builds and returns the init expression to initialise `clad::array` and
-    /// `clad::array_ref` from a constant array.
-    ///
-    /// More concretely, it builds the following init list expression:
-    /// `{arr, arrSize}`
-    clang::Expr* BuildCladArrayInitByConstArray(clang::Sema& semaRef,
-                                                clang::Expr* constArrE);
-
     /// Returns true if `FD` is a class static method; otherwise returns
     /// false.
     bool IsStaticMethod(const clang::FunctionDecl* FD);

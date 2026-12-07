@@ -5,6 +5,7 @@
 #include "clad/Differentiator/DerivativeBuilder.h"
 #include "clad/Differentiator/DiffPlanner.h"
 #include "clad/Differentiator/ReverseModeVisitor.h"
+#include "clad/Differentiator/VisitorBase.h"
 
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclarationName.h"
@@ -70,14 +71,10 @@ void ErrorEstimationHandler::AddErrorStmtToBlock(Expr* errorExpr) {
 }
 
 void ErrorEstimationHandler::EmitErrorEstimationStmts(
-    ReverseModeVisitor::direction d /*=forward*/) {
-  if (d == direction::forward) {
-    while (!m_ForwardReplStmts.empty())
-      m_RMV->addToCurrentBlock(m_ForwardReplStmts.pop_back_val(), d);
-  } else {
+    ReverseModeVisitor::direction d) {
+  if (d == direction::reverse)
     while (!m_ReverseErrorStmts.empty())
       m_RMV->addToCurrentBlock(m_ReverseErrorStmts.pop_back_val(), d);
-  }
 }
 
 void ErrorEstimationHandler::SaveReturnExpr(Expr* retExpr) {
@@ -240,8 +237,7 @@ void ErrorEstimationHandler::EmitFinalErrorStmts(
   BuildReturnErrorStmt();
 }
 
-void ErrorEstimationHandler::EmitUnaryOpErrorStmts(StmtDiff var,
-                                                   bool isInsideLoop) {
+void ErrorEstimationHandler::EmitUnaryOpErrorStmts(StmtDiff var) {
   // If the sub-expression is a declRefExpr, we should emit an error.
   if (DeclRefExpr* DRE = GetUnderlyingDeclRefOrNull(var.getExpr())) {
     // First check if it was registered.
@@ -271,8 +267,7 @@ void ErrorEstimationHandler::EmitBinaryOpErrorStmts(Expr* LExpr,
   EmitErrorEstimationStmts(direction::reverse);
 }
 
-void ErrorEstimationHandler::EmitDeclErrorStmts(DeclDiff<VarDecl> VDDiff,
-                                                bool isInsideLoop) {
+void ErrorEstimationHandler::EmitDeclErrorStmts(DeclDiff<VarDecl> VDDiff) {
   auto VD = VDDiff.getDecl();
   if (!ShouldEstimateErrorFor(VD))
     return;
@@ -332,10 +327,9 @@ void ErrorEstimationHandler::ActBeforeDifferentiatingStmtInVisitCompoundStmt() {
 
 void ErrorEstimationHandler::ActAfterProcessingStmtInVisitCompoundStmt() {
   // In error estimation mode, if we have any residual statements
-  // to be emitted into the forward or revese blocks, we should
+  // to be emitted into the reverse block, we should
   // emit them here. This is to maintain the correct order of
   // statements generated.
-  EmitErrorEstimationStmts(direction::forward);
   EmitErrorEstimationStmts(direction::reverse);
 }
 
@@ -401,24 +395,12 @@ void ErrorEstimationHandler::
   m_ShouldEmit.push(true);
 }
 
-void ErrorEstimationHandler::
-    ActBeforeFinalizingVisitBranchSingleStmtInIfVisitStmt() {
-  // In error estimation, manually emit the code here instead of
-  // DifferentiateSingleStmt to maintain correct order.
-  EmitErrorEstimationStmts(direction::forward);
-}
-
 void ErrorEstimationHandler::ActBeforeDifferentiatingLoopInitStmt() {
   m_ShouldEmit.push(true);
 }
 
 void ErrorEstimationHandler::ActBeforeDifferentiatingSingleStmtLoopBody() {
   m_ShouldEmit.push(false);
-}
-
-void ErrorEstimationHandler::ActAfterProcessingSingleStmtBodyInVisitForLoop() {
-  // Emit some statemnts later to maintain correct statement order.
-  EmitErrorEstimationStmts(direction::forward);
 }
 
 void ErrorEstimationHandler::ActBeforeFinalizingVisitReturnStmt(
@@ -430,7 +412,7 @@ void ErrorEstimationHandler::ActBeforeFinalizingVisitReturnStmt(
 }
 
 void ErrorEstimationHandler::ActBeforeFinalizingPostIncDecOp(StmtDiff& diff) {
-  EmitUnaryOpErrorStmts(diff, m_RMV->isInsideLoop());
+  EmitUnaryOpErrorStmts(diff);
 }
 
 // FIXME: Issue a warning that error estimation may produce incorrect result if
@@ -568,7 +550,7 @@ void ErrorEstimationHandler::ActBeforeFinalizingVisitDeclStmt(
   for (size_t i = 0; i < decls.size(); i++) {
     DeclDiff<VarDecl> VDDiff(cast<VarDecl>(decls[0]),
                              cast<VarDecl>(declsDiff[0]));
-    EmitDeclErrorStmts(VDDiff, m_RMV->isInsideLoop());
+    EmitDeclErrorStmts(VDDiff);
   }
 }
 } // namespace clad

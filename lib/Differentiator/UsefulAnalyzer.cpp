@@ -148,8 +148,6 @@ bool UsefulAnalyzer::VisitReturnStmt(ReturnStmt* RS) {
   return true;
 }
 
-bool UsefulAnalyzer::VisitCallExpr(CallExpr* CE) { return true; }
-
 bool UsefulAnalyzer::namesUseful(const Expr* E) {
   class Finder : public RecursiveASTVisitor<Finder> {
     UsefulAnalyzer& m_UA;
