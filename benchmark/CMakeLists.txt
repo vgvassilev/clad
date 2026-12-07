@@ -11,6 +11,24 @@ if (CLAD_ENABLE_ENZYME_BACKEND)
   CB_ADD_GBENCHMARK(EnzymeCladComparison EnzymeCladComparison.cpp)
 endif(CLAD_ENABLE_ENZYME_BACKEND)
 
+# The HistFactory-style likelihood benchmark is driven by HistFactory.cpp: it
+# generates the model source, compiles it with the clad plugin, runs it, and
+# fails on numerical validation errors. One of its metrics is the compilation
+# time of the generated code, so it compiles at test time rather than going
+# through CB_ADD_GBENCHMARK. The driver itself is built without the plugin,
+# which it only needs to be there when it runs.
+add_executable(HistFactory HistFactory.cpp)
+CLAD_TARGET_DEFAULTS(HistFactory DEPENDS clad)
+target_compile_definitions(HistFactory PRIVATE
+  CLAD_HISTFACTORY_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME clad-HistFactory
+  COMMAND HistFactory --clad-build ${CMAKE_BINARY_DIR}
+          --compiler ${LLVM_TOOLS_BINARY_DIR}/clang++)
+set_tests_properties(clad-HistFactory PROPERTIES
+                     TIMEOUT 1200
+                     LABELS "benchmark;short"
+                     RUN_SERIAL TRUE)
+
 include(FetchContent)
 FetchContent_Declare(
   tapenade_kit
