@@ -567,6 +567,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // Start the visitation process which outputs the statements in the
     // current block.
     StmtDiff BodyDiff = Visit(m_DiffReq->getBody());
+    assert(m_EnclosingLoopCases.empty() &&
+           "unplaced enclosing loop return case");
     Stmt* Forward = BodyDiff.getStmt();
     Stmt* Reverse = BodyDiff.getStmt_dx();
     // Create the body of the function.
@@ -1439,7 +1441,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     m_LoopAdjointIterators.push_back(d_beginDeclRef);
     StmtDiff bodyDiff =
         DifferentiateLoopBody(body, loopCounter, nullptr, nullptr,
-                              /*isForLoop=*/true, FRS->getForLoc());
+                              /*isForLoop=*/true, FRS);
 
     StmtDiff storeLoop = StoreAndRestore(BuildDeclRef(LoopVDDiff.getDecl()));
 
@@ -1693,7 +1695,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                                                CLF.IndVar ? &Loop : nullptr);
       BodyDiff = DifferentiateLoopBody(
           body, loopCounter, condVarRes.getStmt_dx(), incDiff.getStmt_dx(),
-          /*isForLoop=*/true, FS->getForLoc());
+          /*isForLoop=*/true, FS);
     }
     // A slot is read back by the index, so the reverse sweep steps it back
     // in every iteration, ahead of the body that reads it. The increment's
@@ -1954,14 +1956,21 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // continue. Otherwise a loop that also has break/continue still pops the
     // size_t tape in reverse, but this iteration never pushed (the fallthrough
     // push lives at the end of the body, which the return skipped).
-    for (BreakContStmtHandler& H : m_BreakContStmtHandlers) {
+    for (auto H = m_BreakContStmtHandlers.begin(),
+              End = m_BreakContStmtHandlers.end();
+         H != End; ++H) {
       // Only a loop that breaks or continues records which way an iteration
       // left; the return is then one more way.
-      if (H.m_IsInvokedBySwitchStmt ||
-          !m_DiffReq.hasBreakOrContinue(H.m_LoopBody))
+      if (H->m_IsInvokedBySwitchStmt ||
+          !m_DiffReq.hasBreakOrContinue(H->m_LoopBody))
         continue;
-      addToCurrentBlock(H.GetNextCFCaseStmt(), direction::reverse);
-      addToCurrentBlock(H.CreateCFTapePushExprToCurrentCase(),
+      Stmt* Case = H->GetNextCFCaseStmt();
+      auto Nested = std::next(H);
+      if (Nested == End)
+        addToCurrentBlock(Case, direction::reverse);
+      else
+        m_EnclosingLoopCases[Nested->m_ControlStmt].push_back(Case);
+      addToCurrentBlock(H->CreateCFTapePushExprToCurrentCase(),
                         direction::forward);
     }
     addToCurrentBlock(Reverse, direction::reverse);
@@ -4929,6 +4938,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     CompoundStmt* RCS = endBlock(direction::reverse);
     std::reverse(RCS->body_begin(), RCS->body_end());
     Stmt* ReverseResult = utils::unwrapIfSingleStmt(RCS);
+    if (auto I = m_EnclosingLoopCases.find(utils::SkipLikelihoodHints(S));
+        I != m_EnclosingLoopCases.end()) {
+      Stmts Cases = std::move(I->second);
+      m_EnclosingLoopCases.erase(I);
+      utils::AppendIndividualStmts(Cases, ReverseResult);
+      ReverseResult = MakeCompoundStmt(Cases);
+    }
 
     // Keep the if-condition used as a reverse-sweep gate so statements after
     // `if (c) return;` can skip their reverse on the iteration that returned.
@@ -5968,7 +5984,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     StmtDiff bodyDiff =
         DifferentiateLoopBody(body, loopCounter, condVarRes.getStmt_dx(),
                               /*forLoopIncDiff=*/nullptr,
-                              /*isForLoop=*/false, WS->getWhileLoc());
+                              /*isForLoop=*/false, WS);
     // Create forward-pass `while` loop.
     Stmt* forwardWS =
         m_Sema
@@ -6013,7 +6029,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     StmtDiff bodyDiff =
         DifferentiateLoopBody(body, loopCounter, /*condVarDiff=*/nullptr,
                               /*forLoopIncDiff=*/nullptr,
-                              /*isForLoop=*/false, DS->getDoLoc());
+                              /*isForLoop=*/false, DS);
 
     // Create forward-pass `do-while` statement.
     Stmt* forwardDS = m_Sema
@@ -6081,8 +6097,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         GlobalStoreAndRef(CloneNode(condDiff.getExpr()), "_cond",
                           /*force=*/false, m_DiffReq.hasEarlyReturns());
 
-    auto* activeBreakContHandler = PushBreakContStmtHandler(
-        /*forSwitchStmt=*/true);
+    auto* activeBreakContHandler = PushBreakContStmtHandler(SS);
     activeBreakContHandler->BeginCFSwitchStmtScope();
     auto* SSData = PushSwitchStmtInfo();
 
@@ -6307,12 +6322,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
   StmtDiff ReverseModeVisitor::DifferentiateLoopBody(
       const Stmt* body, LoopCounter& loopCounter, Stmt* condVarDiff,
-      Stmt* forLoopIncDiff, bool isForLoop, SourceLocation loopLoc) {
+      Stmt* forLoopIncDiff, bool isForLoop, const Stmt* LoopStmt) {
     // If the user marked this loop with a checkpointing pragma,
     // we should avoid using tapes inside it in favor of recomputations.
     assert(m_CurrentLoop && "a loop body is differentiated inside its loop");
     llvm::SaveAndRestore<bool> SavedTapes(m_CurrentLoop->Tapes);
     llvm::SaveAndRestore<bool> SavedCP(m_CurrentLoop->Checkpointed);
+    SourceLocation loopLoc = LoopStmt->getBeginLoc();
     if (!loopLoc.isValid())
       loopLoc = body->getBeginLoc();
     bool shouldCheckpoint = m_DiffReq.isCheckpointedLoop(loopLoc);
@@ -6338,7 +6354,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       m_CurrentLoop->Checkpointed = true;
     }
     Expr* counterIncrement = loopCounter.getCounterIncrement();
-    auto* activeBreakContHandler = PushBreakContStmtHandler();
+    auto* activeBreakContHandler = PushBreakContStmtHandler(LoopStmt);
     activeBreakContHandler->m_LoopBody = body;
     activeBreakContHandler->BeginCFSwitchStmtScope();
     m_LoopBlock.emplace_back();
