@@ -207,7 +207,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       Slots.Pop = Slots.Last();
       return Slots;
     }
-    QualType TapeType = GetCladTapeOfType(type);
+    QualType TapeType;
+    if (useSequencedTape(type)) {
+      // A straight-line store takes exactly one slot, even for a large record.
+      TemplateArgumentListInfo args;
+      args.addArgument(TemplateArgumentLoc(
+          TemplateArgument(type), m_Context.getTrivialTypeSourceInfo(type)));
+      QualType sizeType = m_Context.getSizeType();
+      llvm::APSInt one(m_Context.getTypeSize(sizeType), /*isUnsigned=*/true);
+      one = 1;
+      args.addArgument(m_Sema.getTrivialTemplateArgumentLoc(
+          TemplateArgument(m_Context, one, sizeType), sizeType,
+          m_DiffReq->getLocation()));
+      TapeType = utils::InstantiateTemplate(m_Sema, GetCladTapeDecl(), args);
+    } else {
+      TapeType = GetCladTapeOfType(type);
+    }
     LookupResult Push = GetCladTapePush();
     LookupResult Pop = GetCladTapePop();
 
@@ -1897,12 +1912,19 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                                     m_Sema.PrepareScalarCast(tmp, type))
                  .get();
     }
+    llvm::SaveAndRestore<bool> savedStore(m_HasEmbeddedStore, false);
     auto ReturnResult = DifferentiateSingleExpr(value, dfdf);
     StmtDiff ReturnDiff = ReturnResult.first;
     StmtDiff ExprDiff = ReturnResult.second;
     Stmt* Reverse = ReturnDiff.getStmt_dx();
     for (Stmt* S : cast<CompoundStmt>(ReturnDiff.getStmt())->body())
       addToCurrentBlock(S, direction::forward);
+    if (m_HasEmbeddedStore && ExprDiff.getExpr()) {
+      auto* voidType = m_Context.getTrivialTypeSourceInfo(m_Context.VoidTy);
+      addToCurrentBlock(
+          BuildCStyleCast(voidType, BuildParens(ExprDiff.getExpr())),
+          direction::forward);
+    }
 
     // FIXME: When the return type of a function is a class, ExprDiff.getExpr()
     // returns nullptr, which is a bug. For the time being, the only use case of
@@ -4498,8 +4520,65 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     } else if (opCode == BO_Comma) {
       auto* zero =
           ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
-      Rdiff = Visit(R, dfdx());
+      // Visit the right operand first for the reverse sweep. Keep its scalar
+      // saves in the original full-expression, after the left operand.
+      beginBlock(direction::forward);
+      {
+        llvm::SaveAndRestore<bool> sequenced(m_InSequencedOperand,
+                                             m_InSequencedOperand ||
+                                                 L->HasSideEffects(m_Context));
+        Rdiff = Visit(R, dfdx());
+      }
+      Stmts rightSetup = EndBlockWithoutCreatingCS(direction::forward);
+      auto scalarStore = [](Stmt* S) -> VarDecl* {
+        auto* DS = dyn_cast<DeclStmt>(S);
+        if (!DS || !DS->isSingleDecl())
+          return nullptr;
+        auto* VD = dyn_cast<VarDecl>(DS->getSingleDecl());
+        return VD && VD->getType()->isScalarType() &&
+                       !VD->getType().isConstQualified()
+                   ? VD
+                   : nullptr;
+      };
+      bool inlineStores =
+          !rightSetup.empty() && llvm::all_of(rightSetup, [&](Stmt* S) {
+            return !isa<DeclStmt>(S) || scalarStore(S);
+          });
       Ldiff = Visit(L, zero);
+      if (!rightSetup.empty() && !inlineStores) {
+        addToCurrentBlock(Ldiff.getExpr());
+        getCurrentBlock().append(rightSetup.begin(), rightSetup.end());
+        return Rdiff;
+      }
+      if (inlineStores) {
+        Expr* left = Ldiff.getExpr();
+        auto* voidType = m_Context.getTrivialTypeSourceInfo(m_Context.VoidTy);
+        for (Stmt* S : rightSetup) {
+          if (VarDecl* VD = scalarStore(S)) {
+            Expr* init = VD->getInit();
+            VD->setInit(nullptr);
+            addToCurrentBlock(S);
+            if (!init)
+              continue;
+            S = BuildOp(BO_Assign, BuildDeclRef(VD), init);
+          } else if (!isa<Expr>(S)) {
+            // A conditional operand can guard its stores with an if-statement.
+            LambdaCaptures captures(*this);
+            captures.collect({S});
+            S = wrapInLambda(*this, m_Sema, R, [&] {
+              addToCurrentBlock(S);
+              captures.resolve(getCurrentBlock());
+            });
+          }
+          // A void operand keeps this a built-in comma even for record types.
+          Expr* effect = cast<Expr>(S);
+          if (!effect->getType()->isVoidType())
+            effect = BuildCStyleCast(voidType, BuildParens(effect));
+          left = BuildOp(BO_Comma, left, effect);
+        }
+        Ldiff.updateStmt(left);
+        m_HasEmbeddedStore = true;
+      }
       valueForRevPass = Rdiff.getRevSweepAsExpr();
       ResultRef = Rdiff.getExpr_dx();
     } else if (opCode == BO_LAnd) {
@@ -5526,6 +5605,18 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return Var;
   }
 
+  bool ReverseModeVisitor::useSequencedTape(QualType type) const {
+    // A push can stay inside the comma even if the saved record (such as a
+    // value/adjoint pair of references) cannot be assigned. Only introduce
+    // this copy when it cannot run user code.
+    if (!m_InSequencedOperand || isInsideLoop())
+      return false;
+    const auto* record = type->getAsCXXRecordDecl();
+    return record && record->hasDefinition() &&
+           record->hasSimpleCopyConstructor() &&
+           type.isTriviallyCopyableType(m_Context);
+  }
+
   Expr* ReverseModeVisitor::GlobalStoreAndRef(clang::Expr* E,
                                               clang::QualType Type,
                                               llvm::StringRef prefix,
@@ -5538,12 +5629,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         Type->getAsCXXRecordDecl() &&
         Type->getAsCXXRecordDecl()->getName() == "ValueAndAdjoint";
 
+    bool sequencedTape = useSequencedTape(Type);
     bool requiresTape =
-        isInsideLoop() ||
+        isInsideLoop() || sequencedTape ||
         (m_DiffReq.hasEarlyReturns() &&
          (isValueAndAdjoint || utils::IsCladValueAndPushforwardType(Type)));
 
-    if (requiresTape && m_DiffReq.Mode == DiffMode::reverse_mode_forward_pass)
+    if (requiresTape && !sequencedTape &&
+        m_DiffReq.Mode == DiffMode::reverse_mode_forward_pass)
       return StoreAndRef(E, Type, direction::forward, prefix,
                          /*forceDeclCreation=*/true);
 
@@ -5639,7 +5732,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Stmt* Restore = nullptr;
     Expr* Pop = nullptr;
     Expr* Ref = nullptr;
-    if (isInsideLoop()) {
+    bool useTape = isInsideLoop() || useSequencedTape(Type);
+    if (useTape) {
       Expr* clone = Clone(E);
       if (moveToTape && Type->isRecordType()) {
         llvm::SmallVector<Expr*, 1> args = {clone};
@@ -5677,10 +5771,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       Restore = BuildOp(BO_Assign, Clone(E), Ref);
       restoreAgain->push_back(BuildOp(BO_Assign, Clone(E), Clone(Ref)));
       // A record kept in an array indexed by the loop has nothing to drop.
-      if (isInsideLoop() && isa<CallExpr>(Pop))
+      if (useTape && isa<CallExpr>(Pop))
         restoreAgain->push_back(Pop);
     } else if (E->isModifiableLvalue(m_Context) == Expr::MLV_Valid) {
-      if (isInsideLoop() && Type->isRecordType() && !moveToTape) {
+      if (useTape && Type->isRecordType() && !moveToTape) {
         // The restore must pair with the push: clad::pop moves the element
         // out of its slot, and a move-assign replaces a record's heap buffer,
         // dangling references handed out into it. Restore copy-pushed state

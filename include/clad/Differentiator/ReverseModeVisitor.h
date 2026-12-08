@@ -95,6 +95,10 @@ namespace clad {
     llvm::DenseMap<const clang::ReturnStmt*, int> m_ReturnIds;
     llvm::SmallPtrSet<const clang::CompoundStmt*, 4> m_ReturnGuardedBlocks;
     clang::VarDecl* m_ReturnedAt = nullptr;
+    /// The reverse sweep needs a store embedded in the rebuilt expression.
+    bool m_HasEmbeddedStore = false;
+    bool m_InSequencedOperand = false;
+    bool useSequencedTape(clang::QualType type) const;
     /// The globals the reverse sweep puts back around the calls it replays.
     llvm::SetVector<const clang::VarDecl*> m_ReplayedGlobals;
     /// Storing expressions to delete/free memory in the reverse pass.
@@ -346,6 +350,9 @@ namespace clad {
       // Name reverse temporaries as "_r" instead of "_t".
       if ((d == direction::reverse) && (prefix == "_t"))
         prefix = "_r";
+      if (d == direction::forward && useSequencedTape(Type) &&
+          (forceDeclCreation || utils::UsefulToStore(E)))
+        return GlobalStoreAndRef(E, Type, prefix, /*force=*/true);
       return VisitorBase::StoreAndRef(E, Type, getCurrentBlock(d), prefix,
                                       forceDeclCreation);
     }
