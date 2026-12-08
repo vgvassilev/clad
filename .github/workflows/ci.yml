@@ -185,6 +185,9 @@ jobs:
             clang-runtime: '20'
             extra_cmake_options: '-DCLAD_ENABLE_BENCHMARKS=On -DCLAD_ENABLE_ENZYME_BACKEND=On'
             extra_packages: "libomp-20-dev libopenblas-dev"
+            # Google Benchmark v1.10.0's tools/requirements.txt pins numpy==2.5.4,
+            # which requires Python >= 3.12.
+            python_version: '3.12'
             benchmark: true
 
           - name: ubu22-clang14-runtime14-cuda
@@ -253,7 +256,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: 3.11
+        python-version: ${{ matrix.python_version || '3.11' }}
     - name: Setup default Build Type on *nux
       if: ${{ (matrix.debug_build != true) && (runner.os != 'windows') }}
       run: |
