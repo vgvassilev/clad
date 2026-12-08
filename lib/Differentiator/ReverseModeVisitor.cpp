@@ -3594,15 +3594,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         (((hasStoredParams || writesThroughValueArg) && !recordsAreDead &&
           !callerRestoresWrites) ||
          needsForwPass || !pullbackStateType.isNull() || inReverseForw)) {
-      InsertTemplateTagArgs(FD, CallArgs,
+      llvm::SmallVector<Expr*, 16> forwCallArgs(CallArgs.begin(),
+                                                CallArgs.end());
+      InsertTemplateTagArgs(FD, forwCallArgs,
                             (bool)MD && MD->isInstance() &&
                                 !isLambdaCallOperator(MD));
       if (const auto* CD = dyn_cast<CXXConversionDecl>(FD))
-        CallArgs.push_back(
+        forwCallArgs.push_back(
             utils::GetCladTagExpr(m_Sema, CD->getConversionType()));
-      std::size_t FirstAdjointArg = CallArgs.size();
-      CallArgs.insert(CallArgs.end(), revForwAdjointArgs.begin(),
-                      revForwAdjointArgs.end());
+      std::size_t FirstAdjointArg = forwCallArgs.size();
+      forwCallArgs.insert(forwCallArgs.end(), revForwAdjointArgs.begin(),
+                          revForwAdjointArgs.end());
       // FIXME: A reverse_forw takes as writable the adjoint of the object or
       // parameter it returns a reference into, but the reverse_forw calling it
       // may hold that adjoint as const: it copies the constness of its own
@@ -3613,14 +3615,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                            FirstAdjointArg + revForwAdjointArgs.size(),
                            calleeFnForwPassFD->getNumParams());
            I < E; ++I)
-        CallArgs[I] = castAwayAdjointConst(
-            m_Sema, CallArgs[I],
+        forwCallArgs[I] = castAwayAdjointConst(
+            m_Sema, forwCallArgs[I],
             calleeFnForwPassFD->getParamDecl(I)->getType());
       // Pass the same _state carrier the pullback receives, so the reverse_forw
       // fills it in the forward sweep. It precedes any restore_tracker, which
       // remains the trailing argument.
       if (Expr* st = getPullbackStateRef())
-        CallArgs.push_back(CloneNode(st));
+        forwCallArgs.push_back(CloneNode(st));
       // Build the restore_tracker parameter
       // ```
       // clad::restore_tracker _tracker0 = {};
@@ -3715,9 +3717,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // Add the tracker as the last argument of the reverse_forw. A propagated
       // m_RestoreTracker is reused across nested reverse_forw calls; clone it.
       if (trackerExpr)
-        CallArgs.push_back(CloneNode(trackerExpr));
-      call =
-          BuildCallExprToFunction(calleeFnForwPassFD, CallArgs, CUDAExecConfig);
+        forwCallArgs.push_back(CloneNode(trackerExpr));
+      call = BuildCallExprToFunction(calleeFnForwPassFD, forwCallArgs,
+                                     CUDAExecConfig);
       // Sema can reject the reverse-forward call -- e.g. its signature was
       // synthesized for a function clad cannot actually differentiate (an
       // operation reached through an opaque type). Fall through to recreating
