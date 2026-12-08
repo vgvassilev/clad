@@ -118,7 +118,6 @@ double f5(double x, double y) {
 //CHECK:   void f5_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:     bool _cond0 = false;
 //CHECK-NEXT:     bool _cond1 = false;
-//CHECK-NEXT:     double _d_z = 0.;
 //CHECK-NEXT:     double z = 0.;
 //CHECK-NEXT:     double _d_t = 0.;
 //CHECK-NEXT:     double t = x * x;
@@ -146,7 +145,6 @@ double f5(double x, double y) {
 //CHECK-NEXT:             _d_t = 0.;
 //CHECK-NEXT:             _d_t += -_r_d1;
 //CHECK-NEXT:         }
-//CHECK-NEXT:         _d_t += _d_z;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         _d_t += 1;
@@ -179,7 +177,6 @@ double f6(double x, double y) {
 //CHECK:   void f6_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:     bool _cond0 = false;
 //CHECK-NEXT:     bool _cond1 = false;
-//CHECK-NEXT:     double _d_z = 0.;
 //CHECK-NEXT:     double z = 0.;
 //CHECK-NEXT:     double _d_t = 0.;
 //CHECK-NEXT:     double t = x * x;
@@ -207,7 +204,6 @@ double f6(double x, double y) {
 //CHECK-NEXT:             _d_t = 0.;
 //CHECK-NEXT:             _d_t += -_r_d1;
 //CHECK-NEXT:         }
-//CHECK-NEXT:         _d_t += _d_z;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         _d_t += 1;
