@@ -30,7 +30,10 @@ def main():
     os.chdir(build)
     run_cmd(["cmake", "--build", ".", "--target", "benchmark-clad", "-j4"])
 
-    run_cmd(["pip3", "install", "-r", "./googlebenchmark-prefix/src/googlebenchmark/tools/requirements.txt"])
+    # compare.py needs only numpy and scipy. Google Benchmark's requirements.txt
+    # pins exact versions (v1.10.0 pins numpy 2.5.4, which needs Python 3.12+),
+    # so install whichever versions suit the Python we run on.
+    run_cmd(["pip3", "install", "numpy", "scipy"])
     comparer = str(Path.cwd() / "googlebenchmark-prefix/src/googlebenchmark/tools/compare.py")
 
     os.chdir("benchmark")
