@@ -132,6 +132,7 @@ public:
   bool TraverseArraySubscriptExpr(clang::ArraySubscriptExpr* ASE);
   bool TraverseBinaryOperator(clang::BinaryOperator* BinOp);
   bool TraverseCallExpr(clang::CallExpr* CE);
+  bool TraverseCompoundStmt(clang::CompoundStmt* CS);
   bool TraverseConditionalOperator(clang::ConditionalOperator* CO);
   bool TraverseCompoundAssignOperator(clang::CompoundAssignOperator* BinOp);
   bool TraverseCXXConstructExpr(clang::CXXConstructExpr* CE);
