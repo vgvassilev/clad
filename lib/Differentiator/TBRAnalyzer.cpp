@@ -346,6 +346,14 @@ bool TBRAnalyzer::TraverseDeclStmt(DeclStmt* DS) {
   return false;
 }
 
+bool TBRAnalyzer::TraverseCompoundStmt(clang::CompoundStmt* CS) {
+  // RecursiveASTVisitor aborts its queue as soon as any Traverse* override
+  // returns false, so traverse each statement on its own as VisitCFGBlock does.
+  for (clang::Stmt* S : CS->body())
+    TraverseStmt(S);
+  return true;
+}
+
 bool TBRAnalyzer::TraverseConditionalOperator(clang::ConditionalOperator* CO) {
   setMode(/*mode=*/0);
   TraverseStmt(CO->getCond());
