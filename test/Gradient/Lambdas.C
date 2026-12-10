@@ -692,6 +692,52 @@ double skipsIndex(double x) {
 // CHECK: void skipsIndex_grad(double x, double *_d_x) {
 // CHECK: clad::push(_t{{[0-9]+}}, i);
 
+// All statements of a callback lambda body are analysed by TBR, including
+// loop-carried reads/writes across statements and inside nested blocks.
+double callbackReadBeforeWrite(double x) {
+  int k = 1;
+  double s = 0;
+  each(2, [&](int i) {
+    s += k * x * x;
+    ++k;
+  });
+  return s;
+}
+
+// CHECK: void callbackReadBeforeWrite_grad(double x, double *_d_x) {
+// CHECK: --k;
+// CHECK: *_d_x += k * _d_s * x;
+
+double callbackWriteBeforeRead(double x) {
+  int k = 1;
+  double s = 0;
+  each(2, [&](int i) {
+    ++k;
+    s += k * x * x;
+  });
+  return s;
+}
+
+// CHECK: void callbackWriteBeforeRead_grad(double x, double *_d_x) {
+// CHECK: *_d_x += k * _d_s * x;
+// CHECK: --k;
+
+double callbackNestedBlock(double x) {
+  int k = 1;
+  double s = 0;
+  each(2, [&](int i) {
+    {
+      s += k * x * x;
+      ++k;
+    }
+  });
+  return s;
+}
+
+// CHECK: void callbackNestedBlock_grad(double x, double *_d_x) {
+// CHECK: --k;
+// CHECK: *_d_x += k * _d_s * x;
+
 int main() {
   auto df1 = clad::gradient(f1);
   double di = 0, dj = 0;
@@ -855,4 +901,19 @@ int main() {
   di = 0;
   clad::gradient(skipsIndex).execute(3, &di);
   printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
+
+  // s = (1 + 2) * x^2: 6x
+  di = 0;
+  clad::gradient(callbackReadBeforeWrite).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 12.00
+
+  // s = (2 + 3) * x^2: 10x
+  di = 0;
+  clad::gradient(callbackWriteBeforeRead).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 20.00
+
+  // s = (1 + 2) * x^2: 6x
+  di = 0;
+  clad::gradient(callbackNestedBlock).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 12.00
 }
