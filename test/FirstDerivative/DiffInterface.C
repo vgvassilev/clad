@@ -11,8 +11,10 @@ int f_1(float y) {
 
 // CHECK: int f_1_darg0(float y) {
 // CHECK-NEXT: float _d_y = 1;
-// CHECK-NEXT: int _d_x = 0, _d_z = 0;
-// CHECK-NEXT: int x = 1, z = 3;
+// CHECK-NEXT: int _d_x = 0;
+// CHECK-NEXT: int x = 1;
+// CHECK-NEXT: int _d_z = 0;
+// CHECK-NEXT: int z = 3;
 // CHECK-NEXT: float _t0 = x * y;
 // CHECK-NEXT: return (_d_x * y + x * _d_y) * z + _t0 * _d_z;
 // CHECK-NEXT: }
@@ -176,7 +178,7 @@ int main () {
   clad::differentiate(f_2, one); // expected-error {{failed to parse the parameters, must be string or numeric literal}}
 
   clad::differentiate(f_no_definition, 0); // expected-warning {{attempted differentiation of function 'f_no_definition' without definition and no suitable overload was found in namespace 'custom_derivatives'}}
-  //expected-note@178 {{the numerical-diff fallback is off for this request; considering 'f_no_definition' as 0}}
+  //expected-note@180 {{the numerical-diff fallback is off for this request; considering 'f_no_definition' as 0}}
   clad::differentiate(f_redeclared, 0);
 
   clad::differentiate(f_try_catch, 0);
