@@ -268,9 +268,9 @@ void BaseForwardModeVisitor::SetupDerivativeParameters(
     if (PVD == m_IndependentVar)
       m_IndependentVar = newPVD;
 
-    // We can't use lookup-based replacements
-    if (PVD->getDeclName() != newPVD->getDeclName())
-      m_DeclReplacements[PVD] = newPVD;
+    // Register the primal parameter's replacement so references and lambda
+    // captures resolve explicitly instead of relying on scope lookup.
+    m_DeclReplacements[PVD] = newPVD;
 
     params.push_back(newPVD);
   }
