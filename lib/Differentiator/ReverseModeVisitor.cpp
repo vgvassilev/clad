@@ -2598,6 +2598,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // differentiate or clone them.
     if (utils::isNoOpDestructorCall(CE))
       return {};
+    if (utils::isAddressOfCall(CE))
+      return DifferentiateAddressOfCall(CE, Visit(CE->getArg(0)));
     const FunctionDecl* FD = CE->getDirectCallee();
     if (!FD) {
       diagUnsupportedIndirectCalls(CE);

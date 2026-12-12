@@ -664,6 +664,11 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// destructor call on a scalar, or a call to a trivial destructor.
     bool isNoOpDestructorCall(const clang::CallExpr* CE);
 
+    /// Whether \p CE takes the address of its argument, as `&` does but
+    /// without calling an overloaded `operator&`: std::addressof or
+    /// __builtin_addressof.
+    bool isAddressOfCall(const clang::CallExpr* CE);
+
     /// Returns true if the reverse-forward propagator for constructor \p CD is
     /// structurally elidable -- clad need not synthesize one because the plain
     /// construction plus the normal member-wise adjoint handling already covers

@@ -4,6 +4,7 @@
 // RUN: ./Pointers.out | %filecheck_exec %s
 
 #include "clad/Differentiator/Differentiator.h"
+#include <memory>
 
 double nonMemFn(double i) {
   return i*i;
@@ -631,6 +632,31 @@ res[0]=0;\
 var.execute(5,res);\
 printf("%.2f\n", res[0]);
 
+// std::addressof and __builtin_addressof take the address of their argument,
+// and are differentiated as `&` is.
+double viaAddressof(double x) {
+  double* p = std::addressof(x);
+  return *p * *p;
+}
+
+double viaBuiltinAddressof(double x) {
+  double* p = __builtin_addressof(x);
+  return *p * 3;
+}
+
+// What std::addressof is for: a type whose operator& does not give its
+// address. Neither the derivative nor its adjoint calls it.
+struct Box {
+  double v;
+  Box* operator&() { return nullptr; }
+  const Box* operator&() const { return nullptr; }
+};
+double viaAddressofOfBox(double x) {
+  Box b{x};
+  Box* p = std::addressof(b);
+  return p->v * p->v;
+}
+
 int main() {
   auto nonMemFnPtr = &nonMemFn;
   auto nonMemFnPtrToPtr = &nonMemFnPtr;
@@ -781,6 +807,12 @@ int main() {
   double d_a = 0, d_k = 0;
   clad::gradient(callScale).execute(2, 3, &d_a, &d_k);
   printf("%.2f %.2f\n", d_a, d_k); // CHECK-EXEC: 36.00 24.00
+
+  double d_ao = 0, d_bao = 0, d_box = 0;
+  clad::gradient(viaAddressof).execute(3, &d_ao);
+  clad::gradient(viaBuiltinAddressof).execute(3, &d_bao);
+  clad::gradient(viaAddressofOfBox).execute(3, &d_box);
+  printf("%.2f %.2f %.2f\n", d_ao, d_bao, d_box); // CHECK-EXEC: 6.00 3.00 6.00
 }
 
 // CHECK: void parenthesizedMember_grad(double x, double *_d_x) {
