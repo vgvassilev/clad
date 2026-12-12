@@ -10,7 +10,7 @@ var Module = {
                     destination: '/lib/Differentiator'
                 },
                 {
-                    source: '@LLVM_BUILD_MAIN_INCLUDE_DIR@',
+                    source: '@LLVM_MAIN_INCLUDE_DIR@/llvm/',
                     destination: '/include/llvm'
                 },
                 {
