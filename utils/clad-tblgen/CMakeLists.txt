@@ -51,6 +51,7 @@ set_target_properties(clad-tblgen PROPERTIES FOLDER "Clad tools")
 
 if(EMSCRIPTEN)
   set(CLAD_SOURCE_DIR "${PROJECT_SOURCE_DIR}/lib/Differentiator")
+  message(STATUS "DEBUG ${CLAD_SOURCE_DIR}")
 
   configure_file(
       pre.js
