@@ -955,10 +955,15 @@ namespace clad {
       for (const clang::LambdaCapture& Capture : LE->captures()) {
         const auto* capVD =
             llvm::cast<clang::VarDecl>(Capture.getCapturedVar());
-        clang::QualType valTy = utils::getNonConstType(
-            capVD->getType().getNonReferenceType(), m_Sema);
+        // An array is passed as a pointer to its first element, as it is to
+        // any function.
+        clang::QualType valTy =
+            C.getAdjustedParameterType(getCaptureValueType(capVD));
         paramTypes.push_back(valTy);
-        paramTypes.push_back(C.getPointerType(valTy));
+        // As for a parameter: the adjoint of a pointer or an array is a
+        // pointer to the adjoints of its elements, any other a pointer to it.
+        paramTypes.push_back(utils::GetParameterDerivativeType(
+            m_Sema, DiffMode::pullback, valTy));
       }
       return C.getFunctionType(FPT->getReturnType(), paramTypes,
                                FPT->getExtProtoInfo());

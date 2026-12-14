@@ -147,6 +147,25 @@ double fn15(double x, double y) {
 // CHECK: void fn15_dvec(double x, double y, double *_d_x, double *_d_y) {
 // CHECK: each(3, [&](int i) {
 
+// An init-capture is snapshotted from its initializer, whose tangent is taken
+// where the lambda is created, and the copy of the lambda captures the
+// snapshot.
+double fn16(double x) {
+    auto g = [y = x * 2](double t) { return y * t; };
+    return g(x);
+}
+
+// CHECK: double fn16_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _t0 = x * 2, _d_t = _d_x * 2, auto g = [y = _t0](double t) {
+// CHECK-NEXT:         return y * t;
+// CHECK-NEXT:     }, _d_g = [](double t, double _d_t, double y, double _d_y) -> clad::ValueAndPushforward<double, double> {
+// CHECK-NEXT:         return {y * t, _d_y * t + y * _d_t};
+// CHECK-NEXT:     };
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t1 = _d_g(x, _d_x, _t0, _d_t);
+// CHECK-NEXT:     return _t1.pushforward;
+// CHECK-NEXT: }
+
 int main() {
     auto fn0_dx = clad::differentiate(fn0, 0);
     printf("Result is = %.2f\n", fn0_dx.execute(7)); // CHECK-EXEC: Result is = 14.00
@@ -203,4 +222,7 @@ int main() {
     double dx = 0, dy = 0;
     fn15_dvec.execute(2, 5, &dx, &dy);
     printf("Result is = {%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: Result is = {15.00, 6.00}
+
+    auto fn16_dx = clad::differentiate(fn16, 0);
+    printf("Result is = %.2f\n", fn16_dx.execute(3)); // CHECK-EXEC: Result is = 12.00
 }

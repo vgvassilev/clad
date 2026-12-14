@@ -11,6 +11,7 @@
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtOpenMP.h"
+#include "clang/Basic/LLVM.h"
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -121,6 +122,10 @@ static const ValueDecl* walkStmt(const Stmt* S,
     if (const CXXMethodDecl* Call = LE->getCallOperator())
       for (const ParmVarDecl* P : Call->parameters())
         Inner.insert(P);
+    // So does the variable of an init-capture, `[y = e]`, in its body.
+    for (const LambdaCapture& Cap : LE->captures())
+      if (LE->isInitCapture(&Cap))
+        Inner.insert(cast<VarDecl>(Cap.getCapturedVar()));
     return walkScope(LE->getBody(), std::move(Inner));
   }
 

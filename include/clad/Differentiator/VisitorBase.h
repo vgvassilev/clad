@@ -500,6 +500,11 @@ namespace clad {
     /// The field of \p LE's closure type that holds the capture of \p capVD.
     static const clang::FieldDecl* getCaptureField(const clang::LambdaExpr* LE,
                                                    const clang::VarDecl* capVD);
+    /// The type of the value of the capture of \p capVD, which a derivative
+    /// of its lambda snapshots and passes: the variable's, without the
+    /// reference and its own const. A pointer keeps what it points to as it
+    /// is, as the variable it is initialized from has it.
+    clang::QualType getCaptureValueType(const clang::VarDecl* capVD);
     /// The derivative closure of the lambda \p VD holds, which the
     /// derivative tracks as the adjoint or tangent of \p VD's clone; null
     /// where none was built.

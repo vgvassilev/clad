@@ -52,6 +52,18 @@ struct Scaled {
   }
 };
 
+// A by-reference init-capture names an lvalue the derivative has no variable
+// for.
+double byref_init_capture(double x) {
+  auto g = [&r = x](double t) { return r * t; }; // expected-error {{differentiation of a lambda with a by-reference init-capture is not supported yet}}
+  return g(x);
+}
+
+double byref_init_capture_forward(double x) {
+  auto g = [&r = x](double t) { return r * t; }; // expected-error {{differentiation of a lambda with a by-reference init-capture is not supported yet}}
+  return g(x);
+}
+
 double vector_mode(double x, double y) {
   auto f = [y](double t) { return t * t * y; }; // expected-error {{vector-mode differentiation of a lambda with captures is not supported yet}}
   return f(x);
@@ -238,4 +250,6 @@ int main() {
   clad::gradient(in_loop_reverse);
   clad::gradient(mutable_reverse);
   clad::differentiate(byref_write_forward, 0);
+  clad::gradient(byref_init_capture);
+  clad::differentiate(byref_init_capture_forward, 0);
 }
