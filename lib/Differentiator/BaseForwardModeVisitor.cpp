@@ -862,7 +862,11 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
     StmtDiff bodyVisited = Visit(body);
     for (Stmt* S : bodyVisited.getBothStmts())
       addToCurrentBlock(S);
-    bodyResult = utils::unwrapIfSingleStmt(endBlock());
+    CompoundStmt* BodyBlock = endBlock();
+    // The body of `for (...);` adds nothing, and the loop still needs one.
+    bodyResult = utils::unwrapIfSingleStmt(BodyBlock);
+    if (!bodyResult)
+      bodyResult = BodyBlock;
   }
 
   Stmt* forStmtDiff = new (m_Context)
