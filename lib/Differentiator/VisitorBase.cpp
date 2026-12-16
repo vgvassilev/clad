@@ -21,6 +21,7 @@
 #include "clang/AST/Attrs.inc"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
+#include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/NestedNameSpecifier.h"
@@ -31,6 +32,7 @@
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
+#include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceManager.h"
@@ -97,10 +99,10 @@ namespace clad {
     return true;
   }
 
-  ALLOW_ACCESS(Sema, CurScope, Scope*);
+  CLAD_ALLOW_ACCESS(Sema, CurScope, Scope*);
 
   clang::Scope*& VisitorBase::getCurrentScope() {
-    return ACCESS(m_Sema, CurScope);
+    return CLAD_ACCESS(m_Sema, CurScope);
   }
 
   void VisitorBase::setCurrentScope(clang::Scope* S) {
@@ -171,8 +173,9 @@ namespace clad {
                                      bool DirectInit,
                                      clang::TypeSourceInfo* TSI,
                                      clang::StorageClass SC) {
-    // add namespace specifier in variable declaration if needed.
-    Type = utils::AddNamespaceSpecifier(m_Sema, m_Context, Type);
+    // The type as written where the primal declared it may name things only
+    // that scope sees: a member typedef, a template its namespace opens.
+    Type = utils::makeTypeReadable(m_Sema, Type, m_DiffReq.Function);
     SourceLocation Loc = GenLoc();
     auto* VD = VarDecl::Create(m_Context, m_Sema.CurContext, Loc, Loc,
                                Identifier, Type, TSI, SC);
@@ -182,6 +185,39 @@ namespace clad {
     // Add the identifier to the scope and IdResolver
     m_Sema.PushOnScopeChains(VD, Scope);
     return VD;
+  }
+
+  Decl* VisitorBase::BuildUsing(const Decl* D) {
+    SourceLocation Loc = GenLoc();
+    DeclContext* DC = m_Sema.CurContext;
+    if (const auto* UD = dyn_cast<UsingDirectiveDecl>(D)) {
+      // Lookup treats the names as declared in the nearest context that
+      // encloses both the derivative and the namespace, as Sema does.
+      DeclContext* Common = DC;
+      while (!Common->Encloses(UD->getNominatedNamespace()))
+        Common = Common->getParent();
+      auto* Clone = UsingDirectiveDecl::Create(
+          m_Context, DC, Loc, Loc, UD->getQualifierLoc(), Loc,
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+          const_cast<NamedDecl*>(UD->getNominatedNamespaceAsWritten()), Common);
+      DC->addDecl(Clone);
+      getCurrentScope()->PushUsingDirective(Clone);
+      return Clone;
+    }
+    const auto* UD = cast<UsingDecl>(D);
+    auto* Clone = UsingDecl::Create(m_Context, DC, Loc, UD->getQualifierLoc(),
+                                    DeclarationNameInfo(UD->getDeclName(), Loc),
+                                    UD->hasTypename());
+    DC->addDecl(Clone);
+    for (const UsingShadowDecl* Shadow : UD->shadows()) {
+      auto* ShadowClone =
+          UsingShadowDecl::Create(m_Context, DC, Loc, UD->getDeclName(), Clone,
+                                  Shadow->getTargetDecl());
+      Clone->addShadowDecl(ShadowClone);
+      m_Sema.PushOnScopeChains(ShadowClone, getCurrentScope(),
+                               /*AddToContext=*/false);
+    }
+    return Clone;
   }
 
   TypedefNameDecl*
@@ -195,10 +231,210 @@ namespace clad {
     return Clone;
   }
 
-  void VisitorBase::updateReferencesOf(Stmt* InSubtree) {
-    utils::ReferencesUpdater up(m_Sema, getCurrentScope(), m_DiffReq.Function,
-                                m_DeclReplacements);
-    up.TraverseStmt(InSubtree);
+  std::string VisitorBase::CloneName(const VarDecl* VD) {
+    if (isa<DecompositionDecl>(VD) && VD->getName().empty())
+      return "_bind";
+    return VD->getNameAsString();
+  }
+
+  bool VisitorBase::CheckStructuredBinding(const DecompositionDecl* DD) {
+    // An array copy is initialized element by element, which clad does not
+    // differentiate: its elements would be read as zero.
+    if (DD->getType()->isArrayType()) {
+      diag(DiagnosticsEngine::Error, DD->getLocation(),
+           "differentiating a structured binding of an array copy is not "
+           "supported yet");
+      return false;
+    }
+    return true;
+  }
+
+  llvm::SmallVector<DeclStmt*, 4>
+  VisitorBase::BuildHoldingVarStmts(const DecompositionDecl* DD) {
+    // `std::tuple_element_t<i, E>&& a = get<i>(e);` ([dcl.struct.bind]).
+    llvm::SmallVector<DeclStmt*, 4> Stmts;
+    for (const BindingDecl* B : DD->bindings())
+      if (VarDecl* Holding = B->getHoldingVar())
+        Stmts.push_back(new (m_Context) DeclStmt(DeclGroupRef(Holding),
+                                                 Holding->getBeginLoc(),
+                                                 Holding->getEndLoc()));
+    return Stmts;
+  }
+
+  /// Makes code clad copied refer to what it should where it is copied to:
+  /// the declarations clad replaced, and what the current scope finds by the
+  /// same name. In the derivative it also adds the qualifiers names need
+  /// there, writes types as that scope can read them, and uses `self` for
+  /// `this` in a free derivative of a member.
+  class VisitorBase::ReferencesUpdater
+      : public RecursiveASTVisitor<ReferencesUpdater> {
+    VisitorBase& m_V;
+    /// The function whose declarations the copy refers to.
+    const FunctionDecl* m_Function;
+    /// Whether the copy goes into the derivative, rather than being only
+    /// re-pointed to replaced declarations.
+    bool m_IntoDerivative;
+
+  public:
+    ReferencesUpdater(VisitorBase& V, const FunctionDecl* Function,
+                      bool IntoDerivative)
+        : m_V(V), m_Function(Function), m_IntoDerivative(IntoDerivative) {}
+
+    // A replacement is built from the node's children, so update them first.
+    [[nodiscard]] bool shouldTraversePostOrder() const {
+      return m_IntoDerivative;
+    }
+
+    bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+      // Only declarations of the function being differentiated are updated.
+      DeclContext* Ctx = DRE->getDecl()->getDeclContext();
+      // Skip the synthetic capture scope (e.g. OpenMP).
+      while (isa<CapturedDecl>(Ctx))
+        Ctx = Ctx->getParent();
+      // A declaration of a lambda in the function, such as one of its
+      // parameters, is only updated when it was replaced, as when its body
+      // is differentiated in place.
+      bool InLambda = !Ctx->Encloses(m_Function) && m_Function->Encloses(Ctx);
+      if (!Ctx->Encloses(m_Function) && !InLambda)
+        return true;
+
+      // Replace the declaration if it is present in `m_DeclReplacements`.
+      if (auto* VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+        auto it = m_V.m_DeclReplacements.find(VD);
+        if (it != m_V.m_DeclReplacements.end()) {
+          DRE->setDecl(it->second);
+          DRE->getDecl()->setReferenced();
+          DRE->getDecl()->setIsUsed();
+          QualType NonRefQT = it->second->getType().getNonReferenceType();
+          if (NonRefQT != DRE->getType())
+            DRE->setType(NonRefQT);
+        }
+      }
+      if (InLambda)
+        return true;
+
+      DeclarationNameInfo DNI = DRE->getNameInfo();
+      LookupResult R(m_V.m_Sema, DNI, Sema::LookupOrdinaryName);
+      m_V.m_Sema.LookupName(R, m_V.getCurrentScope(),
+                            /*allowBuiltinCreation=*/false);
+      if (R.empty())
+        return true; // Nothing to update.
+
+      // FIXME: Handle the case when there are overloads found. Update
+      // it with the best match.
+      //
+      // FIXME: This is the right way to go in principle, however there is no
+      // properly built decl context.
+      // m_Sema.MarkDeclRefReferenced(clonedDRE);
+      if (!R.isSingleResult())
+        return true;
+
+      if (auto* VD = dyn_cast<ValueDecl>(R.getFoundDecl())) {
+        DRE->setDecl(VD);
+        VD->setReferenced();
+        VD->setIsUsed();
+        m_V.m_Sema.MarkDeclarationsReferencedInExpr(DRE);
+      }
+      updateType(DRE->getType());
+      return true;
+    }
+
+    bool VisitStmt(Stmt* S) {
+      if (auto* E = dyn_cast<Expr>(S))
+        updateType(E->getType());
+      if (m_IntoDerivative)
+        for (Stmt*& Child : S->children())
+          if (auto* E = dyn_cast_or_null<Expr>(Child))
+            if (Expr* New = rebuild(E))
+              Child = New;
+      return true;
+    }
+
+    /// Updates the size expression of a variable-length array type and the
+    /// expression of a decltype.
+    void updateType(QualType QT) {
+      if (const auto* VAT = dyn_cast<VariableArrayType>(QT))
+        TraverseStmt(VAT->getSizeExpr());
+      else if (const auto* DT = dyn_cast<DecltypeType>(QT))
+        TraverseStmt(DT->getUnderlyingExpr());
+    }
+
+    /// What \p E becomes in the derivative, or null to keep it.
+    Expr* rebuild(Expr* E) {
+      ASTContext& C = m_V.m_Context;
+      Sema& S = m_V.m_Sema;
+      // In a free derivative of a member, `self` replaces `this`, including
+      // implicit uses. A `this` of another class stays, such as one in code
+      // copied from a base class.
+      if (const auto* This = dyn_cast<CXXThisExpr>(E)) {
+        const ParmVarDecl* Self = m_V.getSelf();
+        if (Self && C.hasSameUnqualifiedType(This->getType()->getPointeeType(),
+                                             Self->getType()->getPointeeType()))
+          return m_V.BuildSelfRef();
+        return nullptr;
+      }
+      // Code copied from elsewhere, such as a callee's default argument, may
+      // name a variable, function or type the way its own namespace sees it,
+      // without a qualifier. The derivative can live in another scope, so add
+      // the qualifiers it needs.
+      if (auto* DRE = dyn_cast<DeclRefExpr>(E)) {
+        auto* D = dyn_cast<DeclaratorDecl>(DRE->getDecl());
+        // Namespace-scope variables and functions, and static members, need
+        // a qualifier when the derivative is outside their scope.
+        bool Qualifiable = false;
+        if (const auto* MD = dyn_cast_or_null<CXXMethodDecl>(D))
+          Qualifiable = MD->isStatic();
+        else if (isa_and_nonnull<FunctionDecl>(D))
+          Qualifiable = true;
+        else if (const auto* VD = dyn_cast_or_null<VarDecl>(D))
+          Qualifiable = VD->isFileVarDecl() || VD->isStaticDataMember();
+        const DeclContext* Here = m_V.m_Derivative->getDeclContext();
+        if (Qualifiable && !DRE->hasQualifier() &&
+            !DRE->hasExplicitTemplateArgs() &&
+            !D->getDeclContext()->getRedeclContext()->Encloses(Here))
+          return m_V.BuildDeclRef(D, clad_compat::nullNNS(),
+                                  DRE->getValueKind());
+        return nullptr;
+      }
+      auto Readable = [&](TypeSourceInfo* TSI) {
+        QualType T =
+            utils::makeTypeReadable(S, TSI->getType(), m_V.m_DiffReq.Function);
+        return C.getTrivialTypeSourceInfo(T, TSI->getTypeLoc().getBeginLoc());
+      };
+      if (auto* CE = dyn_cast<ExplicitCastExpr>(E)) {
+        CE->setTypeInfoAsWritten(Readable(CE->getTypeInfoAsWritten()));
+      } else if (auto* UE = dyn_cast<UnaryExprOrTypeTraitExpr>(E)) {
+        if (UE->isArgumentType())
+          UE->setArgument(Readable(UE->getArgumentTypeInfo()));
+      } else if (auto* SV = dyn_cast<CXXScalarValueInitExpr>(E)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        return new (C) CXXScalarValueInitExpr(SV->getType(),
+                                              Readable(SV->getTypeSourceInfo()),
+                                              SV->getRParenLoc());
+      } else if (auto* TO = dyn_cast<CXXTemporaryObjectExpr>(E)) {
+        llvm::SmallVector<Expr*, 4> Args(TO->arg_begin(), TO->arg_end());
+        SourceLocation L = TO->getParenOrBraceRange().getBegin();
+        SourceLocation R = TO->getParenOrBraceRange().getEnd();
+        return S
+            .BuildCXXTypeConstructExpr(Readable(TO->getTypeSourceInfo()), L,
+                                       Args, R, TO->isListInitialization())
+            .get();
+      }
+      return nullptr;
+    }
+  };
+
+  Stmt* VisitorBase::updateReferencesOf(Stmt* InSubtree) {
+    ReferencesUpdater Up(*this, m_DiffReq.Function, /*IntoDerivative=*/true);
+    Up.TraverseStmt(InSubtree);
+    auto* E = dyn_cast_or_null<Expr>(InSubtree);
+    Expr* New = E ? Up.rebuild(E) : nullptr;
+    return New ? New : InSubtree;
+  }
+
+  void VisitorBase::updateLambdaReferencesOf(Stmt* S,
+                                             const FunctionDecl* CallOp) {
+    ReferencesUpdater(*this, CallOp, /*IntoDerivative=*/false).TraverseStmt(S);
   }
 
   VarDecl* VisitorBase::BuildVarDecl(clang::QualType Type,
@@ -318,7 +554,8 @@ namespace clad {
 
   DeclRefExpr* VisitorBase::BuildDeclRef(DeclaratorDecl* D,
                                          clad_compat::NestedNameSpecifierTy NNS,
-                                         ExprValueKind VK /*=VK_LValue*/) {
+                                         ExprValueKind VK /*=VK_LValue*/,
+                                         llvm::ArrayRef<Expr*> CallArgs) {
     CXXScopeSpec CSS;
 
     // A local variable or parameter is never name-qualified: `NS::local` does
@@ -347,7 +584,9 @@ namespace clad {
 
       for (DeclContext* DC : llvm::reverse(DCs)) {
         if (auto* ND = dyn_cast<NamespaceDecl>(DC)) {
-          if (!ND->isInline())
+          // An inline or an anonymous namespace adds nothing to the name.
+          // Neither can be spelled in a qualifier.
+          if (!ND->isInline() && !ND->isAnonymousNamespace())
             NNS = clad_compat::makeNNSNamespace(m_Context, NNS, ND);
         } else if (auto* TD = dyn_cast<TagDecl>(DC)) {
           NNS = clad_compat::makeNNSTagType(m_Context, NNS, TD);
@@ -363,209 +602,27 @@ namespace clad {
       CSS.MakeTrivial(m_Context, NNS, GenLoc());
     QualType T = D->getType();
     T = T.getNonReferenceType();
+    // A specialization is named with the arguments its name needs: all of a
+    // variable template's, since `c_v` alone names the template, and those of
+    // a function template its call does not deduce (utils::
+    // GetWrittenTemplateArgs).
+    llvm::ArrayRef<TemplateArgument> Args;
+    if (const auto* VTSD = dyn_cast<VarTemplateSpecializationDecl>(D))
+      Args = VTSD->getTemplateArgs().asArray();
+    else if (const auto* FD = dyn_cast<FunctionDecl>(D))
+      Args = utils::GetWrittenTemplateArgs(m_Sema, FD, CallArgs);
+    if (!Args.empty()) {
+      SourceLocation Loc = GenLoc();
+      TemplateArgumentListInfo TALI(Loc, Loc);
+      utils::AddTemplateArgs(m_Sema, Args, TALI);
+      return cast<DeclRefExpr>(clad_compat::GetResult<Expr*>(
+          m_Sema.BuildDeclRefExpr(D, T, VK,
+                                  DeclarationNameInfo(D->getDeclName(), Loc),
+                                  &CSS, /*FoundD=*/nullptr,
+                                  /*TemplateKWLoc=*/SourceLocation(), &TALI)));
+    }
     return cast<DeclRefExpr>(clad_compat::GetResult<Expr*>(
         m_Sema.BuildDeclRefExpr(D, T, VK, GenLoc(), &CSS)));
-  }
-
-  void VisitorBase::LambdaCaptures::collect(llvm::ArrayRef<Stmt*> Body) {
-    class FreeVarCollector : public RecursiveASTVisitor<FreeVarCollector> {
-    public:
-      llvm::SmallSetVector<VarDecl*, 16> Referenced;
-      llvm::SmallPtrSet<VarDecl*, 16> Declared;
-      // Both forms of an initializer list, as resolve() walks them.
-      bool shouldVisitImplicitCode() const { return true; }
-      bool VisitDeclRefExpr(DeclRefExpr* DRE) {
-        if (auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-          if (VD->isLocalVarDecl() || isa<ParmVarDecl>(VD))
-            Referenced.insert(VD);
-        return true;
-      }
-      bool VisitDeclStmt(DeclStmt* DS) {
-        for (Decl* D : DS->decls())
-          if (auto* VD = dyn_cast<VarDecl>(D))
-            Declared.insert(VD);
-        return true;
-      }
-    } C;
-    for (Stmt* S : Body)
-      C.TraverseStmt(S);
-    for (VarDecl* VD : C.Referenced)
-      if (!C.Declared.count(VD))
-        m_Captures.insert(VD);
-  }
-
-  void VisitorBase::LambdaCaptures::orderCaptureDecls(
-      llvm::SmallVectorImpl<Stmt*>& Prefix,
-      llvm::SmallVectorImpl<Stmt*>& Suffix) {
-    // A decl moves whole only when its initializer reads no local, no
-    // parameter and no global the program can change: a zero, a literal, a
-    // constant. Anything else is computed in place, because moving it would
-    // run it on a path that returns before it -- past a guard the original
-    // put in front of it -- and would read its operands before the forward
-    // sweep has written them.
-    auto selfContained = [&](const VarDecl* VD) {
-      const Expr* Init = VD->getInit();
-      if (!Init)
-        return true;
-      bool Ok = true;
-      class RefChecker : public RecursiveASTVisitor<RefChecker> {
-      public:
-        bool* Ok = nullptr;
-        bool VisitDeclRefExpr(DeclRefExpr* DRE) const {
-          auto* RVD = dyn_cast<VarDecl>(DRE->getDecl());
-          if (RVD && (RVD->isLocalVarDecl() || isa<ParmVarDecl>(RVD) ||
-                      !RVD->getType().isConstQualified())) {
-            *Ok = false;
-            return false;
-          }
-          return true;
-        }
-      } RC;
-      RC.Ok = &Ok;
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-      RC.TraverseStmt(const_cast<Expr*>(Init));
-      return Ok;
-    };
-    llvm::SmallVector<Stmt*, 16> Remaining;
-    for (Stmt* S : Suffix) {
-      auto* DS = dyn_cast<DeclStmt>(S);
-      bool AnyCaptured = DS && llvm::any_of(DS->decls(), [&](Decl* D) {
-                           auto* VD = dyn_cast<VarDecl>(D);
-                           return VD && contains(VD);
-                         });
-      if (!AnyCaptured) {
-        Remaining.push_back(S);
-        continue;
-      }
-
-      // At least one decl here is captured; rebuild the DeclStmt decl-by-decl.
-      // A captured decl with a self-contained initializer moves whole; one
-      // that isn't (e.g. `double y = n + x;`, reading a not-yet-hoisted `n`)
-      // is split: a zero-initialized declaration precedes the lambda and a
-      // plain assignment with the real value stays at the original spot.
-      // Referencing a local before any DeclStmt for it has run makes CodeGen
-      // treat it as a block-scope static instead of a real capture
-      // (vgvassilev/clad#1940); splitting avoids that while still computing
-      // the value -- and any side effects -- exactly where the original
-      // control flow put it. Decls that are neither (an uncaptured neighbour
-      // in `double a = n + x, c = 3.;`, or an array, which has no
-      // whole-object assignment to split into) stay behind, regrouped into a
-      // DeclStmt at the point their order requires.
-      llvm::SmallVector<Decl*, 4> KeptHere;
-      auto flushKept = [&]() {
-        if (KeptHere.empty())
-          return;
-        Remaining.push_back(m_V.BuildDeclStmt(KeptHere));
-        KeptHere.clear();
-      };
-      for (Decl* D : DS->decls()) {
-        auto* VD = dyn_cast<VarDecl>(D);
-        bool Hoistable = VD && contains(VD);
-        if (Hoistable && selfContained(VD)) {
-          flushKept();
-          // Moved wholesale, the decl may still carry no real initial value:
-          // default init of a scalar or of a trivially-default-constructible
-          // record leaves indeterminate bits. In place that was fine -- the
-          // original program wrote them before any read -- but hoisted above
-          // the lambda they become readable by the reverse sweep on a path
-          // that returns before those writes. The adjoints there are zero, so
-          // only definedness is at stake; a zero initializer settles it.
-          const Expr* Init = VD->getInit();
-          bool Indeterminate = !Init;
-          if (const auto* CE = dyn_cast_or_null<CXXConstructExpr>(Init))
-            Indeterminate = CE->getConstructor()->isDefaultConstructor() &&
-                            CE->getConstructor()->isTrivial();
-          if (Indeterminate)
-            if (Expr* Zero = m_V.getZeroInit(VD->getType()))
-              m_V.SetDeclInit(VD, Zero);
-          Prefix.push_back(m_V.BuildDeclStmt(VD));
-          continue;
-        }
-        // Splitting needs a whole-object assignment, which an array type has
-        // no spelling for; an element-wise copy would need
-        // ReverseModeVisitor::BuildArrayAssignment, out of this shared
-        // VisitorBase utility's reach. A record with a reference member has
-        // none either: its assignment is deleted. Keep the decl --
-        // findUseBeforeDecl still reports it if it really was captured.
-        const auto* RD = VD ? VD->getType()->getAsCXXRecordDecl() : nullptr;
-        bool HoldsReference =
-            RD && llvm::any_of(RD->fields(), [](const FieldDecl* F) {
-              return F->getType()->isReferenceType();
-            });
-        if (!Hoistable || isa<ArrayType>(VD->getType()) || HoldsReference) {
-          KeptHere.push_back(D);
-          continue;
-        }
-        // selfContained() is true for an initializer-less decl, so reaching
-        // here means there is an initializer to move into the assignment.
-        Expr* Init = VD->getInit();
-        // A const clone cannot take that assignment. Placeholder plus one
-        // assignment still leave the clone a single value for the rest of its
-        // lifetime, so dropping the qualifier costs nothing. (A decl promoted
-        // to the function global scope is split the same way and loses its
-        // const up front, in ReverseModeVisitor::DifferentiateVarDecl.)
-        QualType VDTy = VD->getType();
-        if (VDTy.isLocalConstQualified()) {
-          VDTy.removeLocalConst();
-          VD->setType(VDTy);
-          VD->setTypeSourceInfo(
-              m_V.m_Context.getTrivialTypeSourceInfo(VDTy, noLoc));
-        }
-        Expr* DeclRef = m_V.BuildDeclRef(VD);
-        // The lambda reads the placeholder on a path that returns before the
-        // assignment below, so a pointer needs a dereferenceable one; its
-        // dummy declaration goes into Prefix ahead of VD's.
-        Expr* Placeholder =
-            m_V.BuildDereferenceablePlaceholder(VD->getType(), Prefix);
-        if (!Placeholder)
-          Placeholder = m_V.getZeroInit(VD->getType());
-        m_V.SetDeclInit(VD, Placeholder);
-        flushKept();
-        Prefix.push_back(m_V.BuildDeclStmt(VD));
-        Remaining.push_back(m_V.BuildOp(BO_Assign, DeclRef, Init));
-      }
-      flushKept();
-    }
-    Suffix = std::move(Remaining);
-  }
-
-  void VisitorBase::LambdaCaptures::resolve(llvm::ArrayRef<Stmt*> Body) {
-    class CapRefRebuilder : public RecursiveASTVisitor<CapRefRebuilder> {
-    public:
-      LambdaCaptures& Caps;
-      explicit CapRefRebuilder(LambdaCaptures& Caps) : Caps(Caps) {}
-      // An initializer list has a syntactic and a semantic form, and CodeGen
-      // reads the semantic one, which the visitor skips unless told to visit
-      // implicit code. A reference rebuilt in the syntactic form alone leaves
-      // the emitted one uncaptured.
-      bool shouldVisitImplicitCode() const { return true; }
-      bool VisitStmt(Stmt* P) {
-        for (Stmt*& Child : P->children()) {
-          // `this` too is captured only where it is named; in a member
-          // function's closure it was built outside it.
-          if (auto* This = dyn_cast_or_null<CXXThisExpr>(Child)) {
-            Child = Caps.m_V.m_Sema.BuildCXXThisExpr(
-                This->getLocation(), This->getType(), This->isImplicit());
-            continue;
-          }
-          auto* DRE = dyn_cast_or_null<DeclRefExpr>(Child);
-          if (!DRE)
-            continue;
-          auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
-          if (!VD || !Caps.contains(VD) ||
-              DRE->refersToEnclosingVariableOrCapture())
-            continue;
-          // BuildDeclRef produces a bare reference for a local (it never
-          // name-qualifies one), which is what lets Sema capture it here.
-          Child = Caps.m_V.BuildDeclRef(VD, clad_compat::nullNNS(),
-                                        DRE->getValueKind());
-        }
-        return true;
-      }
-    };
-    CapRefRebuilder CR(*this);
-    for (Stmt* S : Body)
-      CR.TraverseStmt(S);
   }
 
   Expr* VisitorBase::buildAdjoint(const AdjointInfo& A,
@@ -691,8 +748,7 @@ namespace clad {
 
   Stmt* VisitorBase::Clone(const clang::Stmt* S) {
     Stmt* clonedStmt = m_Builder.m_NodeCloner->Clone(S);
-    updateReferencesOf(clonedStmt);
-    return clonedStmt;
+    return clonedStmt ? updateReferencesOf(clonedStmt) : nullptr;
   }
   Expr* VisitorBase::Clone(const clang::Expr* E) {
     const Stmt* S = E;
@@ -718,9 +774,8 @@ namespace clad {
 
   QualType VisitorBase::CloneType(const QualType QT) {
     auto clonedType = m_Builder.m_NodeCloner->CloneType(QT);
-    utils::ReferencesUpdater up(m_Sema, getCurrentScope(), m_DiffReq.Function,
-                                m_DeclReplacements);
-    up.updateType(clonedType);
+    ReferencesUpdater(*this, m_DiffReq.Function, /*IntoDerivative=*/false)
+        .updateType(clonedType);
     return clonedType;
   }
   Expr* VisitorBase::BuildOp(clang::UnaryOperatorKind OpCode, clang::Expr* E,
@@ -943,6 +998,7 @@ namespace clad {
       Loc = m_DiffReq->getLocation();
     CXXScopeSpec SS;
     bool isArrow = Base->getType()->isPointerType();
+    Base = utils::ParenthesizeMemberBase(m_Sema, Base);
     auto ME = m_Sema
                   .ActOnMemberAccessExpr(getCurrentScope(), Base, Loc,
                                          isArrow ? tok::TokenKind::arrow
@@ -1041,9 +1097,18 @@ namespace clad {
     } else {
       if (!argExprs.empty() &&
           FD->getParamDecl(0)->getType()->isPointerType() &&
-          !utils::isArrayOrPointerType(argExprs[0]->getType()))
+          !utils::isArrayOrPointerType(argExprs[0]->getType())) {
+        // A member's derivative takes the object by address, and a temporary
+        // has no address, so store it in a variable first.
+        if (argExprs[0]->isPRValue())
+          argExprs[0] =
+              StoreAndRef(argExprs[0], "_t", /*forceDeclCreation=*/true);
         argExprs[0] = BuildOp(UnaryOperatorKind::UO_AddrOf, argExprs[0]);
-      Expr* exprFunc = BuildDeclRef(const_cast<FunctionDecl*>(FD));
+      }
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      Expr* exprFunc =
+          BuildDeclRef(const_cast<FunctionDecl*>(FD), clad_compat::nullNNS(),
+                       VK_LValue, argExprs);
       call = m_Sema
                  .ActOnCallExpr(
                      getCurrentScope(),
@@ -1116,6 +1181,34 @@ namespace clad {
   Expr* VisitorBase::BuildArrayRefSliceExpr(Expr* Base,
                                             MutableArrayRef<Expr*> Args) {
     return BuildCallExprToMemFn(Base, /*MemberFunctionName=*/"slice", Args);
+  }
+
+  llvm::SmallVector<Expr*, 1> VisitorBase::BuildDerivedPlacementArgs(
+      const CXXNewExpr* CNE, llvm::MutableArrayRef<StmtDiff> argDiffs) {
+    llvm::SmallVector<Expr*, 1> derivedArgs;
+    if (argDiffs.empty())
+      return derivedArgs;
+    auto isStorage = [](const Expr* E) {
+      return E && (E->getType()->isPointerType() ||
+                   (E->getType()->isArrayType() && E->isGLValue()));
+    };
+    // An address first is the storage to reuse, whether the operator is the
+    // reserved `operator new(size_t, void*)` or a class's own, which may take
+    // more arguments. Anything else, such as std::nothrow, is passed as is.
+    if (!isStorage(CNE->getPlacementArg(0)->IgnoreParenCasts())) {
+      for (StmtDiff& argDiff : argDiffs)
+        derivedArgs.push_back(Clone(argDiff.getExpr()));
+      return derivedArgs;
+    }
+    // Its derivative must be an address too: not, say, the zero a global or
+    // an integer converted to a pointer has.
+    Expr* dStorage = argDiffs.front().getExpr_dx();
+    if (isStorage(dStorage)) {
+      derivedArgs.push_back(dStorage);
+      for (StmtDiff& argDiff : argDiffs.drop_front())
+        derivedArgs.push_back(Clone(argDiff.getExpr()));
+    }
+    return derivedArgs;
   }
 
   bool VisitorBase::isCladArrayType(QualType QT) {
@@ -1233,254 +1326,6 @@ namespace clad {
                                /*AddToContext=*/false);
     }
     return newPVD;
-  }
-
-#if CLANG_VERSION_MAJOR >= 17
-  /// Register every (original, clone) VarDecl pair, at any depth.
-  static void
-  registerClonedDecls(const Stmt* Orig, Stmt* Cloned,
-                      std::unordered_map<const VarDecl*, VarDecl*>& Repls) {
-    if (!Orig || !Cloned)
-      return;
-    if (const auto* DS = dyn_cast<DeclStmt>(Orig))
-      if (auto* ClonedDS = dyn_cast<DeclStmt>(Cloned)) {
-        auto O = DS->decl_begin();
-        auto C = ClonedDS->decl_begin();
-        for (; O != DS->decl_end() && C != ClonedDS->decl_end(); ++O, ++C)
-          if (const auto* OVD = dyn_cast<VarDecl>(*O))
-            if (auto* CVD = dyn_cast<VarDecl>(*C))
-              if (OVD != CVD)
-                Repls[OVD] = CVD;
-      }
-    auto O = Orig->child_begin();
-    auto C = Cloned->child_begin();
-    for (; O != Orig->child_end() && C != Cloned->child_end(); ++O, ++C)
-      registerClonedDecls(*O, *C, Repls);
-  }
-#endif // CLANG_VERSION_MAJOR >= 17
-
-#if CLANG_VERSION_MAJOR > 16
-  VisitorBase::LambdaBuilder::LambdaBuilder(VisitorBase& V)
-      : m_V(V), m_DS(m_AttrFactory),
-        m_D(m_DS, clang::ParsedAttributesView::none(),
-            clang::DeclaratorContext::LambdaExpr),
-        m_SaveContext(V.m_Sema.CurContext), m_SaveDerivative(V.m_Derivative),
-        m_SaveFnScope(V.m_DerivativeFnScope) {
-    m_Intro.Default = LCD_None;
-    m_Intro.Range.setBegin(noLoc);
-    m_Intro.Range.setEnd(noLoc);
-  }
-
-  void VisitorBase::LambdaBuilder::cloneCaptures(const LambdaExpr* LE) {
-    m_Intro.Default = LE->getCaptureDefault();
-    for (const clang::LambdaCapture& Cap : LE->explicit_captures())
-      m_Intro.addCapture(Cap.getCaptureKind(), Cap.getLocation(),
-                         Cap.getCapturedVar()->getIdentifier(), /*EllipsisLoc=*/
-                         noLoc, clang::LambdaCaptureInitKind::NoInit,
-                         clang::ExprResult(), clang::ParsedType(),
-                         SourceRange());
-    m_Intro.Range.setBegin(LE->getBeginLoc());
-    m_Intro.Range.setEnd(LE->getEndLoc());
-  }
-
-  void VisitorBase::LambdaBuilder::start(const LambdaExpr* LE,
-                                         QualType CallOpType,
-                                         ParamBuilder BuildParams,
-                                         QualType TrailingReturnType) {
-    DeclContext* DC = LE->getCallOperator()->getDeclContext();
-
-    m_Started = true;
-    m_V.beginScope(Scope::LambdaScope | Scope::DeclScope |
-                   Scope::FunctionDeclarationScope |
-                   Scope::FunctionPrototypeScope);
-    m_V.m_Sema.PushLambdaScope();
-    m_V.m_Sema.ActOnLambdaExpressionAfterIntroducer(m_Intro,
-                                                    m_V.getCurrentScope());
-
-    m_V.beginScope(Scope::FunctionPrototypeScope |
-                   Scope::FunctionDeclarationScope | Scope::DeclScope);
-
-    m_V.m_Sema.ActOnLambdaClosureQualifiers(m_Intro, noLoc);
-
-    sema::LambdaScopeInfo* LSI = m_V.m_Sema.getCurLambda();
-    LSI->CallOperator->setType(CallOpType);
-    m_V.m_Sema.PushDeclContext(m_V.getCurrentScope(), LSI->CallOperator);
-    LSI->Lambda->setDeclContext(DC);
-    m_V.m_Derivative = LSI->CallOperator;
-
-    llvm::SmallVector<ParmVarDecl*, 8> params;
-    BuildParams(params);
-    m_V.m_Derivative->setBody(m_V.MakeCompoundStmt({}));
-
-    m_V.m_Sema.PopDeclContext();
-
-    llvm::SmallVector<DeclaratorChunk::ParamInfo> ParamInfoLambda;
-    for (auto* PVD : params)
-      ParamInfoLambda.emplace_back(PVD->getIdentifier(), PVD->getLocation(),
-                                   PVD, nullptr);
-    // ActOnStartOfLambdaDefinition uses LParenLoc.isValid() to flip
-    // LSI->ExplicitParams; an invalid LParen makes the lambda print without
-    // its parameter list (`[]{...}` instead of `[](T x){...}`).
-    SourceLocation paramListLoc = utils::GetValidSLoc(m_V.m_Sema);
-    ParsedType TrailingReturn;
-    SourceLocation TrailingReturnLoc;
-    if (!TrailingReturnType.isNull()) {
-      TrailingReturn = m_V.m_Sema.CreateParsedType(
-          TrailingReturnType, m_V.m_Context.getTrivialTypeSourceInfo(
-                                  TrailingReturnType, paramListLoc));
-      TrailingReturnLoc = paramListLoc;
-    }
-    m_D.AddTypeInfo(DeclaratorChunk::getFunction(
-                        /*hasProto=*/true,
-                        /*isAmbiguous=*/false,
-                        /*LParenLoc=*/paramListLoc,
-                        /*Params=*/ParamInfoLambda.data(),
-                        /*NumParams=*/ParamInfoLambda.size(),
-                        /*EllipsisLoc=*/SourceLocation(),
-                        /*RParenLoc=*/paramListLoc,
-                        /*RefQualifierIsLValueRef=*/true,
-                        /*RefQualifierLoc=*/SourceLocation(),
-                        /*MutableLoc=*/SourceLocation(),
-                        /*ESpecType=*/EST_None,
-                        /*ESpecRange=*/SourceRange(),
-                        /*Exceptions=*/nullptr,
-                        /*ExceptionRanges=*/nullptr,
-                        /*NumExceptions=*/0,
-                        /*NoexceptExpr=*/nullptr,
-                        /*ExceptionSpecTokens=*/nullptr,
-                        /*DeclsInPrototype=*/{},
-                        /*LocalRangeBegin=*/noLoc,
-                        /*LocalRangeEnd=*/noLoc,
-                        /*Declarator=*/m_D,
-                        /*TrailingReturnType=*/TrailingReturn,
-                        /*TrailingReturnTypeLoc=*/TrailingReturnLoc),
-                    /*EndLoc=*/SourceLocation());
-
-    m_V.m_Sema.ActOnLambdaClosureParameters(m_V.getCurrentScope(),
-                                            ParamInfoLambda);
-
-    m_V.beginScope(Scope::BlockScope | Scope::FnScope | Scope::DeclScope |
-                   Scope::CompoundStmtScope);
-
-    m_V.m_Sema.ActOnStartOfLambdaDefinition(
-        m_Intro, m_D,
-        clad_compat::Sema_ActOnStartOfLambdaDefinition_ScopeOrDeclSpec(
-            m_V.getCurrentScope(), m_DS));
-
-    m_V.m_DerivativeFnScope = m_V.getCurrentScope();
-  }
-
-  Expr* VisitorBase::LambdaBuilder::finish(Stmt* Body) {
-    Expr* lambda =
-        m_V.m_Sema
-            .ActOnLambdaExpr(
-                noLoc,
-                Body /*,*/
-                    CLAD_COMPAT_CLANG17_ActOnLambdaExpr_getCurrentScope_ExtraParam(
-                        m_V))
-            .get();
-    m_V.endScope();
-    m_V.endScope();
-    m_V.endScope();
-    m_Finished = true;
-    return lambda;
-  }
-
-  VisitorBase::LambdaBuilder::~LambdaBuilder() {
-    assert((!m_Started || m_Finished) &&
-           "a started LambdaBuilder must be finished: bailing out in between "
-           "leaves Sema inside a half-built closure");
-  }
-#endif // CLANG_VERSION_MAJOR > 16
-
-  Expr* VisitorBase::buildClonedLambda(const LambdaExpr* LE) {
-    // A primal copy needs a *fresh* closure type; a plain StmtClone reuses the
-    // original closure, so two clones share the operator() body -- both a
-    // one-parent-per-node violation and a node shared with the primal lambda.
-    //
-    // We reproduce only explicit by-copy/by-ref captures of a named variable
-    // (each re-resolves by name against the derivative's in-scope copy). Fall
-    // back to a plain clone for the kinds we do not model -- this-capture,
-    // init-capture, and packs.
-#if CLANG_VERSION_MAJOR < 17
-    // Lambda differentiation is unsupported below clang-17 (Lambdas.C is
-    // UNSUPPORTED there) and the Sema lambda-introduction entry points used
-    // below do not exist yet. Never reached; keep the source compilable.
-    return cast<Expr>(Clone(LE));
-#else
-    for (const clang::LambdaCapture& Cap : LE->explicit_captures())
-      if (!Cap.capturesVariable() ||
-          (Cap.getCaptureKind() != clang::LCK_ByCopy &&
-           Cap.getCaptureKind() != clang::LCK_ByRef))
-        return cast<Expr>(Clone(LE));
-
-    const CXXMethodDecl* CallOp = LE->getCallOperator();
-
-    LambdaBuilder LBuilder(*this);
-    LBuilder.cloneCaptures(LE);
-    LBuilder.start(LE, CallOp->getType(),
-                   [&](llvm::SmallVectorImpl<ParmVarDecl*>& params) {
-                     for (const ParmVarDecl* PVD : CallOp->parameters()) {
-                       IdentifierInfo* II = PVD->getIdentifier();
-                       if (!PVD->getDeclName())
-                         II = CreateUniqueIdentifier("arg");
-                       auto* newPVD =
-                           CloneParmVarDecl(PVD, II, /*pushOnScopeChains=*/true,
-                                            /*cloneDefaultArg=*/false);
-                       // Remap references in the cloned body to the new
-                       // parameters.
-                       m_DeclReplacements[PVD] = newPVD;
-                       params.push_back(newPVD);
-                     }
-                   });
-
-    beginBlock();
-    const auto* Body = cast<CompoundStmt>(CallOp->getBody());
-    for (Stmt* S : Body->body()) {
-      // A nested lambda declaration must itself get a fresh closure (otherwise
-      // the recursive clone would reuse it). Rebuild it here -- its own body is
-      // remapped inside the recursive call -- and record the new variable so
-      // later references in this body are updated to it.
-      if (auto* InnerDS = dyn_cast<DeclStmt>(S))
-        if (InnerDS->isSingleDecl())
-          if (auto* InnerVD = dyn_cast<VarDecl>(InnerDS->getSingleDecl()))
-            if (const Expr* InnerInit = InnerVD->getInit())
-              if (const auto* InnerLE =
-                      dyn_cast<LambdaExpr>(InnerInit->IgnoreImplicit())) {
-                Expr* ClonedInner = buildClonedLambda(InnerLE);
-                QualType AutoTy = m_Context.getAutoDeductType();
-                TypeSourceInfo* TSI =
-                    m_Context.getTrivialTypeSourceInfo(AutoTy);
-                VarDecl* NewInnerVD =
-                    BuildVarDecl(AutoTy, InnerVD->getNameAsString(),
-                                 ClonedInner, InnerVD->isDirectInit(), TSI);
-                m_DeclReplacements[InnerVD] = NewInnerVD;
-                addToCurrentBlock(BuildDeclStmt(NewInnerVD));
-                continue;
-              }
-      // Clone the statement and remap references to the lambda's own
-      // parameters (and rebuilt inner lambdas). ReferencesUpdater only admits
-      // declarations enclosed by the "function" it is given, so key it on the
-      // lambda's call operator rather than m_DiffReq.Function (the outer
-      // function being differentiated), which would reject the lambda locals.
-      Stmt* clonedS = CloneNode(S);
-      // Register before remapping, so references in this statement update too.
-      registerClonedDecls(S, clonedS, m_DeclReplacements);
-      utils::ReferencesUpdater up(m_Sema, getCurrentScope(), CallOp,
-                                  m_DeclReplacements);
-      up.TraverseStmt(clonedS);
-      addToCurrentBlock(clonedS);
-    }
-    return LBuilder.finish(endBlock());
-#endif // CLANG_VERSION_MAJOR < 17
-  }
-
-  QualType VisitorBase::DetermineCladArrayValueType(clang::QualType T) {
-    assert(isCladArrayType(T) && "Not a clad::array or clad::array_ref type");
-    auto specialization =
-        cast<ClassTemplateSpecializationDecl>(T->getAsCXXRecordDecl());
-    auto& TAL = specialization->getTemplateArgs();
-    return TAL.get(0).getAsType();
   }
 
   void VisitorBase::ComputeEffectiveDOperands(StmtDiff& LDiff, StmtDiff& RDiff,
@@ -1718,9 +1563,89 @@ namespace clad {
       diffParams.push_back(VarInfo.param);
     return utils::GetDerivativeType(
         m_Sema, m_DiffReq.Function, m_DiffReq.Mode, diffParams,
-        /*forCustomDerv=*/false,
+        /*forCustomDerv=*/m_DiffReq.takesSelf(),
         /*shouldUseRestoreTracker=*/m_DiffReq.UseRestoreTracker,
         m_DiffReq.EnableErrorEstimation);
+  }
+
+  void VisitorBase::defineDeclaredMemberOutOfLine() {
+    auto* RD = dyn_cast<RecordDecl>(m_Derivative->getDeclContext());
+    if (!RD || RD->isLambda())
+      return;
+    DeclContext::lookup_result R =
+        RD->getPrimaryContext()->lookup(m_Derivative->getDeclName());
+    if (R.empty() || m_Builder.m_Scheduler.getDerivedFns().IsCladDerivative(
+                         dyn_cast<FunctionDecl>(R.front())))
+      return;
+    // Define it at global scope, which encloses the class as the definition
+    // must ([class.mfct]), qualified through the scopes around the class: its
+    // name alone is not found from there.
+    // FIXME: Drop the static specifier for the out-of-line definitions.
+    CXXScopeSpec SS;
+    utils::BuildNNS(m_Sema, RD, SS);
+    m_Derivative->setQualifierInfo(SS.getWithLocInContext(m_Context));
+    m_Derivative->setLexicalDeclContext(m_Context.getTranslationUnitDecl());
+  }
+
+  void
+  VisitorBase::PrependSelfParam(llvm::SmallVectorImpl<ParmVarDecl*>& params) {
+    if (!m_DiffReq.takesSelf())
+      return;
+    const auto* FnType = cast<FunctionProtoType>(m_Derivative->getType());
+    ParmVarDecl* Self = utils::BuildParmVarDecl(m_Sema, m_Derivative,
+                                                CreateUniqueIdentifier("self"),
+                                                FnType->getParamType(0));
+    m_Sema.PushOnScopeChains(Self, getCurrentScope(), /*AddToContext=*/false);
+    params.insert(params.begin(), Self);
+  }
+
+  ParmVarDecl* VisitorBase::getSelf() const {
+    // Valid once the derivative's parameters exist.
+    return utils::GetSelfParam(m_Derivative, m_DiffReq.Function);
+  }
+
+  Expr* VisitorBase::BuildSelfRef() {
+    return m_Sema.DefaultLvalueConversion(BuildDeclRef(getSelf())).get();
+  }
+
+  unsigned VisitorBase::getNumTemplateTags() {
+    if (!utils::TakesTemplateTags(m_DiffReq.Mode))
+      return 0;
+    llvm::SmallVector<QualType, 2> Tags;
+    utils::GetTemplateTagTypes(m_Sema, m_DiffReq.Function, Tags);
+    return Tags.size();
+  }
+
+  void VisitorBase::PrependTemplateTagParams(
+      llvm::SmallVectorImpl<ParmVarDecl*>& params) {
+    // Without its tag, the derivative would be one function for every such
+    // argument, as derivatives of specializations were before tags.
+    llvm::SmallVector<QualType, 2> Unused;
+    if (utils::TakesTemplateTags(m_DiffReq.Mode) &&
+        !utils::GetTemplateTagTypes(m_Sema, m_DiffReq.Function, Unused))
+      diag(DiagnosticsEngine::Error, m_DiffReq->getLocation(),
+           "differentiating a call to a specialization by a template template "
+           "argument is not supported yet");
+    const auto* FnType = cast<FunctionProtoType>(m_Derivative->getType());
+    // The tags come right after `self`, if there is one.
+    unsigned First = m_DiffReq.takesSelf() ? 1 : 0;
+    llvm::SmallVector<ParmVarDecl*, 2> Tags;
+    for (unsigned I = 0, N = getNumTemplateTags(); I < N; ++I)
+      Tags.push_back(utils::BuildParmVarDecl(m_Sema, m_Derivative,
+                                             &m_Context.Idents.get(""),
+                                             FnType->getParamType(First + I)));
+    params.insert(params.begin(), Tags.begin(), Tags.end());
+  }
+
+  void VisitorBase::InsertTemplateTagArgs(const FunctionDecl* Callee,
+                                          llvm::SmallVectorImpl<Expr*>& Args,
+                                          unsigned Pos) {
+    llvm::SmallVector<QualType, 2> Tags;
+    utils::GetTemplateTagTypes(m_Sema, Callee, Tags);
+    llvm::SmallVector<Expr*, 2> TagArgs;
+    for (QualType T : Tags)
+      TagArgs.push_back(utils::BuildDefaultConstructExpr(m_Sema, T));
+    Args.insert(Args.begin() + Pos, TagArgs.begin(), TagArgs.end());
   }
 
   FunctionDecl* VisitorBase::FindDerivedFunction(DiffRequest& request) {
@@ -1810,140 +1735,6 @@ namespace clad {
       OS << "Last forward statement ";
       m_Blocks.back().back()->printPretty(OS, /*Helper=*/nullptr, P);
     }
-  }
-
-  clang::VarDecl*
-  VisitorBase::getEnclosingCaptureClone(const clang::VarDecl* capVD) {
-    // A lambda captures a local of the function being differentiated, and
-    // every one of those is cloned before the lambda is reached.
-    auto it = m_DeclReplacements.find(capVD);
-    bool cloned = it != m_DeclReplacements.end() && it->second;
-    assert(cloned && "a captured variable has no clone in the derivative");
-    // Unreachable once the assert holds; a release build binds the variable
-    // itself rather than nothing.
-    return cloned ? it->second
-                  : const_cast<VarDecl*>(capVD); // NOLINT(*-const-cast)
-  }
-
-  const FieldDecl* VisitorBase::getCaptureField(const LambdaExpr* LE,
-                                                const VarDecl* capVD) {
-    // The closure has one field per capture, in capture order -- what
-    // getCaptureFields walks too, with a map keyed by VarDecl before clang 16.
-    auto Field = LE->getLambdaClass()->field_begin();
-    for (const LambdaCapture& Cap : LE->captures()) {
-      if (Cap.capturesVariable() && Cap.getCapturedVar() == capVD)
-        return *Field;
-      ++Field;
-    }
-    return nullptr;
-  }
-
-  Expr* VisitorBase::getLambdaDerivative(const VarDecl* VD) {
-    auto clone = m_DeclReplacements.find(VD);
-    if (clone == m_DeclReplacements.end())
-      return nullptr;
-    auto derived = m_Variables.find(clone->second);
-    return derived == m_Variables.end() ? nullptr
-                                        : buildAdjoint(derived->second);
-  }
-
-  std::pair<clang::Expr*, clang::Expr*> VisitorBase::getCaptureValueAndAdjoint(
-      const clang::LambdaExpr* LE, const clang::VarDecl* capVD, bool isByCopy) {
-    // A by-copy capture reads the snapshot taken where its lambda is created.
-    auto snapIt =
-        isByCopy ? m_LambdaCaptureSnapshots.find(getCaptureField(LE, capVD))
-                 : m_LambdaCaptureSnapshots.end();
-    if (snapIt != m_LambdaCaptureSnapshots.end()) {
-      VarDecl* snap = snapIt->second;
-      auto dit = m_Variables.find(snap);
-      assert(dit != m_Variables.end() && "snapshot adjoint must exist");
-      return {BuildDeclRef(snap), buildAdjoint(dit->second)};
-    }
-    VarDecl* encVD = getEnclosingCaptureClone(capVD);
-    auto it = m_Variables.find(encVD);
-    assert(it != m_Variables.end() &&
-           "captured variable has no tracked adjoint");
-    return {BuildDeclRef(encVD), buildAdjoint(it->second)};
-  }
-
-  static bool writesToAnyOf(const Stmt* S,
-                            const llvm::SmallPtrSetImpl<const VarDecl*>& Vars) {
-    auto isTarget = [&](const Expr* E) {
-      const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
-      const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-      return VD && Vars.contains(VD);
-    };
-    if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
-      if (BO->isAssignmentOp() && isTarget(BO->getLHS()))
-        return true;
-    } else if (const auto* UO = dyn_cast<UnaryOperator>(S)) {
-      if (UO->isIncrementDecrementOp() && isTarget(UO->getSubExpr()))
-        return true;
-    }
-    // A child may be absent, an omitted part of the statement.
-    for (const Stmt* Child : S->children())
-      if (Child && writesToAnyOf(Child, Vars))
-        return true;
-    return false;
-  }
-
-  /// Whether \p Target is inside a loop of \p S. A lambda's body starts afresh:
-  /// a loop around the lambda runs the lambda, not the statements inside it.
-  static bool isInsideLoop(const Stmt* S, const Stmt* Target, bool InLoop) {
-    if (S == Target)
-      return InLoop;
-    bool Loop = !isa<LambdaExpr>(S) &&
-                (InLoop || isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt>(S));
-    return llvm::any_of(S->children(), [&](const Stmt* Child) {
-      return Child && isInsideLoop(Child, Target, Loop);
-    });
-  }
-
-  bool VisitorBase::diagnoseUnsupportedLambda(const clang::LambdaExpr* LE) {
-    const CXXMethodDecl* CallOp = LE->getCallOperator();
-    if (!CallOp)
-      return false;
-    // The function, or the lambda, LE is written in.
-    const auto* Enclosing =
-        cast<FunctionDecl>(LE->getLambdaClass()->getDeclContext());
-    for (const LambdaCapture& Cap : LE->captures())
-      if (!Cap.capturesVariable()) {
-        diag(DiagnosticsEngine::Error, Cap.getLocation(),
-             "differentiation of a lambda that captures %select{'this'|a "
-             "variable-length array}0 is not supported yet")
-            << !Cap.capturesThis();
-        return true;
-      }
-    if (LE->capture_size() && m_DiffReq.Mode == DiffMode::vector_forward_mode) {
-      diag(DiagnosticsEngine::Error, CallOp->getLocation(),
-           "vector-mode differentiation of a lambda with captures is not "
-           "supported yet");
-      return true;
-    }
-    if (LE->capture_size() &&
-        isInsideLoop(Enclosing->getBody(), LE, /*InLoop=*/false)) {
-      diag(DiagnosticsEngine::Error, CallOp->getLocation(),
-           "differentiation of a lambda with captures created inside a loop is "
-           "not supported yet");
-      return true;
-    }
-    if (!CallOp->isConst()) {
-      diag(DiagnosticsEngine::Error, CallOp->getLocation(),
-           "differentiation of a mutable lambda is not supported: its captures "
-           "change between calls");
-      return true;
-    }
-    llvm::SmallPtrSet<const VarDecl*, 4> ByRef;
-    for (const LambdaCapture& Cap : LE->captures())
-      if (Cap.capturesVariable() && Cap.getCaptureKind() == LCK_ByRef)
-        ByRef.insert(cast<VarDecl>(Cap.getCapturedVar()));
-    if (!ByRef.empty() && writesToAnyOf(CallOp->getBody(), ByRef)) {
-      diag(DiagnosticsEngine::Error, CallOp->getLocation(),
-           "differentiation of a lambda that assigns to a by-reference capture "
-           "is not supported");
-      return true;
-    }
-    return false;
   }
 
 } // end namespace clad

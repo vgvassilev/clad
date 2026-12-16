@@ -13,6 +13,7 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/Stmt.h"
+#include "clang/Basic/LLVM.h"
 #include "clang/Sema/Lookup.h"
 
 #include "llvm/ADT/DenseMap.h"
@@ -216,9 +217,45 @@ DEFINE_CREATE_EXPR(CXXFunctionalCastExpr,
 DEFINE_CREATE_EXPR(ExprWithCleanups, (Ctx, Clone(Node->getSubExpr()),
                                       Node->cleanupsHaveSideEffects(), {}))
 
-DEFINE_CREATE_EXPR(ConstantExpr, (Ctx, Clone(Node->getSubExpr()),
-                                  Node->getResultStorageKind(),
-                                  Node->isImmediateInvocation()))
+Stmt* StmtClone::VisitConstantExpr(ConstantExpr* Node) {
+  ConstantExpr* result = ConstantExpr::Create(Ctx, Clone(Node->getSubExpr()),
+                                              Node->getResultStorageKind(),
+                                              Node->isImmediateInvocation());
+  // The value is what codegen emits for an immediate invocation: without it,
+  // a call to a consteval function is emitted as a call at run time, which
+  // has no definition to link against.
+  if (Node->hasAPValueResult())
+    result->SetResult(Node->getAPValueResult(), Ctx);
+  clad_compat::ExprSetDeps(result, Node);
+  return result;
+}
+
+Stmt* StmtClone::VisitCXXNewExpr(CXXNewExpr* Node) {
+  llvm::SmallVector<Expr*, 2> placementArgs;
+  for (Expr* arg : Node->placement_arguments())
+    placementArgs.push_back(Clone(arg));
+  clad_compat::llvm_Optional<Expr*> arraySize;
+  const CXXNewExpr* constNode = Node;
+  if (Node->isArray())
+    arraySize =
+        Clone(clad_compat::ArraySize_GetValue(constNode->getArraySize()));
+  Expr* init = Clone(Node->getInitializer());
+  // Sema reads `()` from an empty parenthesized list, not from the
+  // ImplicitValueInitExpr it turns that into.
+  if (llvm::isa_and_nonnull<ImplicitValueInitExpr>(init))
+    init = m_Sema
+               .ActOnParenListExpr(Node->getDirectInitRange().getBegin(),
+                                   Node->getDirectInitRange().getEnd(), {})
+               .get();
+  // The node keeps no location for the placement parentheses.
+  SourceLocation L = Node->getBeginLoc();
+  return m_Sema
+      .BuildCXXNew(Node->getSourceRange(), Node->isGlobalNew(), L,
+                   placementArgs, L, Node->getTypeIdParens(),
+                   Node->getAllocatedType(), Node->getAllocatedTypeSourceInfo(),
+                   arraySize, Node->getDirectInitRange(), init)
+      .get();
+}
 
 Stmt* StmtClone::VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr* Node) {
   // Clone the arguments so the copy does not share them with the source.
@@ -544,6 +581,14 @@ Stmt* StmtClone::VisitUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr* Node) {
       CloneType(Node->getType()), Node->getOperatorLoc(), Node->getRParenLoc());
 }
 
+Stmt* StmtClone::VisitTypeTraitExpr(TypeTraitExpr* Node) {
+  // The arguments are types; Sema evaluates the trait on them again.
+  return m_Sema
+      .BuildTypeTrait(Node->getTrait(), Node->getBeginLoc(), Node->getArgs(),
+                      Node->getEndLoc())
+      .get();
+}
+
 Stmt* StmtClone::VisitCallExpr(CallExpr* Node) {
   llvm::SmallVector<Expr*, 4> clonedArgs;
   for (Expr* arg : Node->arguments())
@@ -691,8 +736,6 @@ DEFINE_CLONE_STMT(CXXCatchStmt, (Node->getCatchLoc(),
                                  CloneDeclOrNull(Node->getExceptionDecl()),
                                  Clone(Node->getHandlerBlock())))
 
-DEFINE_CLONE_STMT(ValueStmt, (Node->getStmtClass()))
-
 Stmt* StmtClone::VisitCXXTryStmt(CXXTryStmt* Node) {
   llvm::SmallVector<Stmt*, 4> CatchStmts(std::max(1u, Node->getNumHandlers()));
   for (unsigned i = 0, e = Node->getNumHandlers(); i < e; ++i)
@@ -739,7 +782,7 @@ Decl* StmtClone::CloneDecl(Decl* Node)  {
     return cloned_Decl;
   }
   // An alias declares no storage and holds no initializer to remap, so a
-  // re-declaration of the same written type is a complete copy.
+  // re-declaration of the same type is a complete copy.
   if (auto* TND = dyn_cast<TypedefNameDecl>(Node))
     return utils::BuildTypedefNameDecl(Ctx, TND->getDeclContext(),
                                        TND->getBeginLoc(), TND->getLocation(),
@@ -781,76 +824,12 @@ Stmt* StmtClone::VisitStmt(Stmt* Node) {
   return new (Ctx) NullStmt(Node->getBeginLoc());
 }
 
-ReferencesUpdater::ReferencesUpdater(
-    Sema& SemaRef, Scope* S, const FunctionDecl* FD,
-    const std::unordered_map<const clang::VarDecl*, clang::VarDecl*>&
-        DeclReplacements)
-    : m_Sema(SemaRef), m_CurScope(S), m_Function(FD),
-      m_DeclReplacements(DeclReplacements) {}
-
-bool ReferencesUpdater::VisitDeclRefExpr(DeclRefExpr* DRE) {
-  // We should only update references of the declarations that were inside
-  // the original function declaration context.
-  // Original function = function that we are currently differentiating.
-  auto* Ctx = DRE->getDecl()->getDeclContext();
-  // Skip the synthetic capture scope (e.g. OpenMP)
-  while (isa<CapturedDecl>(Ctx))
-    Ctx = Ctx->getParent();
-  if (!Ctx->Encloses(m_Function))
-    return true;
-
-  // Replace the declaration if it is present in `m_DeclReplacements`.
-  if (VarDecl* VD = dyn_cast<VarDecl>(DRE->getDecl())) {
-    auto it = m_DeclReplacements.find(VD);
-    if (it != std::end(m_DeclReplacements)) {
-      DRE->setDecl(it->second);
-      DRE->getDecl()->setReferenced();
-      DRE->getDecl()->setIsUsed();
-      QualType NonRefQT = it->second->getType().getNonReferenceType();
-      if (NonRefQT != DRE->getType())
-        DRE->setType(NonRefQT);
-    }
-  }
-
-  DeclarationNameInfo DNI = DRE->getNameInfo();
-
-  LookupResult R(m_Sema, DNI, Sema::LookupOrdinaryName);
-  m_Sema.LookupName(R, m_CurScope, /*allowBuiltinCreation*/ false);
-
-  if (R.empty())
-    return true;  // Nothing to update.
-
-  // FIXME: Handle the case when there are overloads found. Update
-  // it with the best match.
-  //
-  // FIXME: This is the right way to go in principle, however there is no
-  // properly built decl context.
-  // m_Sema.MarkDeclRefReferenced(clonedDRE);
-  if (!R.isSingleResult())
-    return true;
-
-  if (ValueDecl* VD = dyn_cast<ValueDecl>(R.getFoundDecl())) {
-    DRE->setDecl(VD);
-    VD->setReferenced();
-    VD->setIsUsed();
-    m_Sema.MarkDeclarationsReferencedInExpr(DRE);
-  }
-  updateType(DRE->getType());
-  return true;
-}
-
-bool ReferencesUpdater::VisitStmt(clang::Stmt* S) {
-  if (auto* E = dyn_cast<Expr>(S))
-    updateType(E->getType());
-  return true;
-}
-
-void ReferencesUpdater::updateType(QualType QT) {
-  if (const auto* varArrType = dyn_cast<VariableArrayType>(QT))
-    TraverseStmt(varArrType->getSizeExpr());
-}
-
 QualType StmtClone::CloneType(const clang::QualType T) {
+  if (const auto* DT = dyn_cast<DecltypeType>(T.getTypePtr()))
+    return Ctx.getQualifiedType(
+        Ctx.getDecltypeType(Clone(DT->getUnderlyingExpr()),
+                            DT->getUnderlyingType()),
+        T.getLocalQualifiers());
   if (const auto* varArrType =
           dyn_cast<clang::VariableArrayType>(T.getTypePtr())) {
     auto elemType = varArrType->getElementType();

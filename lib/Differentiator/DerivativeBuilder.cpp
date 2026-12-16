@@ -64,12 +64,11 @@ using namespace clang;
 
 namespace clad {
 
-DerivativeBuilder::DerivativeBuilder(clang::Sema& S, plugin::CladPlugin& P,
-                                     DiffScheduler& Scheduler)
+DerivativeBuilder::DerivativeBuilder(clang::Sema& S, DiffScheduler& Scheduler)
     : m_Sema(S), m_GeneratedCode(std::make_unique<GeneratedCode>(S)),
-      m_CladPlugin(P), m_Context(S.getASTContext()), m_Scheduler(Scheduler),
+      m_Context(S.getASTContext()), m_Scheduler(Scheduler),
       m_NodeCloner(new utils::StmtClone(m_Sema, m_Context)),
-      m_BuiltinDerivativesNSD(nullptr), m_NumericalDiffNSD(nullptr) {}
+      m_BuiltinDerivativesNSD(nullptr) {}
 
 DerivativeBuilder::~DerivativeBuilder() {}
 
@@ -91,9 +90,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     // should follow closer what clang does, namely building a
     // FunctionTemplateDecl and then we should instantiate it with the
     // particular template parameters.
-    if (R.DerivedFDPrototypes.size() >= R.CurrentDerivativeOrder)
-      Previous.addDecl(R.DerivedFDPrototypes[R.CurrentDerivativeOrder - 1]);
-    else if (R.Function && !R.Function->getPrimaryTemplate())
+    if (R.Function && !R.Function->getPrimaryTemplate())
       S.LookupQualifiedName(Previous, dFD->getParent());
 
     // Derivatives are declared inline, but a hand-written custom derivative may
@@ -123,18 +120,13 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     // function implementation that does not rely on accessing private data from
     // the class.
     bool IsBrokenDecl = isa<RecordDecl>(DC);
-    if (!IsBrokenDecl) {
+    if (!IsBrokenDecl)
       S.CheckFunctionDeclaration(
           /*Scope=*/nullptr, dFD, Previous,
           /*IsMemberSpecialization=*/
           false
           /*DeclIsDefn*/
           CLAD_COMPAT_CheckFunctionDeclaration_DeclIsDefn_ExtraParam(dFD));
-    } else if (R.DerivedFDPrototypes.size() >= R.CurrentDerivativeOrder) {
-      // Size >= current derivative order means that there exists a declaration
-      // or prototype for the currently derived function.
-      dFD->setPreviousDecl(R.DerivedFDPrototypes[R.CurrentDerivativeOrder - 1]);
-    }
   } else if (auto* dVD = dyn_cast<VarDecl>(D))
     // Add the identifier to the scope and IdResolver
     S.PushOnScopeChains(dVD, S.TUScope, /*AddToContext*/ false);
@@ -161,7 +153,10 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
     // this clone -- the returned handle pops exactly that many.
     unsigned NamespaceCount = 0;
     TypeSourceInfo* TSI = m_Context.getTrivialTypeSourceInfo(functionType);
-    if (isa<CXXMethodDecl>(FD)) {
+    // A derivative of a member function is a member only if the class
+    // declares it; otherwise it is a free function declared outside the
+    // class.
+    if (isa<CXXMethodDecl>(FD) && isa<CXXRecordDecl>(DC)) {
       CXXRecordDecl* CXXRD = cast<CXXRecordDecl>(DC);
       // For constructor derivatives, `this` object is not provided.
       // Therefore, we need to make the derivative static.
@@ -193,7 +188,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
           /*isInlineSpecified=*/true, FD->hasWrittenPrototype(),
           FD->getConstexprKind(), TrailingRequiresClause);
 
-      returnedFD->setAccess(FD->getAccess());
+      returnedFD->setAccess(isa<CXXMethodDecl>(FD) ? AS_none : FD->getAccess());
     }
 
     for (const FunctionDecl* NFD : FD->redecls()) {
@@ -201,9 +196,12 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
         // We only need the keywords final and override in the tag declaration.
         if (isa<OverrideAttr>(Attr) || isa<FinalAttr>(Attr))
           continue;
-        // [[nodiscard]] describes the primal's result. Clad emits a pullback
-        // call as a statement and drops one whose result Sema calls unused.
-        if (isa<WarnUnusedResultAttr>(Attr))
+        // These describe the primal's result, not the derivative's. Clad emits
+        // a pullback call as a statement and drops one whose result Sema
+        // calls unused, as for [[nodiscard]]; and a pure or const pullback
+        // could be dropped by the optimizer, though it writes its adjoints.
+        if (isa<WarnUnusedResultAttr>(Attr) || isa<PureAttr>(Attr) ||
+            isa<ConstAttr>(Attr))
           continue;
         if (!hasAttribute(returnedFD, Attr->getKind()))
           returnedFD->addAttr(Attr->clone(m_Context));
@@ -291,7 +289,6 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
         m_BuiltinDerivativesNSD = NSD;
       }
     } else {
-      NSD = m_NumericalDiffNSD;
       namespaceID = "numerical_diff";
     }
     if (!NSD) {
@@ -386,6 +383,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
           UnqualifiedId Member;
           Member.setIdentifier(&m_Context.Idents.get(Name), Loc);
           bool isArrow = Base->getType()->isPointerType();
+          Base = utils::ParenthesizeMemberBase(m_Sema, Base);
           // FIXME: update SS here?
           auto* ME =
               m_Sema
@@ -427,53 +425,6 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
           m_Scheduler.getDerivedFns().AddToCustomDerivativeSet(FD);
     }
     return OverloadedFn;
-  }
-
-  clang::FunctionDecl*
-  DerivativeBuilder::HandleNestedDiffRequest(DiffRequest& request) {
-    bool alreadyDerived = true;
-    request.UpdateDiffParamsInfo(m_Sema);
-    // Plan this lazily-scheduled request statically, so it carries the planning
-    // info (currently the early-return flag) the static TU walk never produced.
-    m_Scheduler.Plan(request);
-    FunctionDecl* derivative = this->FindDerivedFunction(request);
-    if (!derivative) {
-      alreadyDerived = false;
-      // FIXME: Our analyses are closely tied to the DiffPlanner. The varied
-      // and useful analyses have to be run eagerly by the planner and it does
-      // not do so for dynamically scheduled requests, so they stay off. TBR
-      // runs lazily and only needs an m_AnalysisDC, which PlanNestedRequest
-      // above builds; keep it whenever we got one.
-      request.EnableTBRAnalysis =
-          request.EnableTBRAnalysis && request.m_AnalysisDC != nullptr;
-      request.EnableVariedAnalysis = false;
-      request.EnableUsefulAnalysis = false;
-
-      {
-        // Store and restore the original function and its order.
-        llvm::SaveAndRestore<const FunctionDecl*> origFn(request.Function);
-        llvm::SaveAndRestore<unsigned> origFnOrder(
-            request.CurrentDerivativeOrder);
-        // Derive declaration of the the forward mode derivative.
-        request.DeclarationOnly = true;
-        derivative = plugin::ProcessDiffRequest(m_CladPlugin, request);
-      }
-      request.UpdateDiffParamsInfo(m_Sema);
-
-      // It is possible that user has provided a custom derivative for the
-      // derivative function. In that case, we should not derive the definition
-      // again.
-      if (derivative &&
-          (derivative->isDefined() ||
-           m_Scheduler.getDerivedFns().IsCustomDerivative(derivative)))
-        alreadyDerived = true;
-
-      // Add the request to derive the definition of the forward mode derivative
-      // to the schedule.
-      request.DeclarationOnly = false;
-    }
-    this->AddEdgeToGraph(request, alreadyDerived);
-    return derivative;
   }
 
   void DerivativeBuilder::diagnoseUndefinedFunction(const FunctionDecl* FD,
@@ -752,8 +703,7 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
       // The request represents a global variable, construct the adjoint and
       // register it.
       QualType type = VD->getType();
-      // add namespace specifier in variable declaration if needed.
-      type = utils::AddNamespaceSpecifier(m_Sema, m_Context, type);
+      type = utils::makeTypeReadable(m_Sema, type);
       IdentifierInfo* II = &m_Context.Idents.get("_d_" + VD->getNameAsString());
       auto* DC = const_cast<DeclContext*>(VD->getDeclContext());
       auto* VDDiff =
@@ -976,8 +926,4 @@ static void registerDerivative(Decl* D, Sema& S, const DiffRequest& R) {
         << request.Function << Flag << Taken;
   }
 
-  void DerivativeBuilder::AddEdgeToGraph(const DiffRequest& request,
-                                         bool alreadyDerived /*=false*/) {
-    m_Scheduler.getGraph().addEdgeToCurrentNode(request, alreadyDerived);
-  }
   } // end namespace clad

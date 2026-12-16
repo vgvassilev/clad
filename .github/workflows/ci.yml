@@ -161,14 +161,9 @@ jobs:
           - { name: ubu24-clang20-runtime23, os: ubuntu-24.04, compiler: clang-20, clang-runtime: '23', use-recipe: 'true' }
           - { name: ubu24-clang22-runtime23-asan, os: ubuntu-24.04, compiler: clang-22, clang-runtime: '23', flavor: asan, extra_cmake_options: '-DLLVM_USE_SANITIZER=Address' }
           # --- MACOS: Last 5 Runtimes (19-23) ---
-          # macOS ARM (standard) throughout, with one runtime on Intel for
-          # x86 sanity. brew has llvm@19 through llvm@22 but no llvm@23, so
-          # that row takes the published llvm-release cell instead. On Intel,
-          # where Homebrew has no bottles left to upgrade to, setup-llvm uses
-          # what the image carries rather than install: llvm@20 on
-          # macos-26-intel, the newest of them.
+          # macOS ARM (standard) throughout brew has llvm@19 through llvm@22 but no llvm@23, so
+          # that row takes the published llvm-release cell instead.
           - { name: osx-arm-runtime19, os: macos-26, compiler: clang, clang-runtime: '19' }
-          - { name: osx-intel-runtime20, os: macos-26-intel, compiler: clang, clang-runtime: '20' }
           - { name: osx-arm-runtime21, os: macos-26, compiler: clang, clang-runtime: '21' }
           - { name: osx-arm-runtime22, os: macos-26, compiler: clang, clang-runtime: '22' }
           - { name: osx-arm-runtime23, os: macos-26, compiler: clang, clang-runtime: '23', use-recipe: 'true' }
@@ -295,6 +290,19 @@ jobs:
                 ncpus="$capped"
               fi
             fi
+          fi
+          # Memory runs out before CPUs do: compiling ReverseModeVisitor.cpp or
+          # CladUtils.cpp takes about 1.6 GiB. A self-hosted machine runs
+          # more than one job, so count what is free when this one starts.
+          # Two builds at -j$(nproc) on the dell had the kernel kill gcc on
+          # 2a2c524c.
+          avail_kb=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
+          bymem=$(( avail_kb / (2 * 1024 * 1024) ))
+          if [[ "$bymem" -lt 1 ]]; then
+            bymem=1
+          fi
+          if [[ "$bymem" -lt "$ncpus" ]]; then
+            ncpus="$bymem"
           fi
         fi
         echo "ncpus=$ncpus" >> $GITHUB_ENV
@@ -552,7 +560,7 @@ jobs:
 
         cmake --build . -- -j${{ env.ncpus }}
     - name: Check the touched tests against the baseline
-      if: ${{ always() && runner.os != 'windows' && env.observes_check == '1' }}
+      if: ${{ !cancelled() && runner.os != 'windows' && env.observes_check == '1' }}
       uses: ./.github/actions/observes-change
       with:
         mode: check
@@ -955,7 +963,7 @@ jobs:
     # A miss is silent: the row still passes, only slowly. Say what happened
     # so a configure that stops matching the producer is visible.
     - name: Report what the cache did
-      if: always()
+      if: ${{ !cancelled() }}
       run: ccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
 
   # clad standalone against an LLVM build tree with a multi-config generator,
@@ -1079,6 +1087,28 @@ jobs:
               });
           }
 
+  # Auto-merge waits only for the checks that are required, and the rows of
+  # the matrix cannot be: their names change with the matrix. #2515 merged
+  # with six rows red. This job is the one check that stands for all of them;
+  # make `Builds pass` required instead of naming rows. A row that was
+  # skipped -- a change to docs only, a dell that did not wake up -- does not
+  # count against it. The post-merge gates are left out: they report after
+  # the merge, through post-merge-report.
+  builds-pass:
+    name: Builds pass
+    # always(), not !cancelled(): a required check that is skipped counts as
+    # passed, so a cancelled run must still report here, and fail.
+    if: ${{ always() }}
+    needs: [build, build-selfhost, build-in-tree, build-multiconfig, build-wasm]
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Decide
+      if: ${{ contains(needs.*.result, 'failure')
+          || contains(needs.*.result, 'cancelled') }}
+      run: |
+        echo "::error::a build row failed or was cancelled"
+        exit 1
+
   observes-change:
     name: Tests observe the change
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -1107,7 +1137,7 @@ jobs:
     # is never the only one to fail across many changes is a candidate for
     # merging, which is a claim about defects caught rather than lines run.
     - name: Upload the summary record
-      if: ${{ always() }}
+      if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: observes-change-summary
@@ -1118,22 +1148,33 @@ jobs:
     needs: rebuild-needed
     if: ${{ !cancelled() && needs.rebuild-needed.outputs.value != 'false' }}
     timeout-minutes: 30
-    name: ubu24-emscr-runtime22
+    name: ubu24-emscr-runtime23
     runs-on: ubuntu-24.04
+    env:
+      EM_VERSION: 6.0.8
+      EM_CACHE_FOLDER: 'emsdk-cache'
     steps:
     - uses: actions/checkout@v7
 
-    - name: Setup emsdk
-      uses: emscripten-core/setup-emsdk@v16
+
+    - name: Setup cache
+      id: cache-system-libraries
+      uses: actions/cache@v6
       with:
-        # The emsdk pin must match the llvm-wasm cell.
-        version: '4.0.9'
+        path: ${{env.EM_CACHE_FOLDER}}
+        key: ${{env.EM_VERSION}}-${{ matrix.os }}
+
+    - uses: emscripten-core/setup-emsdk@v16
+      with:
+        version: ${{env.EM_VERSION}}
+        actions-cache-folder: ${{env.EM_CACHE_FOLDER}}
+        cache-key: ${{env.EM_VERSION}}-${{ matrix.os }}
 
     - name: Setup LLVM/Clang/LLD built for wasm
       uses: compiler-research/ci-workflows/actions/setup-recipe@main
       with:
         recipe: llvm-wasm
-        version: '22'
+        version: 23-emsdk${{env.EM_VERSION}}
         os: ubuntu-24.04
         arch: x86_64
 
@@ -1144,20 +1185,7 @@ jobs:
     # exactly this.
     - name: Build clad-tblgen for the host
       run: |
-        # Any native LLVM with a TableGen library will do, and it need not be
-        # the one clad is built against: the tool renders the same tables
-        # whichever major it was compiled with. Take whatever the image
-        # already carries rather than pinning a version that may not be there.
-        for v in 20 19 18 17 16; do
-          if [ -d "/usr/lib/llvm-$v/lib/cmake/llvm" ]; then
-            NATIVE_LLVM="/usr/lib/llvm-$v"; break
-          fi
-        done
-        if [ -z "$NATIVE_LLVM" ]; then
-          sudo apt-get update
-          sudo apt-get install -y llvm-18-dev
-          NATIVE_LLVM=/usr/lib/llvm-18
-        fi
+        export NATIVE_LLVM_BUILD_DIR="$(pwd)/install/native_build"
         echo "Rendering the tables with $NATIVE_LLVM"
         cmake -S "$GITHUB_WORKSPACE/utils/clad-tblgen" -B tblgen-native \
           -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$NATIVE_LLVM/lib/cmake/llvm"

@@ -1,7 +1,11 @@
 #ifndef CLAD_DIFFERENTIATOR_CLADINVOCATIONVISITOR_H
 #define CLAD_DIFFERENTIATOR_CLADINVOCATIONVISITOR_H
 
+#include "clang/AST/Decl.h"
+#include "clang/AST/DeclCXX.h"
+#include "clang/AST/Expr.h"
 #include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/AST/TypeLoc.h"
 
 namespace clang {
 class CallExpr;
@@ -49,6 +53,24 @@ public:
   bool VisitCallExpr(clang::CallExpr* E);
   bool TraverseCUDAKernelCallExpr(clang::CUDAKernelCallExpr* KCE);
   [[nodiscard]] bool shouldVisitImplicitCode() const { return true; }
+
+  /// The variable a binding of a tuple-like type refers to is initialized
+  /// with a call to get: plan its calls, which only newer clang traverses
+  /// as implicit code.
+  bool TraverseBindingDecl(clang::BindingDecl* BD) {
+    if (clang::VarDecl* Holding = BD->getHoldingVar())
+      return TraverseDecl(Holding);
+    return true;
+  }
+  /// The operand of `decltype` or `sizeof` is never evaluated, so it needs
+  /// no derivative. clang-22 added a trailing bool (TraverseQualifier) to
+  /// TraverseDecltypeTypeLoc; a defaulted parameter matches both calls.
+  bool TraverseDecltypeTypeLoc(clang::DecltypeTypeLoc, bool = false) {
+    return true;
+  }
+  bool TraverseUnaryExprOrTypeTraitExpr(clang::UnaryExprOrTypeTraitExpr*) {
+    return true;
+  }
 
 private:
   bool PrepareRequest(DiffRequest& Request, clang::CallExpr* E,

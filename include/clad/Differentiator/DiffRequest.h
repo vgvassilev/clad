@@ -13,6 +13,8 @@
 #include "clang/Basic/SourceLocation.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Casting.h"
@@ -24,6 +26,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -35,6 +38,7 @@ class CompilerInstance;
 class Expr;
 class ForStmt;
 class FunctionDecl;
+class LambdaExpr;
 class ParmVarDecl;
 class Sema;
 class Type;
@@ -56,6 +60,9 @@ struct WrittenExtent;
 
 using ParamSet = std::set<const clang::ParmVarDecl*>;
 using ParamInfo = std::map<const clang::FunctionDecl*, ParamSet>;
+
+/// Where each `#pragma clad checkpoint loop` is.
+using CheckpointPragmas = std::set<clang::SourceLocation>;
 
 /// A read-only, AD-oriented view over the primal being differentiated: it
 /// wraps the primal FunctionDecl and surfaces the AD-relevant facts the
@@ -106,9 +113,9 @@ struct DiffRequest {
     [[nodiscard]] clang::Expr* memsetByteSize() const {
       switch (m_Kind) {
       case Kind::Malloc:
-        return m_Call->getArg(/*Arg=*/0);
+        return m_Call->getArg(0);
       case Kind::Realloc:
-        return m_Call->getArg(/*Arg=*/1);
+        return m_Call->getArg(1);
       default:
         return nullptr;
       }
@@ -123,7 +130,7 @@ struct DiffRequest {
       const auto* LDRE =
           llvm::dyn_cast<clang::DeclRefExpr>(LHS->IgnoreParenCasts());
       const auto* ArgDRE = llvm::dyn_cast<clang::DeclRefExpr>(
-          m_Call->getArg(/*Arg=*/0)->IgnoreParenCasts());
+          m_Call->getArg(0)->IgnoreParenCasts());
       return LDRE && ArgDRE && LDRE->getDecl() == ArgDRE->getDecl();
     }
 
@@ -191,7 +198,16 @@ private:
   mutable struct WrittenVarInfo {
     std::set<const clang::VarDecl*> Written;
     bool HasAnalysisRun = false;
+    /// Cached result of writesOnlyLocals(), computed on first use.
+    std::optional<bool> OnlyLocals;
   } m_WrittenVarInfo;
+
+  /// The locals of the primal's loops the reverse pass can compute again
+  /// instead of storing. A property of the Function, so worked out once.
+  mutable struct RecomputeInfo {
+    llvm::SmallPtrSet<const clang::VarDecl*, 8> Locals;
+    bool HasAnalysisRun = false;
+  } m_RecomputeInfo;
 
   /// The calls of the primal's body whose results nothing reads. A property
   /// of the Function, so worked out once and kept.
@@ -199,6 +215,13 @@ private:
     std::set<const clang::Stmt*> Unread;
     bool HasAnalysisRun = false;
   } m_UnreadCallInfo;
+
+  /// The calls of the primal's body that write their arguments inside a
+  /// larger expression. A property of the Function, so worked out once.
+  mutable struct CallInExpressionInfo {
+    std::set<const clang::Stmt*> Calls;
+    bool HasAnalysisRun = false;
+  } m_CallInExpressionInfo;
 
   /// What the loop analysis proved about the primal, worked out once on first
   /// use. Held by pointer: a request is copied often, and every copy of a
@@ -282,11 +305,28 @@ public:
   /// variable with static or external storage (a callee may write it), and one
   /// belonging to a function other than this request's.
   bool writesVariable(const clang::VarDecl* VD) const;
+  /// Whether \p E uses only parameters that the function never writes,
+  /// combined with arithmetic, comparison and logical operators. Such an
+  /// expression has the same value anywhere in the body. Globals do not
+  /// qualify: a callee can write them without the body showing it.
+  bool readsOnlyUnwrittenParams(const clang::Expr* E) const;
+  /// Whether the function stores only to its own locals and makes no call,
+  /// construction or allocation that could store elsewhere. If so, memory it
+  /// loads from is not changed by the function.
+  bool writesOnlyLocals() const;
+  /// Whether the reverse pass can compute the initial value of \p VD, a local
+  /// declared in the body of a loop, again when it enters an iteration,
+  /// instead of storing it (see findRecomputableLocals).
+  bool isRecomputableInLoop(const clang::VarDecl* VD) const;
 
   /// Whether \p S, a statement of the primal's body, is a call whose results
   /// nothing reads, so the forward sweep need not run it. False where the
   /// liveness analysis is off.
   bool isUnreadCall(const clang::Stmt* S) const;
+  /// Whether \p CE writes its arguments and its value is an operand of
+  /// another expression, not a whole statement, an initializer or the
+  /// right-hand side of an assignment.
+  bool isCallInExpression(const clang::CallExpr* CE) const;
 
   /// What is known about the loop \p S, or an empty result when nothing is.
   /// Reading the facts does not build anything: a caller that wants a
@@ -350,12 +390,42 @@ public:
   /// reverse_forw hands it no pullback_state and shapes no adjoint buffer. The
   /// forward sweep may leave such a call out when nothing reads its results.
   std::set<const clang::Expr*> ReplayableCalls;
+  /// Calls in this function that have a user-provided pullback but no
+  /// reverse_forw. The pullback may not re-execute the callee, so the caller
+  /// saves and restores the memory the call writes.
+  std::set<const clang::Expr*> NonReplayingCalls;
+  /// The calls in this function whose pullback clad generates from a body
+  /// that touches memory only by storing into its pointer parameters
+  /// (touchesOnlyOutputs). That pullback leaves the stores out, so it reads
+  /// and writes none of the memory the call's arguments point to.
+  std::set<const clang::Expr*> OutputOnlyCalls;
+  /// The operator[] calls in this function whose custom reverse_forw is
+  /// elidable. The derivative accesses the returned element directly, like an
+  /// array subscript, instead of calling the reverse_forw.
+  std::set<const clang::Expr*> ElementAccesses;
+  /// The classes of the containers this function calls members of that are
+  /// classified as contiguous (see clad::is_contiguous_container).
+  std::set<const clang::CXXRecordDecl*> ContiguousContainers;
   /// The globals each call in this function's body assigns, directly or
   /// through what it calls. Its pullback replays those assignments, so the
   /// reverse sweep puts the globals back around it, as it does for the
   /// arguments the call changes.
   std::map<const clang::Expr*, std::vector<const clang::VarDecl*>>
       CalleeGlobalWrites;
+  /// The variables each lambda in this function's body captures by reference
+  /// and may write, in capture order. The pullback of a call to it reads them
+  /// as they were before the call, so the reverse sweep puts them back around
+  /// it, as it does for the arguments the call changes.
+  std::map<const clang::LambdaExpr*, std::vector<const clang::VarDecl*>>
+      LambdaCaptureWrites;
+  /// The by-reference captures \p LE may write; empty if none.
+  llvm::ArrayRef<const clang::VarDecl*>
+  lambdaCaptureWrites(const clang::LambdaExpr* LE) const {
+    auto found = LambdaCaptureWrites.find(LE);
+    if (found == LambdaCaptureWrites.end())
+      return {};
+    return found->second;
+  }
   /// Whether \p Call is one of ActiveGlobalCalls.
   bool touchesActiveGlobal(const clang::Expr* Call) const {
     return ActiveGlobalCalls.count(Call) != 0;
@@ -365,8 +435,6 @@ public:
   /// If function appears in the call to clad::gradient/differentiate,
   /// the call must be updated and the first arg replaced by the derivative.
   bool CallUpdateRequired = false;
-  /// A flag to enable/disable diag warnings/errors during differentiation.
-  bool VerboseDiags = false;
   /// Whether each analysis runs for this request. One member per entry in
   /// Analyses.td, spelled Enable\<Id\>Analysis.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
@@ -423,6 +491,13 @@ public:
   /// pushforward); HessianModeVisitor only consumes the decision. Derived
   /// from Function, Mode and Args, so excluded from request equality.
   bool UseHessianVectorProducts = false;
+  /// Marks a copy of a request that plans, once the graph reaches it, what
+  /// the planner could not plan before: the functions to differentiate do not
+  /// exist yet. A hessian's are its first derivatives, and the entry plans the
+  /// reverse passes over them (a diagonal has none, but waits here for its
+  /// second derivatives). A derivative declared in the source has none until
+  /// clad defines it, and the entry plans the request itself.
+  bool DefersPlanning = false;
   /// Puts the derived function and its code in the diff call
   void updateCall(clang::FunctionDecl* FD, clang::FunctionDecl* OverloadedFD,
                   clang::Sema& SemaRef);
@@ -438,6 +513,11 @@ public:
   /// The key order is reversed to simplify location range lookups.
   mutable std::map<clang::SourceLocation, clang::SourceLocation, std::greater<>>
       m_CladLoopCheckpoints;
+  /// Adds the pragmas among \p Pragmas that lie in the function, each with
+  /// the loop it is attached to.
+  void addLoopCheckpoints(const CheckpointPragmas& Pragmas);
+  /// Whether a pragma is attached to the loop that begins at \p LoopLoc.
+  bool isCheckpointedLoop(clang::SourceLocation LoopLoc) const;
 
   /// Global VarDecl to differentiate, if any.
   ///
@@ -467,12 +547,6 @@ public:
   // branches or narrow toward a directional call wants the same channel: rework
   // DVI and the varied/useful structs into one composable, finer-grained
   // activity model on the request (on the AST), propagated down each subgraph.
-
-  /// A pointer to keep track of the prototype of the derived functions.
-  /// For higher order derivatives, we store the entire sequence of
-  /// prototypes declared for all orders of derivatives.
-  /// This will be useful for forward declaration of the derived functions.
-  llvm::SmallVector<clang::FunctionDecl*, 2> DerivedFDPrototypes;
 
   /// A boolean to indicate if only the declaration of the derived function
   /// is required (and not the definition or body).
@@ -511,8 +585,9 @@ public:
   ///      function will be differentiated w.r.t. to its every parameter.
   void UpdateDiffParamsInfo(clang::Sema& semaRef);
 
-  /// Apply translation-unit defaults and optional invocation options.
-  /// A null invocation preserves the selected mode. Returns true on error.
+  /// Apply invocation options to an already selected differentiation mode.
+  /// A null invocation uses the translation-unit defaults. Returns true on
+  /// error.
   bool UpdateDiffOptions(clang::Sema& S, clang::SourceLocation Loc,
                          const Options& Opts,
                          const clang::FunctionDecl* Invocation = nullptr);
@@ -523,6 +598,17 @@ public:
   /// scheduled derivative, so the two must stay structurally identical.
   [[nodiscard]] DiffRequest
   pushforwardRequestForHessian(clang::Sema& semaRef) const;
+  /// Calls \p Fn with the forward request of each direction this hessian,
+  /// assembled per direction, differentiates along. The request is reused:
+  /// \p FirstRow says whether it starts a parameter, an array's first row.
+  void forEachHessianDirection(
+      clang::Sema& S,
+      llvm::function_ref<void(DiffRequest&, bool FirstRow)> Fn) const;
+  /// The reverse pass over \p FirstDerivative this hessian calls: the
+  /// pullback of its pushforward, or the gradient of its forward derivative
+  /// in one direction.
+  DiffRequest
+  hessianReversePass(const clang::FunctionDecl* FirstDerivative) const;
 
   /// Whether \p Other takes the same fallbacks. A fallback changes the values
   /// a derivative computes, so two requests that differ in one are two
@@ -560,6 +646,7 @@ public:
            takesSameFallbacks(other) && DVI == other.DVI &&
            use_enzyme == other.use_enzyme &&
            DeclarationOnly == other.DeclarationOnly && Global == other.Global &&
+           DefersPlanning == other.DefersPlanning &&
            CUDAGlobalArgsIndexes == other.CUDAGlobalArgsIndexes;
   }
 
@@ -575,11 +662,23 @@ public:
   void print(llvm::raw_ostream& Out) const;
   LLVM_DUMP_METHOD void dump() const { print(llvm::errs()); }
 
+  /// Whether the derivative has an adjoint for \p PVD, a parameter of
+  /// Function, to pass on to what it calls.
+  bool hasAdjoint(const clang::ParmVarDecl* PVD) const;
   bool shouldBeRecorded(const clang::Stmt* S) const;
   bool shouldHaveAdjoint(const clang::Stmt* S) const;
   bool shouldHaveAdjoint(const clang::VarDecl* VD) const;
   bool shouldHaveAdjointForw(const clang::VarDecl* VD) const;
   bool isVaried(const clang::Expr* E) const;
+  /// Whether \p E names a local variable that is given no adjoint because it
+  /// does not vary.
+  bool isInactiveLocal(const clang::Expr* E) const;
+  /// Whether nothing differentiated flows into the value of \p E: it is an
+  /// inactive local, or built only of constants, parameters not
+  /// differentiated, and locals never written after they are initialized
+  /// from such. The other factor of a product with it is then read by no
+  /// adjoint that matters.
+  bool carriesNoDerivative(const clang::Expr* E) const;
   /// Whether forward mode has to differentiate through the call \p CE. False
   /// only when varied analysis proved that no argument of the call depends on
   /// the direction this request differentiates along. A call the analysis
@@ -591,6 +690,19 @@ public:
                                          const clang::CallExpr* CE,
                                          bool nonDiff) const;
   std::string ComputeDerivativeName() const;
+  /// Whether the derivative of a member function or constructor is generated
+  /// as a free function rather than as a member. That is the case for the
+  /// derivatives clad calls from other derivatives, unless the class itself
+  /// declares the derivative: then the derivative defines that member.
+  bool isFreeMemberDerivative() const;
+  /// Whether the free derivative takes the object as its first parameter,
+  /// `self`. True for member functions; false for constructors, whose
+  /// derivative creates the object.
+  bool takesSelf() const;
+  /// Where to declare the derivative: a free derivative of a member goes in
+  /// the namespace that contains the class; any other goes where its
+  /// function is.
+  clang::DeclContext* getDerivativeDeclContext() const;
   bool HasIndependentParameter(const clang::ParmVarDecl* PVD) const;
 
   std::set<const clang::Stmt*>& getToBeRecorded() const {
@@ -602,6 +714,11 @@ public:
   /// \p CE writes: the callee writes only into objects passed by non-const
   /// reference that reach no other memory, and each of them is recorded.
   bool restoresCallWrites(const clang::CallExpr* CE) const;
+  /// Whether the callee \p FD may write through a struct passed by value,
+  /// which can hold a pointer or a reference into the caller's memory: the
+  /// to-be-recorded analysis lists such a parameter as written, or, without
+  /// its summary of \p FD, any such parameter counts.
+  bool writesThroughValueParam(const clang::FunctionDecl* FD) const;
   void addFunctionModifiedParams(const clang::FunctionDecl* FD,
                                  const ParamSet& params) {
     m_TbrRunInfo.m_ModifiedParams[FD] = params;
@@ -630,6 +747,40 @@ public:
   /// another direction -- as the hessian reuses one forward request per row --
   /// has to be analyzed from scratch.
   void resetActivityInfo() const { m_ActivityRunInfo = ActivityRunInfo(); }
+
+  /// Widens what the analyses found of this request with what they found of
+  /// \p other, an equal request planned for another call. The two compare
+  /// equal and share one derivative, but each call seeds what varies in the
+  /// callee: the derivative has to be right for all of them. Every analysis
+  /// errs on the side of more, so the union is right for each.
+  void mergeAnalyses(const DiffRequest& other) const {
+    const ActivityRunInfo& A = other.m_ActivityRunInfo;
+    m_ActivityRunInfo.VariedDecls.insert(A.VariedDecls.begin(),
+                                         A.VariedDecls.end());
+    m_ActivityRunInfo.VariedS.insert(A.VariedS.begin(), A.VariedS.end());
+    // VariedCalls is filled only for a forward request clad::differentiate
+    // asks for, seeded from its DVI alone: equal ones agree on it.
+    m_ActivityRunInfo.HasAnalysisRun |= A.HasAnalysisRun;
+    const std::set<const clang::VarDecl*>& U =
+        other.m_UsefulRunInfo.UsefulDecls;
+    m_UsefulRunInfo.UsefulDecls.insert(U.begin(), U.end());
+    m_UsefulRunInfo.HasAnalysisRun |= other.m_UsefulRunInfo.HasAnalysisRun;
+    // TBR keeps a factor of a product for the adjoint of the other only if
+    // that one varies: what the union of what varies needs kept is what
+    // either call's analysis kept.
+    const TbrRunInfo& T = other.m_TbrRunInfo;
+    if (!T.HasAnalysisRun)
+      return;
+    m_TbrRunInfo.ToBeRecorded.insert(T.ToBeRecorded.begin(),
+                                     T.ToBeRecorded.end());
+    for (const auto& Params : T.m_ModifiedParams)
+      m_TbrRunInfo.m_ModifiedParams[Params.first].insert(Params.second.begin(),
+                                                         Params.second.end());
+    for (const auto& Params : T.m_UsedParams)
+      m_TbrRunInfo.m_UsedParams[Params.first].insert(Params.second.begin(),
+                                                     Params.second.end());
+    m_TbrRunInfo.HasAnalysisRun = true;
+  }
   std::set<const clang::VarDecl*>& getVariedDecls() const {
     return m_ActivityRunInfo.VariedDecls;
   }
@@ -638,14 +789,11 @@ public:
     return m_ActivityRunInfo.VariedS;
   }
 
-  void addUsefulDecl(const clang::VarDecl* init) {
-    m_UsefulRunInfo.UsefulDecls.insert(init);
-  }
   std::set<const clang::VarDecl*>& getUsefulDecls() const {
     return m_UsefulRunInfo.UsefulDecls;
   }
-  bool HasTbrAnalysisRun() const { return m_TbrRunInfo.HasAnalysisRun; }
 };
+
 } // namespace clad
 
 // Define the hash function for DiffRequest.

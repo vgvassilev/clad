@@ -29,7 +29,12 @@ function(add_clad_unittest test_dirname)
   list(REMOVE_ITEM GTEST_LINKED_LIBS llvm_gtest_main llvm_gtest)
   set_property(TARGET ${test_dirname} PROPERTY LINK_LIBRARIES ${GTEST_LINKED_LIBS})
 
-  enable_clad_for_target(${test_dirname})
+  # The test's own sources, as a project compiling only some of its files
+  # with clad would name them.
+  if (TARGET Clad::clad)
+    enable_clad_for_target(${test_dirname} SOURCES ${ARGN})
+  endif()
+  clad_target_defaults(${test_dirname})
 
   # Add gtest dependencies.
   set(gtest_libs gtest gtest_main)

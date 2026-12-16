@@ -15,6 +15,7 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
+#include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
@@ -30,9 +31,11 @@
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
+#include "clang/Analysis/CFG.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/SourceLocation.h"
+#include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Specifiers.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Sema/DeclSpec.h"
@@ -40,6 +43,8 @@
 
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -48,6 +53,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -288,6 +294,67 @@ llvm::ArrayRef<WrittenExtent> DiffRequest::getWrittenExtents() const {
   return getLoopFacts().Extents;
 }
 
+namespace {
+/// Finds the statement that follows a pragma, and whether it is a loop.
+class AttachedLoopStmtFinder
+    : public RecursiveASTVisitor<AttachedLoopStmtFinder> {
+  SourceLocation m_PragmaLoc;
+  const SourceManager& m_SM;
+  Stmt* m_AttachedStmt = nullptr;
+  SourceLocation m_AttachedLoopLoc;
+
+public:
+  AttachedLoopStmtFinder(SourceLocation pragmaLoc, const SourceManager& SM)
+      : m_PragmaLoc(pragmaLoc), m_SM(SM) {}
+
+  bool VisitStmt(Stmt* S) {
+    SourceLocation beginLoc = S->getBeginLoc();
+    if (!beginLoc.isValid() ||
+        !m_SM.isBeforeInTranslationUnit(m_PragmaLoc, beginLoc))
+      return true;
+
+    if (!m_AttachedStmt || m_SM.isBeforeInTranslationUnit(
+                               beginLoc, m_AttachedStmt->getBeginLoc())) {
+      m_AttachedStmt = S;
+      m_AttachedLoopLoc = {};
+      if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S))
+        m_AttachedLoopLoc = beginLoc;
+    }
+    return true;
+  }
+
+  [[nodiscard]] SourceLocation getAttachedLoopLoc() const {
+    return m_AttachedLoopLoc;
+  }
+};
+} // namespace
+
+void DiffRequest::addLoopCheckpoints(const CheckpointPragmas& Pragmas) {
+  SourceRange range = Function->getSourceRange();
+  if (Pragmas.empty() || range.isInvalid())
+    return;
+  const SourceManager& SM = Function->getASTContext().getSourceManager();
+  auto it = Pragmas.upper_bound(range.getBegin());
+  for (;
+       it != Pragmas.end() && SM.isBeforeInTranslationUnit(*it, range.getEnd());
+       ++it) {
+    AttachedLoopStmtFinder finder(*it, SM);
+    finder.TraverseStmt(Function->getBody());
+    m_CladLoopCheckpoints.emplace(*it, finder.getAttachedLoopLoc());
+  }
+}
+
+bool DiffRequest::isCheckpointedLoop(SourceLocation LoopLoc) const {
+  if (LoopLoc.isInvalid())
+    return false;
+  const SourceManager& SM = Function->getASTContext().getSourceManager();
+  LoopLoc = SM.getExpansionLoc(LoopLoc);
+  for (const auto& Entry : m_CladLoopCheckpoints)
+    if (Entry.second.isValid() && SM.getExpansionLoc(Entry.second) == LoopLoc)
+      return true;
+  return false;
+}
+
 bool DiffRequest::writesVariable(const VarDecl* VD) const {
   // A reference names storage this walk does not follow, and static or
   // external storage is reachable from inside a callee. Neither can be
@@ -302,6 +369,122 @@ bool DiffRequest::writesVariable(const VarDecl* VD) const {
     m_WrittenVarInfo.HasAnalysisRun = true;
   }
   return m_WrittenVarInfo.Written.count(VD) != 0;
+}
+
+bool DiffRequest::readsOnlyUnwrittenParams(const Expr* E) const {
+  E = E->IgnoreParens();
+  if (isa<IntegerLiteral, FloatingLiteral, CXXBoolLiteralExpr,
+          CXXNullPtrLiteralExpr>(E))
+    return true;
+  if (const auto* CE = dyn_cast<CastExpr>(E)) {
+    if (CE->getCastKind() != CK_LValueToRValue)
+      return readsOnlyUnwrittenParams(CE->getSubExpr());
+    const auto* DRE = dyn_cast<DeclRefExpr>(CE->getSubExpr()->IgnoreParens());
+    const auto* PVD = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+    return PVD && !writesVariable(PVD);
+  }
+  if (const auto* UO = dyn_cast<UnaryOperator>(E))
+    return (UO->getOpcode() == UO_LNot || UO->getOpcode() == UO_Minus) &&
+           readsOnlyUnwrittenParams(UO->getSubExpr());
+  if (const auto* BO = dyn_cast<BinaryOperator>(E))
+    return (BO->isComparisonOp() || BO->isLogicalOp() || BO->isAdditiveOp() ||
+            BO->isMultiplicativeOp()) &&
+           readsOnlyUnwrittenParams(BO->getLHS()) &&
+           readsOnlyUnwrittenParams(BO->getRHS());
+  return false;
+}
+
+bool DiffRequest::isRecomputableInLoop(const VarDecl* VD) const {
+  if (!m_RecomputeInfo.HasAnalysisRun) {
+    findRecomputableLocals(*this, m_RecomputeInfo.Locals);
+    m_RecomputeInfo.HasAnalysisRun = true;
+  }
+  return m_RecomputeInfo.Locals.contains(VD);
+}
+
+bool DiffRequest::writesOnlyLocals() const {
+  if (m_WrittenVarInfo.OnlyLocals)
+    return *m_WrittenVarInfo.OnlyLocals;
+  const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
+  auto local = [](const Expr* E) {
+    const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+    const auto* V = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    return V && V->isLocalVarDecl() && !V->getType()->isReferenceType();
+  };
+  std::function<bool(const Stmt*)> writes = [&](const Stmt* S) {
+    if (!S)
+      return false;
+    if (isa<CallExpr, CXXConstructExpr, CXXNewExpr, CXXDeleteExpr, AsmStmt>(S))
+      return true;
+    const Expr* Target = nullptr;
+    if (const auto* BO = dyn_cast<BinaryOperator>(S);
+        BO && BO->isAssignmentOp())
+      Target = BO->getLHS();
+    if (const auto* UO = dyn_cast<UnaryOperator>(S);
+        UO && UO->isIncrementDecrementOp())
+      Target = UO->getSubExpr();
+    return (Target && !local(Target)) || llvm::any_of(S->children(), writes);
+  };
+  m_WrittenVarInfo.OnlyLocals =
+      Def && Def->hasBody() && !writes(Def->getBody());
+  return *m_WrittenVarInfo.OnlyLocals;
+}
+
+/// Collects the calls in \p Body that write their arguments and whose value
+/// is an operand of another expression.
+static void findCallsInExpressions(const Stmt* Body,
+                                   std::set<const Stmt*>& Calls) {
+  class Finder : public RecursiveASTVisitor<Finder> {
+    std::set<const Stmt*>& m_Calls;
+
+    static bool writesArguments(const CallExpr* CE) {
+      const FunctionDecl* FD = CE->getDirectCallee();
+      return FD && llvm::any_of(FD->parameters(), [](const ParmVarDecl* P) {
+               QualType T = P->getType();
+               return (T->isLValueReferenceType() &&
+                       !T.getNonReferenceType().isConstQualified()) ||
+                      (T->isPointerType() &&
+                       !T->getPointeeType().isConstQualified());
+             });
+    }
+
+  public:
+    explicit Finder(std::set<const Stmt*>& Calls) : m_Calls(Calls) {}
+    bool VisitExpr(Expr* E) {
+      // What computes nothing is not the expression around an operand.
+      if (isa<ImplicitCastExpr, ParenExpr, FullExpr, MaterializeTemporaryExpr,
+              CXXBindTemporaryExpr>(E))
+        return true;
+      const Expr* RHS = nullptr;
+      if (const auto* BO = dyn_cast<BinaryOperator>(E))
+        if (BO->isAssignmentOp())
+          RHS = BO->getRHS()->IgnoreImplicit()->IgnoreParens();
+      for (const Stmt* Child : E->children()) {
+        const auto* Op = dyn_cast_or_null<Expr>(Child);
+        if (!Op)
+          continue;
+        Op = Op->IgnoreImplicit()->IgnoreParens();
+        const auto* CE = dyn_cast<CallExpr>(Op);
+        if (CE && CE != RHS && !isa<CXXOperatorCallExpr>(CE) &&
+            CE->isPRValue() && !CE->getType()->isVoidType() &&
+            writesArguments(CE))
+          m_Calls.insert(CE);
+      }
+      return true;
+    }
+  } F(Calls);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  F.TraverseStmt(const_cast<Stmt*>(Body));
+}
+
+bool DiffRequest::isCallInExpression(const CallExpr* CE) const {
+  if (!m_CallInExpressionInfo.HasAnalysisRun) {
+    const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
+    if (Def && Def->hasBody())
+      findCallsInExpressions(Def->getBody(), m_CallInExpressionInfo.Calls);
+    m_CallInExpressionInfo.HasAnalysisRun = true;
+  }
+  return m_CallInExpressionInfo.Calls.count(CE) != 0;
 }
 
 bool DiffRequest::isUnreadCall(const Stmt* S) const {
@@ -414,6 +597,78 @@ DiffRequest DiffRequest::pushforwardRequestForHessian(Sema& semaRef) const {
   return pushforwardRequest;
 }
 
+void DiffRequest::forEachHessianDirection(
+    Sema& S, llvm::function_ref<void(DiffRequest&, bool FirstRow)> Fn) const {
+  DiffRequest forwRequest = *this;
+  forwRequest.Mode = DiffMode::forward;
+  forwRequest.CallUpdateRequired = false;
+  if (Mode == DiffMode::hessian_diagonal)
+    forwRequest.RequestedDerivativeOrder = 2;
+  for (const auto& dParam : DVI) {
+    const auto* PVD = cast<ParmVarDecl>(dParam.param);
+    auto indexInterval = dParam.paramIndexInterval;
+    bool perIndex = utils::isArrayOrPointerType(PVD->getType());
+    std::size_t start = perIndex ? indexInterval.Start : 0;
+    std::size_t finish = perIndex ? indexInterval.Finish : 1;
+    for (std::size_t i = start; i < finish; ++i) {
+      // FIXME: We shouldn't synthesize Args strings.
+      std::string independentArgString = PVD->getNameAsString();
+      if (perIndex)
+        independentArgString += "[" + std::to_string(i) + "]";
+      forwRequest.Args =
+          utils::CreateStringLiteral(S.getASTContext(), independentArgString);
+      forwRequest.UpdateDiffParamsInfo(S);
+      if (perIndex && !forwRequest.DVI.empty())
+        forwRequest.DVI.back().TotalCapacity = indexInterval.Finish;
+      Fn(forwRequest, i == start);
+    }
+  }
+}
+
+DiffRequest
+DiffRequest::hessianReversePass(const FunctionDecl* FirstDerivative) const {
+  DiffRequest pass{};
+  pass.Function = FirstDerivative;
+  pass.BaseFunctionName = FirstDerivative->getNameAsString();
+  pass.EnableTBRAnalysis = EnableTBRAnalysis;
+  pass.EnableLoopAnalysis = EnableLoopAnalysis;
+  pass.inheritFallbacksFrom(*this);
+  // The user's checkpointing pragmas address the reverse pass.
+  pass.m_CladLoopCheckpoints = m_CladLoopCheckpoints;
+  // A custom derivative defined in another translation unit has its own
+  // derivative declared here, to be defined along with it.
+  pass.DeclarationOnly = !FirstDerivative->getDefinition() &&
+                         utils::isCustomDerivativeDecl(FirstDerivative);
+  if (!UseHessianVectorProducts) {
+    // The gradient of the forward derivative in one direction.
+    pass.Mode = DiffMode::reverse;
+    pass.Args = Args;
+    return pass;
+  }
+  // The pullback of the pushforward, with adjoints for the parameters the
+  // hessian was requested for, in parameter order: those are the rows the
+  // wrapper fills in.
+  pass.Mode = DiffMode::pullback;
+  pass.EnableVariedAnalysis = EnableVariedAnalysis;
+  std::string subsetSuffix;
+  for (unsigned i = 0, e = Function->getNumParams(); i != e; ++i) {
+    const ParmVarDecl* PVD = Function->getParamDecl(i);
+    bool requested = !Args || llvm::any_of(DVI, [PVD](const auto& dParam) {
+      return dParam.param == PVD;
+    });
+    if (requested) {
+      pass.DVI.push_back(FirstDerivative->getParamDecl(i));
+      subsetSuffix += "_" + std::to_string(i);
+    }
+  }
+  // A pullback w.r.t. a subset of the parameters is its own function: two
+  // subsets of equal size would otherwise produce two inline definitions
+  // with one signature and different bodies.
+  if (pass.DVI.size() != Function->getNumParams())
+    pass.BaseFunctionName += subsetSuffix;
+  return pass;
+}
+
 void DiffRequest::UpdateDiffParamsInfo(Sema& semaRef) {
   // Diff info for pullbacks is generated automatically,
   // its parameters are not provided by the user.
@@ -429,7 +684,9 @@ void DiffRequest::UpdateDiffParamsInfo(Sema& semaRef) {
   // have bodies and information about defition. Therefore, we have to force
   // the instantiation.
   semaRef.PerformPendingInstantiations();
-  if (!DeclarationOnly)
+  // A function defined elsewhere, such as a custom derivative only declared
+  // here, takes the parameters its declaration names.
+  if (!DeclarationOnly && FD->getDefinition())
     FD = FD->getDefinition();
   if (!diffArgs || !FD)
     return;
@@ -729,9 +986,12 @@ void DiffRequest::print(llvm::raw_ostream& Out) const {
 bool DiffRequest::shouldBeRecorded(const Stmt* S) const {
   if (!EnableTBRAnalysis)
     return true;
+  // TBR analyzes a function, not a lambda's call operator, which may
+  // overwrite its parameters and captures as a function does: record.
+  if (isLambdaCallOperator(Function))
+    return true;
 
-  if (!m_TbrRunInfo.HasAnalysisRun && !isLambdaCallOperator(Function) &&
-      Function->isDefined() && m_AnalysisDC) {
+  if (!m_TbrRunInfo.HasAnalysisRun && Function->isDefined() && m_AnalysisDC) {
     TimedAnalysisRegion R("TBR " + BaseFunctionName);
     TBRAnalyzer analyzer(m_AnalysisDC, getToBeRecorded(), &getModifiedParams(),
                          &getUsedParams());
@@ -758,6 +1018,62 @@ bool DiffRequest::shouldHaveAdjoint(const clang::VarDecl* VD) const {
   if (!EnableVariedAnalysis)
     return true;
   return getVariedDecls().find(VD) != getVariedDecls().end();
+}
+/// Whether nothing \p R differentiates flows into the value of \p E.
+static bool isDerivativeFree(const DiffRequest& R, const Expr* E,
+                             unsigned Depth) {
+  // Deep enough for a few locals defined from one another.
+  if (Depth > 8)
+    return false;
+  E = E->IgnoreParens();
+  if (R.isInactiveLocal(E) ||
+      (!E->isValueDependent() && E->isEvaluatable(R.Function->getASTContext())))
+    return true;
+  if (const auto* CE = dyn_cast<CastExpr>(E))
+    return isDerivativeFree(R, CE->getSubExpr(), Depth + 1);
+  if (const auto* UO = dyn_cast<UnaryOperator>(E))
+    return UO->getOpcode() == UO_Minus &&
+           isDerivativeFree(R, UO->getSubExpr(), Depth + 1);
+  if (const auto* BO = dyn_cast<BinaryOperator>(E))
+    return (BO->isAdditiveOp() || BO->isMultiplicativeOp()) &&
+           isDerivativeFree(R, BO->getLHS(), Depth + 1) &&
+           isDerivativeFree(R, BO->getRHS(), Depth + 1);
+  const auto* DRE = dyn_cast<DeclRefExpr>(E);
+  const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  if (!VD || VD->getDeclContext() != R.Function ||
+      VD->getType()->isReferenceType() || VD->getType()->isPointerType())
+    return false;
+  // A gradient differentiates the parameters it was asked for, and no
+  // other. A pullback is asked for by its callers, and its parameters
+  // vary as theirs do.
+  // The parameters asked for may be spelled on another declaration of the
+  // function, as a lambda's are: compare positions.
+  if (const auto* PVD = dyn_cast<ParmVarDecl>(VD))
+    return R.Mode == DiffMode::reverse &&
+           llvm::none_of(R.DVI, [PVD](const DiffInputVarInfo& I) {
+             const auto* P = dyn_cast_or_null<ParmVarDecl>(I.param);
+             return !P ||
+                    P->getFunctionScopeIndex() == PVD->getFunctionScopeIndex();
+           });
+  // A local never written after it is initialized from what has none.
+  return VD->hasLocalStorage() && VD->getInit() && !R.writesVariable(VD) &&
+         isDerivativeFree(R, VD->getInit(), Depth + 1);
+}
+
+bool DiffRequest::carriesNoDerivative(const Expr* E) const {
+  // An integer factor is an index or a count as often as a factor: the
+  // reverse sweep reads the other one to address memory whatever it is
+  // multiplied by.
+  return isInactiveLocal(E) || (E->getType()->isRealFloatingType() &&
+                                isDerivativeFree(*this, E, /*Depth=*/0));
+}
+
+bool DiffRequest::isInactiveLocal(const Expr* E) const {
+  const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+  const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  return VD && EnableVariedAnalysis && VD->hasLocalStorage() &&
+         !isa<ParmVarDecl>(VD) && !VD->getType()->isReferenceType() &&
+         !shouldHaveAdjoint(VD);
 }
 bool DiffRequest::shouldHavePushforward(const CallExpr* CE) const {
   auto found = m_ActivityRunInfo.VariedCalls.find(CE);
@@ -897,6 +1213,36 @@ std::string DiffRequest::ComputeDerivativeName() const {
   return BaseFunctionName + "_d" + s + "arg" + argInfo;
 }
 
+bool DiffRequest::isFreeMemberDerivative() const {
+  const auto* MD = dyn_cast<CXXMethodDecl>(Function);
+  if (!MD || !MD->isInstance() || isa<CXXDestructorDecl>(MD) ||
+      isa<CXXConversionDecl>(MD) || !utils::TakesTemplateTags(Mode))
+    return false;
+  // A free function must be able to name the class, so lambdas, local
+  // classes and unnamed classes keep member derivatives.
+  const CXXRecordDecl* RD = MD->getParent();
+  if (RD->isLambda() || RD->isLocalClass() ||
+      (!RD->getIdentifier() && !RD->getTypedefNameForAnonDecl()))
+    return false;
+  // clad never adds a derivative of these modes to such a class, so a
+  // declaration with this name there was written by the user.
+  ASTContext& C = MD->getASTContext();
+  return RD->lookup(&C.Idents.get(ComputeDerivativeName())).empty();
+}
+
+bool DiffRequest::takesSelf() const {
+  return isFreeMemberDerivative() && !isa<CXXConstructorDecl>(Function);
+}
+
+DeclContext* DiffRequest::getDerivativeDeclContext() const {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  auto* DC = const_cast<DeclContext*>(Function->getDeclContext());
+  if (isFreeMemberDerivative())
+    while (!DC->isFileContext())
+      DC = DC->getParent();
+  return DC;
+}
+
 bool DiffRequest::restoresCallWrites(const CallExpr* CE) const {
   const FunctionDecl* FD = CE->getDirectCallee();
   assert(FD && "Reverse mode asks only about a call to a known function");
@@ -917,6 +1263,34 @@ bool DiffRequest::restoresCallWrites(const CallExpr* CE) const {
            !T.getNonReferenceType()->isArrayType() &&
            utils::reachesNoOtherMemory(C, T.getNonReferenceType()) &&
            argIdx < CE->getNumArgs() && shouldBeRecorded(CE->getArg(argIdx));
+  });
+}
+
+bool DiffRequest::writesThroughValueParam(const FunctionDecl* FD) const {
+  auto throughValue = [](const ParmVarDecl* PVD) {
+    QualType T = PVD ? PVD->getType() : QualType();
+    return PVD && !T->isReferenceType() && !T->isPointerType() &&
+           utils::isMemoryType(T);
+  };
+  ParamInfo& modified = getModifiedParams();
+  auto found = modified.find(FD);
+  if (found != modified.end())
+    return llvm::any_of(found->second, throughValue);
+  return llvm::any_of(FD->parameters(), throughValue);
+}
+
+bool DiffRequest::hasAdjoint(const ParmVarDecl* PVD) const {
+  // A gradient of every parameter keeps no list of them.
+  if (Mode == DiffMode::reverse && !Args)
+    return true;
+  // A parameter passed by value has a local adjoint, unless activity
+  // analysis planned the pullback without it.
+  QualType T = PVD->getType();
+  if (!utils::isArrayOrPointerType(T) && !T->isReferenceType() &&
+      (Mode != DiffMode::pullback || !EnableVariedAnalysis))
+    return true;
+  return llvm::any_of(DVI, [PVD](const DiffInputVarInfo& dParam) {
+    return dParam.param == PVD;
   });
 }
 
@@ -971,8 +1345,8 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
   if (EnableErrorEstimation)
     return false;
 
-    // What the command line settled on for the translation unit, which the
-    // clad::opts pairs below may still override for this one request.
+  // What the command line settled on for the translation unit, which the
+  // clad::opts pairs below may still override for this one request.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
   Enable##Id##Analysis = ReqOpts.Enable##Id##Analysis;
 #include "clad/Differentiator/Analyses.def"
@@ -993,15 +1367,15 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
   // bitmask_opts is a template pack of unsigned integers, so we need to
   // do bitwise or of all the values to get the final value.
   unsigned bitmasked_opts_value = 0;
-  const auto template_arg = TAL->get(/*Idx=*/0);
+  const auto template_arg = TAL->get(0);
   if (template_arg.getKind() == TemplateArgument::Pack)
-    for (const auto& arg : TAL->get(/*Idx=*/0).pack_elements())
+    for (const auto& arg : TAL->get(0).pack_elements())
       bitmasked_opts_value |= arg.getAsIntegral().getExtValue();
 
-      // What the request asks of each analysis, over the
-      // whole-translation-unit answer it already carries. Generated from the
-      // same table the command line is: an analysis that can be switched for
-      // the translation unit can be switched for one request.
+  // What the request asks of each analysis, over the
+  // whole-translation-unit answer it already carries. Generated from the
+  // same table the command line is: an analysis that can be switched for
+  // the translation unit can be switched for one request.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
   const bool enable_##Legacy##_in_req =                                        \
       clad::HasOption(bitmasked_opts_value, clad::opts::enable_##Legacy);      \
@@ -1018,7 +1392,7 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
     Enable##Id##Analysis = enable_##Legacy##_in_req;
 #include "clad/Differentiator/Analyses.def"
 
-      // And of each fallback, the same way.
+  // And of each fallback, the same way.
 #define CLAD_FALLBACK(Id, Opt, Flag, Default, FirstBit, Desc)                  \
   {                                                                            \
     const bool Enable =                                                        \

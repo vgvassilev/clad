@@ -237,11 +237,6 @@ protected:
   // isReq.
   void setIsRequired(VarData* targetData, bool isReq = true,
                      llvm::MutableArrayRef<ProfileID> IDSequence = {});
-  /// Sets E's corresponding VarData (or all its child nodes) to
-  /// required/not required. For isReq==true, checks if the current mode is
-  /// markingMode and nonLinearMode. E could be DeclRefExpr*,
-  /// ArraySubscriptExpr* or MemberExpr*.
-  void setIsRequired(const clang::Expr* E, bool isReq = true);
   /// Collects the data from 'varsData' and its predecessors until
   /// 'limit' into one map ('limit' VarsData is not included).
   /// If 'limit' is 'nullptr', data is collected starting with
@@ -268,8 +263,8 @@ protected:
 
   VarsData& getCurBlockVarsData() { return *m_BlockData[m_CurBlockID]; }
   /// Determines the set of all variables that the expression E depends on.
-  static void getDependencySet(const clang::Expr* E,
-                               std::set<const clang::VarDecl*>& vars);
+  void getDependencySet(const clang::Expr* E,
+                        std::set<const clang::VarDecl*>& vars);
 };
 
 } // namespace clad

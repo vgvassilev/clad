@@ -1,0 +1,26 @@
+# find_package(Clad) for an installed clad. Compile with it through
+# ENABLE_CLAD_FOR_TARGET (UseClad.cmake).
+@PACKAGE_INIT@
+
+# The plugin runs inside the compiler, so it loads only into the clang it was
+# built for.
+set(Clad_CLANG_VERSION "@LLVM_PACKAGE_VERSION@")
+string(REGEX MATCH "^[0-9]+" _clad_major "${Clad_CLANG_VERSION}")
+if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR
+    NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${_clad_major}\\.")
+  set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+  string(CONCAT ${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+      "clad was built for clang ${Clad_CLANG_VERSION}, and the C++ compiler is "
+      "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+  return()
+endif()
+
+if (NOT TARGET Clad::clad)
+  add_library(Clad::clad MODULE IMPORTED)
+  set_target_properties(Clad::clad PROPERTIES
+    IMPORTED_LOCATION "@PACKAGE_CLAD_PLUGIN_INSTALL@"
+    CLAD_PLUGIN "@PACKAGE_CLAD_PLUGIN_INSTALL@"
+    CLAD_INCLUDE_DIRS "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/UseClad.cmake")

@@ -206,6 +206,17 @@ def CalleeCallsIndirectly : Miss<"the callee, or a function it calls, calls "
                                  "through a pointer, so what it writes is not "
                                  "known">;
 
+def OutputUsedOtherwise : Miss<"this pointer is used other than to store into "
+                               "one of its elements">;
+def StoredValueReadsMemory : Miss<"the value stored is not a plain sum of "
+                                  "elements, so its reverse sweep reads "
+                                  "memory">;
+def OtherMemoryRead : Miss<"this reads memory a store through a pointer "
+                           "parameter may change">;
+def StoreInExpression : Miss<"this store is part of a larger expression, "
+                             "which runs as a whole">;
+def IndexChangesState : Miss<"the index of this store changes something too">;
+
 // One message clad emits. The wording is user-facing: worth reviewing on its
 // own, worth quoting in the documentation without drifting, and worth finding
 // when someone asks what clad says about a subject. Text takes clang's %0
@@ -242,6 +253,25 @@ def note_derivative_requested :
     Diagnostic<"Note", "in the derivative of '%0' requested here">;
 def note_kept_value_is :
     Diagnostic<"Note", "the value kept is the one this expression had">;
+
+// Where a hand-written derivative would do much less work (-Rclad-perf).
+def remark_perf_replay :
+    Diagnostic<"Remark", "the pullback of %0 runs its forward work again, about "
+                         "%1%% of the work of the gradient of %2">;
+def note_perf_replayed : Diagnostic<"Note", "it runs %0 again">;
+def note_perf_replayed_body :
+    Diagnostic<"Note", "it runs the loops and arithmetic of its own body again">;
+def note_perf_split :
+    Diagnostic<"Note", "a hand-written '%0_reverse_forw' that hands its "
+                       "pullback what it needs through clad::pullback_state "
+                       "runs it once">;
+def remark_perf_structure :
+    Diagnostic<"Remark", "%0 is constant except %1 of its %2 entries, which its "
+                         "derivative treats as all varying, about %3%% of the "
+                         "work of the gradient of %4">;
+def note_perf_structure :
+    Diagnostic<"Note", "a hand-written pullback of %0 that touches only those "
+                       "entries skips the rest">;
 
 // A call to a function clad cannot differentiate, and what it does instead.
 def warn_undefined_function :
@@ -422,12 +452,22 @@ def UnreadCall : Desc<Liveness, 1006, "a call whose results nothing reads",
                 CalleeWritesGlobal, CalleeCallsIndirectly];
   let Doc = [{
 A call, as a statement of its own, that changes only variables of the
-function passed to it by reference, none of which a later statement reads::
+function passed to it by reference or by address, none of which a later
+statement reads::
 
   void twice(State& s, double k) {
     step(s, k);
     step(s, k);   // nothing reads s after this call
   }
+
+  double cost(double x) {
+    double err;
+    objective(x, &err);   // only the return reads err
+    return err;
+  }
+
+In a gradient or a pullback, ``return err;`` does not count as a read: the
+derivative does not return the value.
 
 The reverse sweep puts back what such a call changed before it runs the
 call's pullback, and the pullback works out again whatever it needs. So the
@@ -436,7 +476,7 @@ forward sweep has no reason to run the call: clad leaves it out.
 Clad has to be sure nothing else sees the call's effects. A call stays when
 it has no body in this file, writes through a pointer, writes a global, or
 writes into an object that holds a pointer, or when the function takes the
-address of what the call writes. A call that changes none of the function's
+address of what the call writes anywhere but in the call's arguments. A call that changes none of the function's
 variables stays too: what it is for, such as printing, is not something clad
 can see. For the functions such a call calls in turn, clad assumes, as the
 to-be-recorded analysis does, that a function without a body writes only
@@ -444,17 +484,56 @@ through its arguments.
 }];
 }
 
+def OutputStore : Desc<Liveness, 1007, "a store only the caller reads",
+                       "clad runs the stores of this function again in its "
+                       "pullback, although only the caller reads them"> {
+  let Misses = [OutputUsedOtherwise, StoredValueReadsMemory, OtherMemoryRead,
+                StoreInExpression, IndexChangesState];
+  let Doc = [{
+A store into an element of a pointer parameter, in a function that reads
+memory only to make such stores::
+
+  void copy(double* dst, const double* src, int n) {
+    for (int i = 0; i < n; i++)
+      dst[i] = src[i];            // only the caller reads dst
+  }
+
+The pullback of such a function needs none of what it stores: the reverse
+sweep of ``dst[i] = src[i]`` moves the adjoint of ``dst[i]`` to ``src[i]``
+without reading either. Its caller puts back what the call wrote wherever
+it reads it. So clad leaves the stores out of the pullback, and the pullback
+touches no memory but the adjoints.
+
+That holds however dst and src overlap, as long as the function reads memory
+nowhere else, and each value it stores is a sum of elements and of terms
+that read no memory. A product would have a reverse sweep that reads its
+factors, which may be what an earlier store wrote::
+
+  void scale(double* out, const double* x, const double* k, int n) {
+    for (int i = 0; i < n; i++)
+      out[i] = x[i] * k[i];       // the reverse sweep reads x[i] and k[i]
+  }
+
+Declaring every pointer parameter ``__restrict`` says they do not overlap,
+and then the stores into a parameter used nowhere else are left out too.
+}];
+}
+
 // What is generated, and in which order.
 def Clad {
   list<Desc> Descs = [CountedLoop, BroadcastRead, BoundedWrite,
-                      TransparentCall, ArrayRecord, UnreadCall];
+                      TransparentCall, ArrayRecord, UnreadCall, OutputStore];
   list<Diagnostic> Diagnostics = [remark_construct_cost,
                                   remark_construct_cost_for,
                                   note_construct_miss, note_construct_fix,
                                   note_analysis_off, remark_value_kept,
                                   note_tbr_could_not_prove, note_tbr_disabled,
                                   note_derivative_requested,
-                                  note_kept_value_is, warn_undefined_function,
+                                  note_kept_value_is, remark_perf_replay,
+                                  note_perf_replayed, note_perf_replayed_body,
+                                  note_perf_split,
+                                  remark_perf_structure, note_perf_structure,
+                                  warn_undefined_function,
                                   note_numdiff_not_viable,
                                   note_numdiff_fallback, note_numdiff_off,
                                   err_fallback_conflict,

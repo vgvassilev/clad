@@ -4,6 +4,7 @@
 // takes is on it and the header is a line of its own.
 // CHECK_HELP: Options specific to Clad (preceded by -plugin-arg-clad):
 // CHECK_HELP-NEXT: -Rclad-analysis=<name>
+// CHECK_HELP-NEXT: -Rclad-perf
 // CHECK_HELP-NEXT: -fclad-porting-hints
 // CHECK_HELP-NEXT: -fcustom-estimation-model
 // CHECK_HELP-NEXT: -fdisable-analysis=<name>
@@ -14,7 +15,8 @@
 // CHECK_HELP-NEXT: -fdump-source-fn -
 // CHECK_HELP-NEXT: -fdump-source-fn-ast
 // CHECK_HELP-NEXT: -fenable-analysis=<name>
-// CHECK_HELP-NEXT: -fgenerate-source-file
+// CHECK_HELP-NEXT: -fgenerate-source-file -
+// CHECK_HELP-NEXT: -fgenerate-source-file=<file>
 // CHECK_HELP-NEXT: -fgenerated-source-dir=<dir>
 // CHECK_HELP-NEXT: -fno-validate-clang-version
 // CHECK_HELP-NEXT: -fprint-num-diff-errors

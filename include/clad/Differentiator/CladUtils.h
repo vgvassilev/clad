@@ -18,6 +18,7 @@
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 
 #include <cassert>
@@ -111,25 +112,6 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// be added as well.
     void BuildNNS(clang::Sema& semaRef, clang::DeclContext* DC,
                   clang::CXXScopeSpec& CSS, bool addGlobalNS = false);
-
-    /// Add the namespace specifier to the type if it is not already an elaborated type.
-    /// For example, if the type is `SomeClass` and it is declared in namespace `A::B`,
-    /// as:
-    /// ```
-    /// namespace A {
-    ///  namespace B {
-    ///    struct SomeClass {};
-    ///  }
-    /// }
-    /// ```
-    /// then the function will return `A::B::SomeClass`.
-    /// If the type is already an elaborated type, then it is returned as is.
-    ///
-    /// \param semaRef
-    /// \param[in] C
-    /// \param[in] QT
-    /// \returns  type with namespace specifier added.
-    clang::QualType AddNamespaceSpecifier(clang::Sema& semaRef, clang::ASTContext& C, clang::QualType QT);
 
     /// The context to look up the custom derivative of a call in: that of the
     /// declaration the call found, or, for a block-scope using-declaration,
@@ -288,6 +270,12 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// `(E)`.
     clang::ParenExpr* BuildParenExpr(clang::Sema& semaRef, clang::Expr* E);
 
+    /// Returns `base` wrapped in a `ParenExpr` if it needs parentheses to be
+    /// printed as the base of a member access, e.g. `(*p).x`; otherwise
+    /// returns `base`.
+    clang::Expr* ParenthesizeMemberBase(clang::Sema& semaRef,
+                                        clang::Expr* base);
+
     /// Returns `IdentifierInfo` that represents the value in the `identifier`
     /// parameter.
     clang::IdentifierInfo* GetIdentifierInfo(clang::Sema& semaRef,
@@ -361,14 +349,6 @@ clang::Sema::SemaDiagnosticBuilder diag(
         bool ADL = false,
         const clang::TemplateArgumentListInfo* TemplateArgs = nullptr);
 
-    /// Builds and returns the init expression to initialise `clad::array` and
-    /// `clad::array_ref` from a constant array.
-    ///
-    /// More concretely, it builds the following init list expression:
-    /// `{arr, arrSize}`
-    clang::Expr* BuildCladArrayInitByConstArray(clang::Sema& semaRef,
-                                                clang::Expr* constArrE);
-
     /// Returns true if `FD` is a class static method; otherwise returns
     /// false.
     bool IsStaticMethod(const clang::FunctionDecl* FD);
@@ -384,6 +364,10 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// Returns a valid `SourceRange` to be used in places where clang
     /// requires a valid `SourceRange`.
     clang::SourceRange GetValidSRange(clang::Sema& semaRef);
+
+    /// Whether \p FD is declared in clad::custom_derivatives, as a derivative
+    /// the user provides, which may be defined in another translation unit.
+    bool isCustomDerivativeDecl(const clang::FunctionDecl* FD);
 
     /// Whether Loc is in a `#pragma clad ON` interval. Only the last interval
     /// may have an invalid end location, meaning it remains open.
@@ -413,6 +397,11 @@ clang::Sema::SemaDiagnosticBuilder diag(
     // static_cast<T&&>(E)
     // ```
     clang::Expr* BuildStaticCastToRValue(clang::Sema& semaRef, clang::Expr* E);
+    /// The member \p Name of \p Base, a clad::ValueAndPushforward or
+    /// clad::ValueAndAdjoint: an xvalue when declared as an rvalue reference,
+    /// as the call that returned it was.
+    clang::Expr* BuildResultMember(clang::Sema& S, clang::Scope* Sc,
+                                   clang::Expr* Base, llvm::StringRef Name);
 
     /// Returns true if expression `E` is PRValue or XValue.
     bool IsRValue(const clang::Expr* E);
@@ -523,6 +512,12 @@ clang::Sema::SemaDiagnosticBuilder diag(
     bool isNonDifferentiableType(clang::Sema& S,
                                  const clang::CXXRecordDecl* RD);
 
+    /// Whether a type explicitly opts out of saving its pre-call value when
+    /// passed through a mutable reference. The marker may be on the type or
+    /// its clad::Tag specialization.
+    bool hasNoPrimalTapeAttribute(clang::Sema& S,
+                                  const clang::CXXRecordDecl* RD);
+
     /// Returns true if the type \p CE fundamentally operates on -- the object
     /// of a member call, or the first argument of a free operator (`os << x`)
     /// -- is non-differentiable (Tag-aware, so it honors clad::Tag\<T\>
@@ -568,6 +563,38 @@ clang::Sema::SemaDiagnosticBuilder diag(
 
     /// Returns type clad::Tag\<T\>()
     clang::Expr* GetCladTagExpr(clang::Sema& S, clang::QualType T);
+
+    /// Whether a derivative of \p Mode is one clad calls from another
+    /// derivative, and so takes the template tags of its function.
+    bool TakesTemplateTags(DiffMode Mode);
+    /// The `self` parameter of \p Derivative, the derivative of the member
+    /// function \p Primal, or null. A derivative of a member that is a free
+    /// function takes the object first, as `self`, instead of using `this`.
+    clang::ParmVarDecl* GetSelfParam(clang::FunctionDecl* Derivative,
+                                     const clang::FunctionDecl* Primal);
+    /// The tags a called derivative of \p FD takes first, one for each
+    /// template argument of FD that a call does not deduce: clad::Tag\<T\>
+    /// for a type, std::integral_constant\<T, V\> for a value, as
+    /// std::in_place_type_t and std::in_place_index_t carry them. The
+    /// derivatives of pick\<0\> and pick\<1\> are not templates; the tags
+    /// tell them apart. An argument that is its parameter's default, such as
+    /// an enable_if parameter, is not part of the call and takes no tag.
+    /// \returns false if an argument has no tag yet: a template template
+    /// argument.
+    bool GetTemplateTagTypes(clang::Sema& S, const clang::FunctionDecl* FD,
+                             llvm::SmallVectorImpl<clang::QualType>& Tags);
+    /// The template arguments a call to the specialization \p FD names it with:
+    /// all up to the last one that is neither defaulted nor deduced, as in
+    /// clad::one_hot_vector<double>(...). A deducible argument counts as
+    /// deduced only if \p CallArgs, read back as source, deduce it without
+    /// conflict: `maxOf<double>(1, x)` names its argument.
+    llvm::ArrayRef<clang::TemplateArgument>
+    GetWrittenTemplateArgs(clang::Sema& S, const clang::FunctionDecl* FD,
+                           llvm::ArrayRef<clang::Expr*> CallArgs = {});
+    /// Adds \p Args to \p TALI, the elements of a pack one by one.
+    void AddTemplateArgs(clang::Sema& S,
+                         llvm::ArrayRef<clang::TemplateArgument> Args,
+                         clang::TemplateArgumentListInfo& TALI);
 
     clang::QualType GetParameterDerivativeType(clang::Sema& S, DiffMode Mode,
                                                clang::QualType Type);
@@ -616,11 +643,41 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// Whether a copy of an object of type \p T holds everything a function
     /// can change through a reference to it: \p T reaches no other memory.
     bool reachesNoOtherMemory(const clang::ASTContext& C, clang::QualType T);
+    /// Whether \p RD declares a const operator[] that returns a reference.
+    /// The standard containers follow this convention: such an operator[]
+    /// returns an element and does not modify the container. std::map, whose
+    /// operator[] inserts, has no const operator[].
+    bool hasElementAccessor(const clang::CXXRecordDecl* RD);
+    /// Whether \p MD only returns a reference to an element of a member array
+    /// of its object, or to a member of it, chosen by integral arguments. It
+    /// reads no other memory and writes nothing but its own parameters and
+    /// locals, like `T& operator()(int i, int j) { return m_a[i + j * N]; }`.
+    /// A call to it refers to the same element every time it is evaluated.
+    bool isPureElementAccessor(const clang::CXXMethodDecl* MD);
+    /// Whether \p RD is classified as a contiguous container: whether
+    /// clad::contiguous_container_check<RD>::value is true. Instantiating it
+    /// checks a type classified so against what clad relies on.
+    bool isClassifiedContiguous(clang::Sema& S, const clang::CXXRecordDecl* RD);
+    /// Whether \p E is `v[i]` on a class with an element accessor, or a call
+    /// to a pure element accessor such as `m(i, j)` or `m.at(i)`, where the
+    /// object and the indices have no side effects. Such an expression refers
+    /// to the same element every time it is evaluated, like an array subscript.
+    bool isPureElementAccess(const clang::Expr* E, const clang::ASTContext& C);
+    /// The object the method call \p CE is made on, with its other arguments
+    /// in \p Args: `m` and `i` in both `m.at(i)` and `m[i]`. Null if \p CE
+    /// does not call a method.
+    const clang::Expr*
+    splitMethodCall(const clang::CallExpr* CE,
+                    llvm::ArrayRef<const clang::Expr*>& Args);
 
     bool exprDependsOnVarDecl(const clang::Expr* E, const clang::VarDecl* VD);
 
     bool isLinearConstructor(const clang::CXXConstructorDecl* CD,
                              const clang::ASTContext& C);
+
+    /// Whether \p CE destroys an object without running any code: a pseudo
+    /// destructor call on a scalar, or a call to a trivial destructor.
+    bool isNoOpDestructorCall(const clang::CallExpr* CE);
 
     /// Returns true if the reverse-forward propagator for constructor \p CD is
     /// structurally elidable -- clad need not synthesize one because the plain
@@ -636,6 +693,8 @@ clang::Sema::SemaDiagnosticBuilder diag(
 
     /// Returns true if T allows to edit any memory.
     bool isMemoryType(clang::QualType T);
+    /// Whether `T{}` compiles, as Sema decides it.
+    bool isValueInitializable(clang::Sema& S, clang::QualType T);
     /// Returns true if a function returning T must return its adjoint too.
     bool returnsAdjoint(clang::QualType T);
 
@@ -665,9 +724,35 @@ clang::Sema::SemaDiagnosticBuilder diag(
 
     bool IsDifferentiableType(clang::QualType T);
 
+    /// Whether the parameter \p Idx of the constructor \p Ctor does nothing
+    /// but set integer members, compare, and go on to constructors that do no
+    /// more with it. Its value then never reaches a real, and a tangent object
+    /// may be built with it.
+    bool OnlyCountsWith(const clang::CXXConstructorDecl* Ctor, unsigned Idx);
+    /// If \p CE calls a void function template, passing it a lambda and
+    /// otherwise only values that hold no floating-point number, that lambda.
+    /// The call can only change a differentiable value through the lambda, so
+    /// it is differentiated as a loop over the calls it makes to it.
+    const clang::LambdaExpr* GetCallbackLambda(const clang::CallExpr* CE);
+    /// The lambda the argument \p Arg passes, if any: as written, or copied
+    /// from the temporary before C++17.
+    const clang::LambdaExpr* GetLambdaArg(const clang::Expr* Arg);
+    /// Whether \p S branches, loops or jumps, other than through `?:`, `&&`
+    /// and `||`, or calls a lambda that it passes, as a function template is
+    /// passed one (GetCallbackLambda).
+    bool HasControlFlow(const clang::Stmt* S);
+    /// Whether \p T holds no floating-point number: an integer or an
+    /// enumeration, or an array or a class made only of those.
+    bool HoldsNoFloatingPoint(clang::QualType T);
     /// If \p CE is a memcpy or memmove whose destination or source, before
     /// its conversion to `void*`, holds floating-point data, that type.
     clang::QualType GetByteCopiedFloatingType(const clang::CallExpr* CE);
+
+    /// If \p CE is a memcpy or memmove from an array of a real floating type
+    /// to an array of the same type, a call to clad::byte_copy that copies
+    /// the same elements. Null otherwise.
+    clang::CallExpr* BuildTypedByteCopy(clang::Sema& S,
+                                        const clang::CallExpr* CE);
 
     bool hasElidableReverseForwAttribute(const clang::Decl* D);
 
@@ -677,7 +762,16 @@ clang::Sema::SemaDiagnosticBuilder diag(
                                     const clang::CallExpr* CE);
 
     ///\returns a fully qualified type that is as close as coders would write.
-    clang::QualType makeTypeReadable(clang::Sema& S, clang::QualType Ty);
+    /// An alias declared inside a function is written as the type it stands
+    /// for, since only that function sees it. Aliases of \p Within stay: the
+    /// derivative of \p Within declares them again.
+    clang::QualType
+    makeTypeReadable(clang::Sema& S, clang::QualType Ty,
+                     const clang::DeclContext* Within = nullptr);
+    /// The return type of \p FD as a derivative's signature writes it. A
+    /// deduced return type may name an alias only the body of \p FD sees.
+    clang::QualType GetSignatureReturnType(clang::Sema& S,
+                                           const clang::FunctionDecl* FD);
 
     /// We need to replace std::initializer_list with clad::array in the reverse
     /// mode because the former is temporary by design and it's not possible to
@@ -730,6 +824,15 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// to them.
     void collectWrittenVars(clang::Stmt* S,
                             std::set<const clang::VarDecl*>& Written);
+
+    /// Whether \p S names a variable \p Match accepts, anywhere in it: in the
+    /// body of a lambda it contains too, and in implicit code.
+    bool namesVar(const clang::Stmt* S,
+                  llvm::function_ref<bool(const clang::VarDecl*)> Match);
+    /// Whether \p S names \p VD.
+    inline bool namesVar(const clang::Stmt* S, const clang::VarDecl* VD) {
+      return namesVar(S, [VD](const clang::VarDecl* V) { return V == VD; });
+    }
     } // namespace utils
     } // namespace clad
 

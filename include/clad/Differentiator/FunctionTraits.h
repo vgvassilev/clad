@@ -327,8 +327,6 @@ namespace clad {
   };
 #endif
 
-#define REM_CTOR(...) __VA_ARGS__
-
   // Setup for DropArgs
   struct dummy {};
 

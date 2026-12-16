@@ -1,6 +1,7 @@
 #include "clad/Differentiator/DiffPlanner.h"
 
 #include "ActivityAnalyzer.h"
+#include "LivenessAnalyzer.h"
 #include "TBRAnalyzer.h"
 #include "UsefulAnalyzer.h"
 
@@ -14,6 +15,7 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
+#include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
@@ -30,6 +32,8 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Basic/Lambda.h"
+#include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Version.h"
@@ -47,9 +51,12 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace clang;
 
@@ -63,7 +70,7 @@ void DiffScheduler::PlanRoot(DiffRequest& request,
                              llvm::function_ref<bool()> Prepare) {
   SourceLocation Loc = request.CallContext->getEndLoc();
   if (!isEnabled(Loc)) {
-    if (Loc.isValid() && request.VerboseDiags)
+    if (Loc.isValid())
       utils::diag(m_Sema, DiagnosticsEngine::Warning,
                   request.CallContext->getBeginLoc(),
                   "clad differentiation call is disabled by "
@@ -90,90 +97,211 @@ void DiffScheduler::PlanRoot(DiffRequest& request,
   m_DeferredRequests.clear();
 }
 
-DiffCollector::DiffCollector(DynamicGraph<DiffRequest>& requestGraph, Sema& S,
+DiffCollector::DiffCollector(const CheckpointPragmas& Pragmas,
+                             DynamicGraph<DiffRequest>& requestGraph, Sema& S,
                              OwnedAnalysisContexts& AllAnalysisDC)
-    : m_DiffRequestGraph(requestGraph), m_AllAnalysisDC(AllAnalysisDC),
-      m_Sema(S) {}
+    : m_CheckpointPragmas(Pragmas), m_DiffRequestGraph(requestGraph),
+      m_AllAnalysisDC(AllAnalysisDC), m_Sema(S) {}
 
-bool DiffCollector::TraverseLambdaExpr(LambdaExpr* LE) {
-  if (!m_ParentReq)
-    return RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(LE);
-  // Create a nested request
-  DiffRequest LambdaReq = *m_ParentReq;
-
-  LambdaReq.Function = LE->getCallOperator();
-  LambdaReq.Functor = LE->getLambdaClass();
-  llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &LambdaReq);
-  RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(LE);
-
-  return true;
+/// The variable an lvalue stores into: `g`, `g.v`, `g[i]`.
+static const DeclRefExpr* assignedVar(const Expr* E) {
+  while (true) {
+    E = E->IgnoreParenImpCasts();
+    if (const auto* ME = dyn_cast<MemberExpr>(E)) {
+      if (ME->isArrow())
+        return nullptr;
+      E = ME->getBase();
+    } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+      // `p[i]` stores through a pointer, not into p.
+      E = ASE->getBase()->IgnoreParenImpCasts();
+      if (!E->getType()->isArrayType())
+        return nullptr;
+    } else {
+      break;
+    }
+  }
+  return dyn_cast<DeclRefExpr>(E);
 }
 
-bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
-  if (llvm::is_contained(m_Traversed, request))
+  /// Adds to \p Written the variables of \p Vars that \p S may write, or a
+  /// part of: assigns or increments, calls a non-const member function of,
+  /// passes to a non-const reference parameter, or takes the address of.
+  static void collectWrites(const Stmt* S,
+                            const llvm::SmallPtrSetImpl<const VarDecl*>& Vars,
+                            llvm::SmallPtrSetImpl<const VarDecl*>& Written) {
+    auto mark = [&](const Expr* E) {
+      const DeclRefExpr* DRE = assignedVar(E);
+      const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+      if (VD && Vars.contains(VD))
+        Written.insert(VD);
+    };
+    if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
+      if (BO->isAssignmentOp())
+        mark(BO->getLHS());
+    } else if (const auto* UO = dyn_cast<UnaryOperator>(S)) {
+      if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
+        mark(UO->getSubExpr());
+    } else if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(S)) {
+      const CXXMethodDecl* MD = MCE->getMethodDecl();
+      if (MD && !MD->isConst() && !MD->isStatic())
+        mark(MCE->getImplicitObjectArgument());
+    } else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(S)) {
+      // `r = other`.
+      if (OCE->isAssignmentOp())
+        mark(OCE->getArg(0));
+    }
+    if (const auto* CE = dyn_cast<CallExpr>(S))
+      if (const FunctionDecl* FD = CE->getDirectCallee())
+        for (unsigned I = 0, N = std::min(CE->getNumArgs(), FD->getNumParams());
+             I < N; ++I)
+          if (utils::isNonConstReferenceType(FD->getParamDecl(I)->getType()))
+            mark(CE->getArg(I));
+    // A child may be absent, an omitted part of the statement.
+    for (const Stmt* Child : S->children())
+      if (Child)
+        collectWrites(Child, Vars, Written);
+  }
+
+  bool DiffCollector::TraverseLambdaExpr(LambdaExpr* LE) {
+    if (!m_ParentReq)
+      return RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(LE);
+    llvm::SmallPtrSet<const VarDecl*, 4> ByRef;
+    for (const LambdaCapture& Cap : LE->captures())
+      if (Cap.capturesVariable() && Cap.getCaptureKind() == LCK_ByRef)
+        ByRef.insert(cast<VarDecl>(Cap.getCapturedVar()));
+    llvm::SmallPtrSet<const VarDecl*, 4> Written;
+    if (!ByRef.empty())
+      collectWrites(LE->getCallOperator()->getBody(), ByRef, Written);
+    std::vector<const VarDecl*> Writes;
+    for (const LambdaCapture& Cap : LE->captures())
+      if (Cap.capturesVariable() &&
+          Written.contains(cast<VarDecl>(Cap.getCapturedVar())))
+        Writes.push_back(cast<VarDecl>(Cap.getCapturedVar()));
+    if (!Writes.empty())
+      m_ParentReq->LambdaCaptureWrites[LE] = std::move(Writes);
+    // Create a nested request
+    DiffRequest LambdaReq = *m_ParentReq;
+
+    LambdaReq.Function = LE->getCallOperator();
+    LambdaReq.Functor = LE->getLambdaClass();
+    llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &LambdaReq);
+    RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(LE);
+
     return true;
-  const FunctionDecl* FD = request.Function;
-  bool walked = llvm::any_of(
-      m_Traversed, [FD](const DiffRequest& R) { return R.Function == FD; });
-  m_Traversed.push_back(request);
-  // The first walk of the function reported what is wrong with its body.
-  DiagnosticsEngine& Diags = m_Sema.getDiagnostics();
-  bool suppressed = Diags.getSuppressAllDiagnostics();
-  Diags.setSuppressAllDiagnostics(suppressed || walked);
-  TimedAnalysisRegion R(FD->getNameAsString());
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-  bool result = TraverseDecl(const_cast<FunctionDecl*>(FD));
-  Diags.setSuppressAllDiagnostics(suppressed);
-  return result;
-}
+  }
 
-  bool DiffCollector::PlanNestedRequest(DiffRequest& request) {
-    // Lazily-scheduled requests (pushforward/pullback/higher-order, built in
-    // DerivativeBuilder::HandleNestedDiffRequest) never pass through the static
-    // TU walk, so their planning must be done here on demand. For now this only
-    // records the early-return flag: m_TopMostReq is left null, so
-    // VisitCallExpr and VisitDeclRefExpr bail and no sub-requests are spawned
-    // -- only VisitReturnStmt runs over this request's body.
-    // FIXME: The varied and useful analyses are still force-disabled in
-    // HandleNestedDiffRequest; only TBR is served here.
+  bool DiffCollector::TraverseCallExpr(CallExpr* E) {
+    const LambdaExpr* LE = m_ParentReq ? utils::GetCallbackLambda(E) : nullptr;
+    if (!LE)
+      return RecursiveASTVisitor<DiffCollector>::TraverseCallExpr(E);
+    // The call is differentiated with the lambda's body, which belongs to the
+    // function that makes it, as the body of a loop does: plan the body under
+    // that function's request. The callee needs no derivative, and the other
+    // arguments hold no floating-point value. TBR looks into the body, which
+    // it takes for that of a loop as long as the body has no control flow of
+    // its own. The loop analysis sees what the body writes, as it sees what
+    // any statement in a loop writes, and so stays as it was. The function
+    // does without the other analyses.
+    bool TBR = m_ParentReq->EnableTBRAnalysis;
+    bool Loop = m_ParentReq->EnableLoopAnalysis;
+#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
+    m_ParentReq->Enable##Id##Analysis = false;
+#include "clad/Differentiator/Analyses.def"
+    const Stmt* Body = LE->getCallOperator()->getBody();
+    m_ParentReq->EnableTBRAnalysis = TBR && !utils::HasControlFlow(Body);
+    m_ParentReq->EnableLoopAnalysis = Loop;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    auto* Lambda = const_cast<LambdaExpr*>(LE);
+    return RecursiveASTVisitor<DiffCollector>::TraverseLambdaExpr(Lambda);
+  }
+
+  bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
+    // An equal request walked for another call is walked again if more of
+    // its parameters vary here: the requests of what it calls are seeded
+    // from them. Varied sets only grow, so this ends.
+    auto Walked = llvm::find(m_Traversed, request);
+    if (Walked != m_Traversed.end()) {
+      const std::set<const VarDecl*>& Seen = Walked->getVariedDecls();
+      if (llvm::all_of(
+              request.Function->parameters(), [&](const ParmVarDecl* PVD) {
+                return !request.getVariedDecls().count(PVD) || Seen.count(PVD);
+              }))
+        return true;
+      Walked->mergeAnalyses(request);
+    }
+    const FunctionDecl* FD = request.Function;
+    bool walked = llvm::any_of(
+        m_Traversed, [FD](const DiffRequest& R) { return R.Function == FD; });
+    m_Traversed.push_back(request);
+    // The first walk of the function reported what is wrong with its body.
+    DiagnosticsEngine& Diags = m_Sema.getDiagnostics();
+    bool suppressed = Diags.getSuppressAllDiagnostics();
+    Diags.setSuppressAllDiagnostics(suppressed || walked);
+    TimedAnalysisRegion R(FD->getNameAsString());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    bool result = TraverseDecl(const_cast<FunctionDecl*>(FD));
+    Diags.setSuppressAllDiagnostics(suppressed);
+    return result;
+  }
+
+  static Expr* getOverloadExpr(Sema& S, DeclContext* DC, DiffRequest& R,
+                               bool* foundAnyDecl, bool quiet);
+
+  void DiffCollector::PlanAsTopMost(DiffRequest& request) {
+    // A derivative calls templates, such as custom derivatives, that are not
+    // instantiated yet; their bodies are walked here.
+    m_Sema.PerformPendingInstantiations();
+    // Nothing ran the varied or useful analysis for it.
+    request.EnableVariedAnalysis = false;
+    request.EnableUsefulAnalysis = false;
     const FunctionDecl* Def =
         request.Function ? request.Function->getDefinition() : nullptr;
-    if (!Def || !Def->hasBody())
-      return true;
-
-    // Give the request the analysis context TBR needs. DiffRequest runs TBR
-    // lazily out of shouldBeRecorded(), so building the context is all that is
-    // required for a dynamically scheduled reverse-mode request to drop the
-    // stores its reverse sweep never reads back. Hessian mode benefits most:
-    // its reverse pass runs once per direction over a first-order derivative.
-    //
-    // Only the reverse-mode family consults shouldBeRecorded(); a context built
-    // for, say, a pushforward would never be looked at. TBRAnalyzer::Analyze
-    // seeds its state from request.Function's parameters and matches them
-    // against the decls the CFG refers to, so the two must be the same
-    // FunctionDecl -- a redeclaration has its own ParmVarDecls, which would
-    // silently match nothing. shouldBeRecorded() refuses to analyze a lambda
-    // call operator for the same kind of reason, so do not arm TBR for one.
-    bool usesTBR = request.Mode == DiffMode::reverse ||
-                   request.Mode == DiffMode::pullback ||
-                   request.Mode == DiffMode::jacobian ||
-                   request.Mode == DiffMode::reverse_mode_forward_pass;
-    if (usesTBR && request.EnableTBRAnalysis && !request.m_AnalysisDC &&
-        request.Function == Def && !isLambdaCallOperator(Def)) {
-      // One context per function: the same nested request is planned again
-      // whenever another call site asks for its derivative.
-      AnalysisDeclContext*& ADC = m_NestedAnalysisDC[Def];
-      if (!ADC) {
-        clang::CFG::BuildOptions Options;
-        m_AllAnalysisDC.push_back(std::make_unique<AnalysisDeclContext>(
-            /*AnalysisDeclContextManager=*/nullptr, Def, Options));
-        ADC = m_AllAnalysisDC.back().get();
-      }
-      request.m_AnalysisDC = ADC;
+    // A function with no definition, such as a custom derivative only declared
+    // here, may have its own derivative declared next to it: use that one.
+    if (!Def && request.Function && !request.CustomDerivative) {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      auto* DC = const_cast<DeclContext*>(request.Function->getDeclContext());
+      request.CustomDerivative =
+          getOverloadExpr(m_Sema, DC, request, /*foundAnyDecl=*/nullptr,
+                          /*quiet=*/true);
     }
-
-    llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &request);
-    return TraverseStmt(Def->getBody());
+    if (Def && Def->hasBody()) {
+      // Give the request the analysis context TBR needs: DiffRequest runs TBR
+      // lazily out of shouldBeRecorded(). Only the reverse-mode family
+      // consults it. TBRAnalyzer matches request.Function's parameters
+      // against the decls the CFG refers to, so the two must be the same
+      // FunctionDecl, and shouldBeRecorded() refuses a lambda call operator.
+      bool usesTBR = request.Mode == DiffMode::reverse ||
+                     request.Mode == DiffMode::pullback ||
+                     request.Mode == DiffMode::jacobian ||
+                     request.Mode == DiffMode::reverse_mode_forward_pass;
+      if (usesTBR && request.EnableTBRAnalysis && !request.m_AnalysisDC &&
+          request.Function == Def && !isLambdaCallOperator(Def)) {
+        // One context per function: an equal request is planned again for
+        // every call that asks for it.
+        AnalysisDeclContext*& ADC = m_NestedAnalysisDC[Def];
+        if (!ADC) {
+          clang::CFG::BuildOptions Options;
+          m_AllAnalysisDC.push_back(std::make_unique<AnalysisDeclContext>(
+              /*AnalysisDeclContextManager=*/nullptr, Def, Options));
+          ADC = m_AllAnalysisDC.back().get();
+        }
+        request.m_AnalysisDC = ADC;
+      }
+      // Its callees are planned as a top-level request's are; a pullback's as
+      // a gradient's.
+      DiffRequest Top = request;
+      if (Top.Mode == DiffMode::pullback)
+        Top.Mode = DiffMode::reverse;
+      llvm::SaveAndRestore<const DiffRequest*> SavedTop(m_TopMostReq, &Top);
+      llvm::SaveAndRestore<DiffRequest*> SavedParent(m_ParentReq, &request);
+      llvm::SaveAndRestore<bool> SavedGlobals(m_PlansGlobalAdjoints, false);
+      TraverseStmt(Def->getBody());
+    }
+    // TBR runs lazily, given the context built above.
+    request.EnableTBRAnalysis =
+        request.EnableTBRAnalysis && request.m_AnalysisDC != nullptr;
+    m_DiffRequestGraph.addNode(request, /*isSource=*/true);
   }
 
   /// Whether \p S contains a call forward mode may skip differentiating: a
@@ -235,28 +363,94 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     runVariedAnalysis(request, AnalysisDC);
   }
 
-  /// Whether the argument of the call \p E for its parameter \p i is passed
-  /// by reference or pointer and names a variable of \p Caller that activity
-  /// analysis leaves without an adjoint: a local it gives none, or, in a
-  /// pullback it planned without a parameter, that parameter. Reverse mode
-  /// has none to pass for it.
-  static bool passesNoAdjoint(const CallExpr* E, std::size_t i,
-                              const DiffRequest& Caller) {
-    if (!Caller.EnableVariedAnalysis)
+  /// The declaration whose memory \p E points or refers to: `x` for `&x[i]`
+  /// or `x + 2`.
+  static const ValueDecl* pointedToDecl(const Expr* E) {
+    E = E->IgnoreParenImpCasts();
+    if (const auto* UO = dyn_cast<UnaryOperator>(E))
+      if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_Deref)
+        return pointedToDecl(UO->getSubExpr());
+    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E))
+      return pointedToDecl(ASE->getBase());
+    if (const auto* BO = dyn_cast<BinaryOperator>(E))
+      if (BO->isAdditiveOp())
+        return pointedToDecl(BO->getLHS()->getType()->isPointerType()
+                                 ? BO->getLHS()
+                                 : BO->getRHS());
+    if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
+      return DRE->getDecl();
+    return nullptr;
+  }
+
+  /// Whether reverse mode has no adjoint for what \p E points or refers to in
+  /// \p Caller, whose globals have adjoints only if \p GlobalsHaveAdjoints.
+  static bool hasNoAdjoint(const Expr* E, const DiffRequest& Caller,
+                           bool GlobalsHaveAdjoints, unsigned Depth = 0) {
+    E = E->IgnoreParenImpCasts();
+    // clad writes a null tangent as nullptr of the pointer's type.
+    auto isNull = [&Caller](const Expr* P) {
+      P = P->IgnoreParenImpCasts();
+      return isa<CXXNullPtrLiteralExpr>(P) ||
+             P->isNullPointerConstant(Caller->getASTContext(),
+                                      Expr::NPC_ValueDependentIsNotNull);
+    };
+    // A local that starts null has no adjoint; a null argument is passed on
+    // as its own adjoint.
+    if (Depth && isNull(E))
+      return true;
+    if (const auto* CO = dyn_cast<ConditionalOperator>(E)) {
+      const Expr* True = CO->getTrueExpr();
+      const Expr* False = CO->getFalseExpr();
+      // Reverse mode builds the adjoint of a conditional from those of its
+      // arms, and none unless both have one. A null arm is its own, so the
+      // conditional then has one only if its other arm has: a pushforward's
+      // `(_d_x ? _d_x + 1 : nullptr)` has none where `_d_x` has none, also
+      // when it is passed as an argument.
+      if (isNull(False))
+        return hasNoAdjoint(True, Caller, GlobalsHaveAdjoints, Depth);
+      if (isNull(True))
+        return hasNoAdjoint(False, Caller, GlobalsHaveAdjoints, Depth);
+      return hasNoAdjoint(True, Caller, GlobalsHaveAdjoints, Depth) &&
+             hasNoAdjoint(False, Caller, GlobalsHaveAdjoints, Depth);
+    }
+    const ValueDecl* D = pointedToDecl(E);
+    if (isa_and_nonnull<FunctionDecl>(D))
+      return true;
+    if (const auto* PVD = dyn_cast_or_null<ParmVarDecl>(D))
+      return !Caller.hasAdjoint(PVD);
+    const auto* VD = dyn_cast_or_null<VarDecl>(D);
+    // A global has no adjoint in a request planned inside another one, such
+    // as the reverse pass a hessian runs over a pushforward. For example,
+    // `&gFunc` passed as the object of a member's derivative has none there.
+    if (VD && !VD->hasLocalStorage() && !GlobalsHaveAdjoints)
+      return true;
+    if (!VD || !VD->hasLocalStorage() || VD->getType()->isReferenceType())
       return false;
+    if (!Caller.shouldHaveAdjoint(VD))
+      return true;
+    // A local pointer has the adjoint of what it starts pointing to, unless
+    // the function points it elsewhere, as `cudaMalloc(&p, n)` does.
+    if (!VD->getType()->isPointerType() || !VD->getInit() || Depth >= 4 ||
+        !hasNoAdjoint(VD->getInit(), Caller, GlobalsHaveAdjoints, Depth + 1))
+      return false;
+    llvm::SmallPtrSet<const VarDecl*, 1> Vars{VD};
+    llvm::SmallPtrSet<const VarDecl*, 1> Written;
+    if (const Stmt* Body = Caller.Function->getBody())
+      collectWrites(Body, Vars, Written);
+    return Written.empty();
+  }
+
+  /// Whether the argument of the call \p E for its parameter \p i is passed
+  /// by reference or pointer, and reverse mode has no adjoint to pass for it.
+  static bool passesNoAdjoint(const CallExpr* E, std::size_t i,
+                              const DiffRequest& Caller,
+                              bool GlobalsHaveAdjoints) {
     const auto* MD = dyn_cast<CXXMethodDecl>(E->getDirectCallee());
     if (isa<CXXOperatorCallExpr>(E) && MD && MD->isInstance())
       ++i;
     if (i >= E->getNumArgs() || !utils::IsReferenceOrPointerArg(E->getArg(i)))
       return false;
-    const auto* DRE =
-        dyn_cast<DeclRefExpr>(E->getArg(i)->IgnoreParenImpCasts());
-    const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-    if (const auto* PVD = dyn_cast_or_null<ParmVarDecl>(VD))
-      return Caller.Mode == DiffMode::pullback &&
-             !Caller.HasIndependentParameter(PVD);
-    return VD && VD->hasLocalStorage() && !VD->getType()->isReferenceType() &&
-           !Caller.shouldHaveAdjoint(VD);
+    return hasNoAdjoint(E->getArg(i), Caller, GlobalsHaveAdjoints);
   }
 
   /// The assignments, increments and decrements in \p E, outermost first, in
@@ -330,6 +524,21 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     });
   }
 
+  /// Whether the custom derivative \p E refers to, a function or every
+  /// function in an overload set, is an elidable reverse_forw.
+  static bool isElidableReverseForw(const Expr* E) {
+    auto elidable = [](const NamedDecl* D) {
+      D = D->getUnderlyingDecl();
+      if (const auto* FTD = dyn_cast<FunctionTemplateDecl>(D))
+        D = FTD->getTemplatedDecl();
+      return utils::hasElidableReverseForwAttribute(D);
+    };
+    const auto* DRE = dyn_cast_or_null<DeclRefExpr>(E);
+    const auto* OE = dyn_cast_or_null<OverloadExpr>(E);
+    return DRE ? elidable(DRE->getDecl())
+               : OE && OE->getNumDecls() && llvm::all_of(OE->decls(), elidable);
+  }
+
   static Expr* getOverloadExpr(Sema& S, DeclContext* DC, DiffRequest& R,
                                bool* foundAnyDecl = nullptr,
                                bool quiet = false) {
@@ -367,6 +576,10 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
                              !R.EnableErrorEstimation;
 
     ASTContext& C = S.getASTContext();
+    // A request clad makes itself, such as a hessian's reverse pass, has no
+    // call to point at.
+    SourceLocation Loc =
+        R.CallContext ? R.CallContext->getBeginLoc() : utils::GetValidSLoc(S);
     auto LookupPropagator = [&C, &S, &DC](const std::string& Name) {
       IdentifierInfo* II = &C.Idents.get(Name);
       DeclarationNameInfo DNInfo(II, utils::GetValidSLoc(S));
@@ -447,7 +660,7 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         R.PullbackStateParam = stateArg;
       }
 
-    TemplateSpecCandidateSet FailedCandidates(R.CallContext->getBeginLoc(),
+    TemplateSpecCandidateSet FailedCandidates(Loc,
                                               /*ForTakingAddress=*/false);
     if (Expr* overload =
             utils::MatchOverloadType(S, dTy, Found, FailedCandidates))
@@ -482,8 +695,7 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           QualType relaxedDTy = C.getFunctionType(
               relaxedRetTy, FPT->getParamTypes(), FPT->getExtProtoInfo());
           TemplateSpecCandidateSet RelaxedCandidates(
-              R.CallContext->getBeginLoc(),
-              /*ForTakingAddress=*/false);
+              Loc, /*ForTakingAddress=*/false);
           if (Expr* overload = utils::MatchOverloadType(S, relaxedDTy, Found,
                                                         RelaxedCandidates))
             return overload;
@@ -499,11 +711,66 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         DiagnosticsEngine::Error,
         "user-defined derivative for %0 was provided but not used; "
         "expected signature %1 does not match");
-    S.Diag(R.CallContext->getBeginLoc(), errId) << R.Function << dTy;
-    FailedCandidates.NoteCandidates(S, R.CallContext->getBeginLoc());
+    S.Diag(Loc, errId) << R.Function << dTy;
+    FailedCandidates.NoteCandidates(S, Loc);
     utils::DiagnoseSignatureMismatch(S, dTy, Found);
 
     return nullptr;
+  }
+
+  void DiffCollector::noteElementAccesses(DiffRequest& request) {
+    std::function<void(const Stmt*)> walk = [&](const Stmt* S) {
+      if (!S)
+        return;
+      const auto* CE = dyn_cast<CallExpr>(S);
+      llvm::ArrayRef<const Expr*> Args;
+      const auto* MD = CE && utils::splitMethodCall(CE, Args)
+                           ? cast<CXXMethodDecl>(CE->getDirectCallee())
+                           : nullptr;
+      const auto* OCE = dyn_cast_or_null<CXXOperatorCallExpr>(CE);
+      bool Subscript = OCE && OCE->getOperator() == OO_Subscript;
+      bool Pure = MD && utils::isPureElementAccessor(MD);
+      if (Subscript || Pure) {
+        auto Known = m_ElidedAccessors.find(MD);
+        if (Known == m_ElidedAccessors.end()) {
+          DiffRequest Forw;
+          Forw.Function = MD;
+          Forw.BaseFunctionName = utils::ComputeEffectiveFnName(MD);
+          Forw.Mode = DiffMode::reverse_mode_forward_pass;
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+          Forw.CallContext = const_cast<CallExpr*>(CE);
+          DiffRequest Pullback = Forw;
+          Pullback.Mode = DiffMode::pullback;
+          // A derivative the user wrote decides. Without one, a pure element
+          // accessor needs no reverse_forw either: called on the adjoint
+          // object, it gives the adjoint of the element.
+          bool OwnForw = false;
+          bool OwnPullback = false;
+          bool Elided = false;
+          if (LookupCustomDerivativeDecl(Forw, &OwnForw))
+            Elided = isElidableReverseForw(Forw.CustomDerivative);
+          else if (Pure)
+            Elided = !OwnForw &&
+                     !LookupCustomDerivativeDecl(Pullback, &OwnPullback) &&
+                     !OwnPullback;
+          Known = m_ElidedAccessors.insert({MD, Elided}).first;
+        }
+        if (Known->second)
+          request.ElementAccesses.insert(CE);
+      }
+      const auto* MCE = dyn_cast<CXXMemberCallExpr>(S);
+      const CXXRecordDecl* RD = MCE ? MCE->getRecordDecl() : nullptr;
+      if (RD && RD->hasDefinition()) {
+        auto [It, New] = m_Contiguous.try_emplace(RD, false);
+        if (New)
+          It->second = utils::isClassifiedContiguous(m_Sema, RD);
+        if (It->second)
+          request.ContiguousContainers.insert(RD);
+      }
+      for (const Stmt* Child : S->children())
+        walk(Child);
+    };
+    walk(request->getBody());
   }
 
   bool DiffCollector::LookupCustomDerivativeDecl(DiffRequest& request,
@@ -512,9 +779,8 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
       *foundAnyDecl = false;
     NamespaceDecl* cladNS =
         utils::LookupNSD(m_Sema, "clad", /*shouldExist=*/true);
-    NamespaceDecl* customDerNS =
-        utils::LookupNSD(m_Sema, "custom_derivatives",
-                         /*shouldExist=*/false, cladNS);
+    NamespaceDecl* customDerNS = utils::LookupNSD(
+        m_Sema, "custom_derivatives", /*shouldExist=*/false, cladNS);
     if (!customDerNS)
       return false;
     if (request.Mode == DiffMode::unknown)
@@ -627,7 +893,7 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     DiffRequest request;
 
     FunctionDecl* FD = E->getDirectCallee();
-    if (!FD)
+    if (!FD || utils::isNoOpDestructorCall(E))
       return true;
 
     bool nonDiff = false;
@@ -647,10 +913,23 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     if (clad::utils::callOperatesOnNonDifferentiableType(m_Sema, E))
       return true;
 
+    // A byte copy of floating-point data is differentiated as the
+    // element-wise copy it stands for. The body holds the byte copy, so what
+    // is learnt of that copy is recorded of it as well.
+    if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, E)) {
+      bool Continue = VisitCallExpr(typed);
+      if (m_ParentReq)
+        for (std::set<const Expr*>* Calls :
+             {&m_ParentReq->ReplayableCalls, &m_ParentReq->OutputOnlyCalls})
+          if (Calls->count(typed))
+            Calls->insert(E);
+      return Continue;
+    }
     if (diagnoseByteCopy(E))
       return true;
 
-    request.VerboseDiags = false;
+    const bool reverseRoot = m_TopMostReq->Mode == DiffMode::reverse ||
+                             m_TopMostReq->Mode == DiffMode::pullback;
     request.inheritAnalysesFrom(*m_TopMostReq);
     request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
     request.EnableErrorEstimation = m_TopMostReq->EnableErrorEstimation;
@@ -658,20 +937,16 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
 
     const auto* MD = dyn_cast<CXXMethodDecl>(FD);
     if (MD) {
-      if (isLambdaCallOperator(MD) &&
-          (m_TopMostReq->Mode == DiffMode::reverse ||
-           m_TopMostReq->Mode == DiffMode::pullback)) {
-        request.EnableVariedAnalysis = false;
+      // Reverse mode differentiates a lambda's body where it is called. A
+      // pushforward, even one a gradient uses, needs one planned for it.
+      if (isLambdaCallOperator(MD) && reverseRoot &&
+          m_ParentReq->Mode != DiffMode::pushforward)
         return true;
-      }
       // Captured lambda pushforward is built directly
       if (isLambdaCallOperator(MD) && !MD->getParent()->field_empty() &&
           (m_TopMostReq->Mode == DiffMode::forward ||
            m_TopMostReq->Mode == DiffMode::vector_forward_mode))
         return true;
-      const CXXRecordDecl* CD = MD->getParent();
-      if (clad::utils::hasNonDifferentiableAttribute(CD))
-        nonDiff = true;
     }
 
     QualType returnType = FD->getReturnType();
@@ -690,8 +965,7 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     // decision for instance calls until custom derivatives are known because
     // their implicit object can carry the adjoint.
     hasNoMemoryInputForPointerOrRefReturn =
-        !utils::hasMemoryTypeParams(FD) && hasPointerOrRefReturn &&
-        m_TopMostReq->Mode == DiffMode::reverse;
+        !utils::hasMemoryTypeParams(FD) && hasPointerOrRefReturn && reverseRoot;
     // Skip reverse-mode scheduling for integral-return helper calls that
     // cannot accumulate through memory arguments. Keep this narrow to avoid
     // suppressing diagnostics on variadic/non-helper calls.
@@ -701,21 +975,19 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           QualType ParamType = PVD->getType();
           return ParamType->isPointerType() || ParamType->isReferenceType();
         });
-    if (m_TopMostReq->Mode == DiffMode::reverse && !FD->isVariadic() &&
-        HasPointerOrReferenceParam && !utils::hasMemoryTypeParams(FD) &&
+    if (reverseRoot && !FD->isVariadic() && HasPointerOrReferenceParam &&
+        !utils::hasMemoryTypeParams(FD) &&
         returnType->isIntegralOrEnumerationType())
       nonDiff = true;
 
-    if (nonDiff && m_TopMostReq->Mode != DiffMode::reverse)
+    if (nonDiff && !reverseRoot)
       return true;
 
     request.Function = FD;
-    request.CallContext = E;
     // A pushforward has no way to hand an adjoint to a global.
-    bool canUsePushforwardInRevMode = m_TopMostReq->Mode == DiffMode::reverse &&
-                                      !request.EnableErrorEstimation &&
-                                      !touchesGlobal &&
-                                      utils::canUsePushforwardInRevMode(FD, E);
+    bool canUsePushforwardInRevMode =
+        reverseRoot && !request.EnableErrorEstimation && !touchesGlobal &&
+        utils::canUsePushforwardInRevMode(FD, E);
 
     std::string FDName = FD->getNameAsString();
 #if CLANG_VERSION_MAJOR < 16
@@ -727,12 +999,15 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     // pushforward, we also need to schedule pushforward_pullback.
     if (m_ParentReq->CustomDerivative || m_ParentReq->Mode == DiffMode::unknown)
       request.Mode = DiffMode::unknown;
+    // A pushforward calls pushforwards, whatever the top-most request is: a
+    // gradient differentiates a real function of one real argument through
+    // its pushforward, and every callee of that pushforward needs one too.
     else if (m_TopMostReq->Mode == DiffMode::forward ||
              m_TopMostReq->Mode == DiffMode::hessian ||
+             m_ParentReq->Mode == DiffMode::pushforward ||
              canUsePushforwardInRevMode)
       request.Mode = DiffMode::pushforward;
-    else if (m_TopMostReq->Mode == DiffMode::reverse ||
-             m_TopMostReq->Mode == DiffMode::pullback)
+    else if (reverseRoot)
       request.Mode = DiffMode::pullback;
     else if (m_TopMostReq->Mode == DiffMode::vector_forward_mode ||
              m_TopMostReq->Mode == DiffMode::jacobian ||
@@ -764,7 +1039,8 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           // Reverse mode asks for the pullback without a parameter it has
           // no adjoint to pass for. Plan that pullback, not one it never
           // calls.
-          if (dropNoAdjoint && passesNoAdjoint(E, i, *m_ParentReq)) {
+          if (dropNoAdjoint &&
+              passesNoAdjoint(E, i, *m_ParentReq, m_PlansGlobalAdjoints)) {
             droppedNoAdjoint = true;
             continue;
           }
@@ -775,8 +1051,14 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           Expr* ArgE = E->getArg(i)->IgnoreParens()->IgnoreParenCasts();
           if (const auto* DRE = dyn_cast<DeclRefExpr>(ArgE))
             PVD = dyn_cast<ParmVarDecl>(DRE->getDecl());
+          // The planner walks the function itself, so its parameters are
+          // the ones in DVI: no name matching, which would take the tangent
+          // `_d_x` of a pushforward for the adjoint of `x`.
           bool IsDifferentiableArg =
-              !PVD || m_ParentReq->HasIndependentParameter(PVD);
+              !PVD || llvm::any_of(m_ParentReq->DVI,
+                                   [PVD](const DiffInputVarInfo& dParam) {
+                                     return dParam.param == PVD;
+                                   });
 
           if (!utils::isArrayOrPointerType(paramDecl->getType()) ||
               IsDifferentiableArg)
@@ -806,11 +1088,32 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     }
 
     // Warn if we find pullbacks.
-    if (canUsePushforwardInRevMode && m_TopMostReq->Mode == DiffMode::reverse) {
+    if (canUsePushforwardInRevMode) {
       DiffRequest R = request;
       R.BaseFunctionName = utils::ComputeEffectiveFnName(R.Function);
       R.Mode = DiffMode::pullback;
-      if (LookupCustomDerivativeDecl(R)) {
+      // The request was planned as a pushforward and names no parameters,
+      // which asks for a pullback without the adjoint of the argument. Look
+      // first for the one a user writes, which takes it: otherwise a pullback
+      // that is merely unused is reported as one with the wrong signature,
+      // an error. Then for one without the adjoint, which is as unused, and
+      // report what matches neither against the pullback a user has to write.
+      DiffRequest Full = R;
+      Full.DVI.clear();
+      for (const ParmVarDecl* PVD : Full.Function->parameters())
+        if (!utils::hasNonDifferentiableAttribute(PVD))
+          Full.DVI.push_back(PVD);
+      bool declared = false;
+      bool found = false;
+      if (LookupCustomDerivativeDecl(Full, &declared)) {
+        R = Full;
+        found = true;
+      } else if (declared) {
+        found = LookupCustomDerivativeDecl(R, &declared);
+        if (!found)
+          LookupCustomDerivativeDecl(Full);
+      }
+      if (found) {
         utils::diag(m_Sema, DiagnosticsEngine::Warning,
                     R.CallContext->getBeginLoc(),
                     "unused function '%0_pullback'; '%0' is a real-domain, "
@@ -842,9 +1145,9 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     llvm::SaveAndRestore<const DiffRequest*> Top(m_TopMostReq, &request);
     llvm::SaveAndRestore<DiffRequest*> Parent(m_ParentReq, nullptr);
     m_Traversed.clear();
-    if ((request.Mode == DiffMode::reverse ||
-         request.Mode == DiffMode::pullback) &&
-        request.EnableVariedAnalysis)
+    if (request.EnableVariedAnalysis &&
+        ((request.Mode == DiffMode::reverse && request.Args) ||
+         request.Mode == DiffMode::pullback))
       seedVariedDirection(request);
     if (request.Function->hasAttr<CUDAGlobalAttr>())
       for (size_t I = 0; I < request.Function->getNumParams(); ++I)
@@ -873,19 +1176,20 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &request);
     if (request.Function->getDefinition())
       request.Function = request.Function->getDefinition();
+    // TBR may run below, before the request is processed.
+    request.addLoopCheckpoints(m_CheckpointPragmas);
 
     // Functions with side-effects require TBR.
     bool isNonConstMethod = false;
     if (const auto* MD = dyn_cast<CXXMethodDecl>(FD))
-      isNonConstMethod = MD && MD->isInstance() && !MD->isConst();
+      isNonConstMethod = MD->isInstance() && !MD->isConst();
     else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(E))
       isNonConstMethod =
           utils::isNonConstReferenceType(OCE->getArg(0)->getType());
     bool requestTBR =
         request.EnableTBRAnalysis &&
         (request.Mode == DiffMode::pullback || isNonConstMethod) &&
-        utils::hasMemoryTypeParams(request.Function) && request->isDefined() &&
-        E->getDirectCallee();
+        utils::hasMemoryTypeParams(request.Function) && request->isDefined();
     bool shouldUseRestoreTracker =
         utils::shouldUseRestoreTracker(request.Function);
     // Literal-only calls like log(2) are non-differentiable, so their
@@ -926,6 +1230,9 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         nonDiff = true;
     }
 
+    // Whether a hessian is built from reverse passes over the first-order
+    // derivatives planned below.
+    bool hasReversePasses = false;
     // Enzyme differentiates the emitted IR, so the only thing clad produces
     // for such a request is the __enzyme_autodiff call. Analysing the body and
     // recursing into the call graph would schedule pullbacks nothing consumes,
@@ -945,16 +1252,25 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
       } else if (request.EnableVariedAnalysis && request->isDefined()) {
         // The opt-in analysis; requests it seeds are seeded by the collector.
         runVariedAnalysis(request, AnalysisDC.get());
+      } else if (request.EnableVariedAnalysis) {
+        // A function clad defines itself, such as a derivative asked for
+        // elsewhere, has no body yet to find what varies in: leave it all
+        // varied, as without the analysis.
+        request.EnableVariedAnalysis = false;
       }
 
-      if (m_TopMostReq->EnableUsefulAnalysis) {
+      if (m_TopMostReq->EnableUsefulAnalysis && request->isDefined()) {
         TimedAnalysisRegion R("UA " + request.BaseFunctionName);
         UsefulAnalyzer analyzer(AnalysisDC.get(), request.getUsefulDecls());
         analyzer.Analyze(request.Function);
+      } else if (m_TopMostReq->EnableUsefulAnalysis) {
+        // As for varied analysis: no body yet, nothing to find useful in.
+        request.EnableUsefulAnalysis = false;
       }
 
       m_AllAnalysisDC.push_back(std::move(AnalysisDC));
       request.m_AnalysisDC = m_AllAnalysisDC.back().get();
+      noteElementAccesses(request);
 
       //  Recurse into call graph. With a custom derivative the body is walked
       // for TBR alone and never differentiated.
@@ -966,9 +1282,19 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         TimedAnalysisRegion R("TBR " + request.BaseFunctionName);
         ParamInfo& modifiedParams = request.getModifiedParams();
         ParamInfo& usedParams = request.getUsedParams();
+        for (const FunctionDecl* Callee : getGlobalAccess(FD).Callees) {
+          auto modified = m_ModifiedSummaries.find(Callee);
+          if (modified != m_ModifiedSummaries.end())
+            modifiedParams.insert(*modified);
+          auto used = m_UsedSummaries.find(Callee);
+          if (used != m_UsedSummaries.end())
+            usedParams.insert(*used);
+        }
         TBRAnalyzer analyzer(request.m_AnalysisDC, request.getToBeRecorded(),
                              &modifiedParams, &usedParams);
         analyzer.Analyze(request);
+        m_ModifiedSummaries[FD] = modifiedParams[FD];
+        m_UsedSummaries[FD] = usedParams[FD];
         if (modifiedParams[FD].empty())
           shouldUseRestoreTracker = false;
         if (DiffRequest* Parent = Saved.get()) {
@@ -1018,40 +1344,19 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         // which only the per-direction scheme honors.
         llvm::SmallVector<DiffRequest, 8> forwRequests;
         bool hasCustomForwardDerivative = false;
-        DiffRequest forwRequest = request;
-        forwRequest.Mode = DiffMode::forward;
-        forwRequest.CallUpdateRequired = false;
-        if (request.Mode == DiffMode::hessian_diagonal)
-          forwRequest.RequestedDerivativeOrder = 2;
-        for (const auto& dParam : request.DVI) {
-          const auto* PVD = cast<ParmVarDecl>(dParam.param);
-          auto indexInterval = dParam.paramIndexInterval;
-          bool perIndex = utils::isArrayOrPointerType(PVD->getType());
-          std::size_t start = perIndex ? indexInterval.Start : 0;
-          std::size_t finish = perIndex ? indexInterval.Finish : 1;
-          for (std::size_t i = start; i < finish; ++i) {
-            // FIXME: We shouldn't synthesize Args strings.
-            std::string independentArgString = PVD->getNameAsString();
-            if (perIndex)
-              independentArgString += "[" + std::to_string(i) + "]";
-            forwRequest.Args = utils::CreateStringLiteral(
-                m_Sema.getASTContext(), independentArgString);
-            forwRequest.UpdateDiffParamsInfo(m_Sema);
-            if (perIndex && !forwRequest.DVI.empty())
-              forwRequest.DVI.back().TotalCapacity = indexInterval.Finish;
-            // Every row of an array parameter seeds the same VarDecl, so the
-            // first row's analysis holds for all of them.
-            if (i == start)
-              analyzeDirection(forwRequest, request.m_AnalysisDC);
-            // The request is reused across directions and the lookup only
-            // writes on success; without this reset a direction with a
-            // custom derivative leaks it into every direction after it.
-            forwRequest.CustomDerivative = nullptr;
-            hasCustomForwardDerivative |=
-                LookupCustomDerivativeDecl(forwRequest);
-            forwRequests.push_back(forwRequest);
-          }
-        }
+        request.forEachHessianDirection(m_Sema, [&](DiffRequest& forwRequest,
+                                                    bool FirstRow) {
+          // Every row of an array parameter seeds the same VarDecl, so the
+          // first row's analysis holds for all of them.
+          if (FirstRow)
+            analyzeDirection(forwRequest, request.m_AnalysisDC);
+          // The request is reused across directions and the lookup only
+          // writes on success; without this reset a direction with a
+          // custom derivative leaks it into every direction after it.
+          forwRequest.CustomDerivative = nullptr;
+          hasCustomForwardDerivative |= LookupCustomDerivativeDecl(forwRequest);
+          forwRequests.push_back(forwRequest);
+        });
         if (hasCustomForwardDerivative)
           request.UseHessianVectorProducts = false;
 
@@ -1061,15 +1366,21 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           // A custom pushforward is free to take any signature, and the
           // wrapper builds its calls by position; derive per direction
           // instead.
-          if (LookupCustomDerivativeDecl(pushforwardRequest))
+          if (LookupCustomDerivativeDecl(pushforwardRequest)) {
             request.UseHessianVectorProducts = false;
-          else
+          } else {
             m_DiffRequestGraph.addNode(pushforwardRequest, /*isSource=*/true);
+            hasReversePasses = true;
+          }
         }
 
-        if (!request.UseHessianVectorProducts)
+        if (!request.UseHessianVectorProducts) {
           for (DiffRequest& fr : forwRequests)
             m_DiffRequestGraph.addNode(fr, /*isSource=*/true);
+          // A diagonal has no reverse passes, but its second derivatives are
+          // planned only once the first exist: it waits for them all the same.
+          hasReversePasses = true;
+        }
       }
     }
 
@@ -1090,6 +1401,16 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
           forwPassRequest.PullbackStateParam.isNull() &&
           !utils::allocatesIntoRecordParam(request.Function))
         Saved.get()->ReplayableCalls.insert(E);
+      // The liveness analysis of the pullback leaves out its stores into its
+      // pointer parameters.
+      if (!nonDiff && Saved.get() && !hasCustomPullback &&
+          request.EnableLivenessAnalysis &&
+          touchesOnlyOutputs(request.Function))
+        Saved.get()->OutputOnlyCalls.insert(E);
+      // A custom pullback without a custom reverse_forw does not restore the
+      // memory the call wrote.
+      if (!nonDiff && Saved.get() && hasCustomPullback && !hasCustomReverseForw)
+        Saved.get()->NonReplayingCalls.insert(E);
     }
 
     // The call, the stores around it and its pullback each use an argument.
@@ -1140,8 +1461,32 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
         Saved.get()->CalleeGlobalWrites[E] = std::move(Globals);
     }
 
-    if (!nonDiff && request.Mode != DiffMode::unknown)
-      m_DiffRequestGraph.addNode(request, /*isSource=*/true);
+    if (!nonDiff && request.Mode != DiffMode::unknown) {
+      // A custom derivative defined in another translation unit has its
+      // derivative declared here, to be defined along with it.
+      if (!request->isDefined() &&
+          utils::isCustomDerivativeDecl(request.Function))
+        request.DeclarationOnly = true;
+      // A request equal to one planned for another call shares its
+      // derivative, which has to be right for this call too.
+      std::pair<DiffRequest*, bool> Planned =
+          m_DiffRequestGraph.findNode(request);
+      if (Planned.first && !Planned.second)
+        Planned.first->mergeAnalyses(request);
+      // A hessian waits for its reverse passes, which an entry after its
+      // first-order derivatives plans once they exist. A derivative declared
+      // in the source is planned by an entry too, once clad has defined it.
+      bool definedLater = request.CallUpdateRequired && !request->isDefined();
+      DiffRequest entry = request;
+      entry.DefersPlanning = true;
+      if ((hasReversePasses || definedLater) &&
+          !m_DiffRequestGraph.addNode(entry, /*isSource=*/true).first) {
+        if (hasReversePasses)
+          m_DiffRequestGraph.addEdge(entry, request);
+      } else {
+        m_DiffRequestGraph.addNode(request, /*isSource=*/true);
+      }
+    }
 
     return true;
   }
@@ -1229,24 +1574,6 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
 
     class Collector : public RecursiveASTVisitor<Collector> {
       GlobalAccess& m_Access;
-      /// The variable an lvalue stores into: `g`, `g.v`, `g[i]`.
-      static const DeclRefExpr* assignedVar(const Expr* E) {
-        while (true) {
-          E = E->IgnoreParenImpCasts();
-          if (const auto* ME = dyn_cast<MemberExpr>(E)) {
-            if (ME->isArrow())
-              return nullptr;
-            E = ME->getBase();
-          } else if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
-            // `p[i]` stores through a pointer, not into p.
-            E = ASE->getBase()->IgnoreParenImpCasts();
-            if (!E->getType()->isArrayType())
-              return nullptr;
-          } else
-            break;
-        }
-        return dyn_cast<DeclRefExpr>(E);
-      }
       static bool isTracked(const DeclRefExpr* DRE) {
         const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
         return VD && VD->isFileVarDecl() && !VD->getType().isConstQualified() &&
@@ -1395,10 +1722,8 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
   }
 
   bool DiffCollector::VisitDeclRefExpr(DeclRefExpr* DRE) {
-    // m_TopMostReq is dereferenced below; it is null when PlanNestedRequest
-    // walks a lazy request's body just to record its early-return flag, and no
-    // global-adjoint discovery is wanted there.
-    if (!m_ParentReq || !m_TopMostReq)
+    // m_TopMostReq is dereferenced below; it is null outside a request.
+    if (!m_ParentReq || !m_TopMostReq || !m_PlansGlobalAdjoints)
       return true;
     // FIXME: Add support for globals in other modes.
     if (m_ParentReq->Mode != DiffMode::reverse &&
@@ -1462,9 +1787,44 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     // body.
     bool cloneBodyUnsafe =
         utils::isNonDifferentiableType(m_Sema, CD->getParent());
-    if (LookupCustomDerivativeDecl(forwPassRequest) ||
-        (!elideRevForw && !cloneBodyUnsafe))
+    bool hasCustomRevForw = LookupCustomDerivativeDecl(forwPassRequest);
+    if (hasCustomRevForw || (!elideRevForw && !cloneBodyUnsafe)) {
+      // A reverse_forw clad clones builds the bases and members in place,
+      // each with the reverse_forw of its constructor where it cannot be
+      // elided either. Requests run in the order they are added, so those go
+      // first, the innermost first.
+      llvm::SmallVector<DiffRequest, 4> Subs;
+      llvm::SmallVector<const CXXConstructorDecl*, 4> Worklist;
+      if (!hasCustomRevForw)
+        Worklist.push_back(CD);
+      llvm::SmallPtrSet<const CXXConstructorDecl*, 4> Seen{CD};
+      while (!Worklist.empty()) {
+        const CXXConstructorDecl* Ctor = Worklist.pop_back_val();
+        for (const CXXCtorInitializer* Init : Ctor->inits()) {
+          const auto* InitCE = dyn_cast_or_null<CXXConstructExpr>(
+              Init->getInit() ? Init->getInit()->IgnoreImplicit() : nullptr);
+          const CXXConstructorDecl* Sub =
+              InitCE ? InitCE->getConstructor() : nullptr;
+          if (!Sub || !Seen.insert(Sub).second ||
+              utils::constructorReverseForwIsElidable(Sub,
+                                                      m_Sema.getASTContext()) ||
+              utils::isNonDifferentiableType(m_Sema, Sub->getParent()))
+            continue;
+          DiffRequest SubReq = forwPassRequest;
+          SubReq.Function = Sub;
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+          SubReq.CallContext = const_cast<CXXConstructExpr*>(InitCE);
+          // A custom one is called as it is; it builds nothing more.
+          if (LookupCustomDerivativeDecl(SubReq))
+            continue;
+          Subs.push_back(SubReq);
+          Worklist.push_back(Sub);
+        }
+      }
+      for (const DiffRequest& SubReq : llvm::reverse(Subs))
+        m_DiffRequestGraph.addNode(SubReq, /*isSource=*/true);
       m_DiffRequestGraph.addNode(forwPassRequest, /*isSource=*/true);
+    }
 
     // Don't build propagators for calls that do not contribute in
     // differentiable way to the result.
@@ -1478,7 +1838,6 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     DiffRequest request;
     request.Function = CD;
     request.Mode = DiffMode::pullback;
-    request.VerboseDiags = false;
     request.inheritAnalysesFrom(*m_TopMostReq);
     request.EmitPortingHints = m_TopMostReq->EmitPortingHints;
 
@@ -1488,9 +1847,8 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
     request.BaseFunctionName = "constructor";
     request.CallContext = E;
 
-    if (m_ParentReq)
-      for (const auto& decl : m_ParentReq->getVariedDecls())
-        request.addVariedDecl(decl);
+    for (const auto& decl : m_ParentReq->getVariedDecls())
+      request.addVariedDecl(decl);
 
     llvm::SaveAndRestore<DiffRequest*> Saved(m_ParentReq, &request);
     if (request.Function->getDefinition())
@@ -1514,6 +1872,7 @@ bool DiffCollector::TraverseFunctionDeclOnce(const DiffRequest& request) {
       // FIXME: Add proper support for objects in VA and UA.
       m_AllAnalysisDC.push_back(std::move(AnalysisDC));
       request.m_AnalysisDC = m_AllAnalysisDC.back().get();
+      noteElementAccesses(request);
 
       // Recurse into call graph.
       TraverseFunctionDeclOnce(request);

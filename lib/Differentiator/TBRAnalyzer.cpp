@@ -13,7 +13,10 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
+#include "clang/AST/ParentMap.h"
+#include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
+#include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
@@ -22,7 +25,10 @@
 #include "clad/Differentiator/Compatibility.h"
 #include "clad/Differentiator/DiffRequest.h"
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Debug.h"
@@ -35,17 +41,19 @@ using namespace clang;
 
 namespace clad {
 
-void TBRAnalyzer::markLocation(const clang::Stmt* S) {
+const Stmt* TBRAnalyzer::asWritten(const Stmt* S) const {
   // The CFG splits `double a = .., b = ..;` into one synthetic DeclStmt per
-  // declarator, and that is what the analysis walks. The reverse-mode visitor
-  // asks about the statement as written, so record that one.
+  // declarator, and that is what the analysis walks.
   if (const auto* DS = dyn_cast<DeclStmt>(S))
     for (const auto& SynthAndSource : m_AnalysisDC->getCFG()->synthetic_stmts())
-      if (SynthAndSource.first == DS) {
-        S = SynthAndSource.second;
-        break;
-      }
-  m_TBRLocs.insert(S);
+      if (SynthAndSource.first == DS)
+        return SynthAndSource.second;
+  return S;
+}
+
+void TBRAnalyzer::markLocation(const clang::Stmt* S) {
+  // The reverse-mode visitor asks about the statement as written.
+  m_TBRLocs.insert(asWritten(S));
 }
 
 /// Whether \p E stores through a pointer loaded from anything but a pointer
@@ -107,6 +115,22 @@ void TBRAnalyzer::setIsRequired(const clang::Expr* E, bool isReq) {
   auto& curBranch = getCurBlockVarsData();
   for (const VarDecl* iterVD : vars) {
     const auto* PVD = dyn_cast_or_null<ParmVarDecl>(iterVD);
+    // A write through a local reference writes what it refers to, through
+    // any references in between.
+    if (m_ModifiedParams && !isReq && iterVD && !PVD) {
+      llvm::SmallVector<const VarDecl*, 4> Refs = {iterVD};
+      llvm::SmallPtrSet<const VarDecl*, 4> Seen = {iterVD};
+      while (!Refs.empty()) {
+        VarData* data = getVarDataFromDecl(Refs.pop_back_val());
+        if (!data || data->m_Type != VarData::REF_TYPE)
+          continue;
+        for (const VarDecl* Target : *data->m_Val.m_RefData)
+          if (const auto* TargetPVD = dyn_cast_or_null<ParmVarDecl>(Target))
+            markParamModified(TargetPVD);
+          else if (Target && Seen.insert(Target).second)
+            Refs.push_back(Target);
+      }
+    }
     if (m_ModifiedParams && (!iterVD || PVD)) {
       if (!isReq)
         markParamModified(PVD);
@@ -132,9 +156,31 @@ void TBRAnalyzer::setIsRequired(const clang::Expr* E, bool isReq) {
 }
 
 void TBRAnalyzer::Analyze(const DiffRequest& request) {
+  const FunctionDecl* FD = request.Function;
+  // A function that calls itself reads, at that call, what it writes and
+  // reads of its parameters while that is still being found: run again
+  // until it grows no more. It only grows, so it settles.
+  while (true) {
+    ParamSet modified;
+    ParamSet used;
+    if (m_ModifiedParams && m_UsedParams) {
+      modified = (*m_ModifiedParams)[FD];
+      used = (*m_UsedParams)[FD];
+    }
+    AnalyzeOnce(request);
+    if (!m_CallsItself || !m_ModifiedParams || !m_UsedParams ||
+        ((*m_ModifiedParams)[FD] == modified && (*m_UsedParams)[FD] == used))
+      return;
+  }
+}
+
+void TBRAnalyzer::AnalyzeOnce(const DiffRequest& request) {
   m_Request = &request;
+  m_CallsItself = false;
+  m_CheckpointedLocals.clear();
+  m_BlockData.clear();
   m_BlockData.resize(request.m_AnalysisDC->getCFG()->size());
-  m_BlockPassCounter.resize(request.m_AnalysisDC->getCFG()->size(), 0);
+  m_BlockPassCounter.assign(request.m_AnalysisDC->getCFG()->size(), 0);
 
   // Set current block ID to the ID of entry the block.
   CFGBlock& entry = request.m_AnalysisDC->getCFG()->getEntry();
@@ -207,6 +253,10 @@ void TBRAnalyzer::VisitCFGBlock(const CFGBlock& block) {
   for (const clang::CFGElement& Element : block) {
     if (Element.getKind() == clang::CFGElement::Statement) {
       const clang::Stmt* S = Element.castAs<clang::CFGStmt>().getStmt();
+      // The reverse sweep runs the body of a checkpointed loop again, so it
+      // reads all that the body reads, not only what an adjoint needs.
+      if (const Stmt* Loop = getCheckpointedLoop(S))
+        markReads(S, Loop);
       TraverseStmt(const_cast<clang::Stmt*>(S));
     }
   }
@@ -301,18 +351,112 @@ bool TBRAnalyzer::TraverseConditionalOperator(clang::ConditionalOperator* CO) {
   TraverseStmt(CO->getCond());
   resetMode();
 
-  auto elseBranch = std::move(m_BlockData[m_CurBlockID]);
-
-  m_BlockData[m_CurBlockID] = std::unique_ptr<VarsData>(new VarsData());
-  m_BlockData[m_CurBlockID]->m_Prev = elseBranch.get();
-  TraverseStmt(CO->getTrueExpr());
-
-  auto thenBranch = std::move(m_BlockData[m_CurBlockID]);
-  m_BlockData[m_CurBlockID] = std::move(elseBranch);
+  std::unique_ptr<VarsData> thenBranch =
+      traverseBranch([&] { TraverseStmt(CO->getTrueExpr()); });
   TraverseStmt(CO->getFalseExpr());
 
   merge(m_BlockData[m_CurBlockID].get(), thenBranch.get());
   return false;
+}
+
+std::unique_ptr<VarsData>
+TBRAnalyzer::traverseBranch(llvm::function_ref<void()> Traverse) {
+  std::unique_ptr<VarsData> Outer = std::move(m_BlockData[m_CurBlockID]);
+  m_BlockData[m_CurBlockID] = std::make_unique<VarsData>();
+  m_BlockData[m_CurBlockID]->m_Prev = Outer.get();
+  Traverse();
+  std::unique_ptr<VarsData> Branch = std::move(m_BlockData[m_CurBlockID]);
+  m_BlockData[m_CurBlockID] = std::move(Outer);
+  return Branch;
+}
+
+/// The body of \p S, if S is a loop the plugin attaches a checkpoint to.
+static const Stmt* getLoopBody(const Stmt* S) {
+  if (const auto* FS = dyn_cast<ForStmt>(S))
+    return FS->getBody();
+  if (const auto* WS = dyn_cast<WhileStmt>(S))
+    return WS->getBody();
+  if (const auto* DS = dyn_cast<DoStmt>(S))
+    return DS->getBody();
+  return nullptr;
+}
+
+const Stmt* TBRAnalyzer::getCheckpointedLoop(const Stmt* S) const {
+  if (m_Request->m_CladLoopCheckpoints.empty())
+    return nullptr;
+  ParentMap& PM = m_AnalysisDC->getParentMap();
+  for (const Stmt* P = PM.getParent(S); P; S = P, P = PM.getParent(P)) {
+    // Only the body runs again. A declaration the CFG split has the parent of
+    // the whole.
+    const Stmt* Body = getLoopBody(P);
+    if (Body && (Body == S || Body == asWritten(S)) &&
+        m_Request->isCheckpointedLoop(P->getBeginLoc()))
+      return P;
+  }
+  return nullptr;
+}
+
+void TBRAnalyzer::markReads(const Stmt* S, const Stmt* Loop) {
+  if (const auto* DS = dyn_cast<DeclStmt>(S))
+    for (const Decl* D : DS->decls())
+      if (const auto* VD = dyn_cast<VarDecl>(D))
+        m_CheckpointedLocals[VD] = Loop;
+  // A read converts an lvalue to an rvalue; an assignment's target does not.
+  class ReadFinder : public RecursiveASTVisitor<ReadFinder> {
+    TBRAnalyzer& m_Analyzer;
+    const Stmt* m_Loop;
+    /// Reads of a pointer the function never writes, taken only to reach what
+    /// it points to. The pointer is the same in the reverse sweep, and what it
+    /// points to is read where an element is.
+    llvm::SmallPtrSet<const Expr*, 4> m_Addresses;
+
+    void addressOnly(const Expr* E) {
+      const auto* ICE = dyn_cast<ImplicitCastExpr>(E->IgnoreParens());
+      if (!ICE || ICE->getCastKind() != CK_LValueToRValue)
+        return;
+      const auto* DRE =
+          dyn_cast<DeclRefExpr>(ICE->getSubExpr()->IgnoreParens());
+      const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+      if (VD && VD->getType()->isPointerType() &&
+          !m_Analyzer.m_Request->writesVariable(VD))
+        m_Addresses.insert(ICE);
+    }
+
+  public:
+    ReadFinder(TBRAnalyzer& Analyzer, const Stmt* Loop)
+        : m_Analyzer(Analyzer), m_Loop(Loop) {}
+    bool VisitArraySubscriptExpr(ArraySubscriptExpr* ASE) {
+      addressOnly(ASE->getBase());
+      return true;
+    }
+    bool VisitMemberExpr(MemberExpr* ME) {
+      if (ME->isArrow())
+        addressOnly(ME->getBase());
+      return true;
+    }
+    bool VisitUnaryOperator(UnaryOperator* UO) {
+      if (UO->getOpcode() == UO_Deref)
+        addressOnly(UO->getSubExpr());
+      return true;
+    }
+    bool VisitImplicitCastExpr(ImplicitCastExpr* ICE) {
+      if (ICE->getCastKind() != CK_LValueToRValue || m_Addresses.contains(ICE))
+        return true;
+      const Expr* E = ICE->getSubExpr();
+      // An iteration sets a variable its body declares before reading it.
+      llvm::SmallVector<ProfileID, 2> IDSequence;
+      const VarDecl* VD = nullptr;
+      if (m_Analyzer.getIDSequence(E, VD, IDSequence) &&
+          m_Analyzer.m_CheckpointedLocals.lookup(VD) == m_Loop)
+        return true;
+      m_Analyzer.setIsRequired(E);
+      return true;
+    }
+  } Finder(*this, Loop);
+  setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  Finder.TraverseStmt(const_cast<Stmt*>(S));
+  resetMode();
 }
 
 bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
@@ -337,6 +481,14 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
         !utils::ShouldRecompute(L, m_AnalysisDC->getASTContext());
     bool RHSIsStored =
         !utils::ShouldRecompute(R, m_AnalysisDC->getASTContext());
+    // A factor is read only by the adjoint of the other one, which a factor
+    // that does not vary does not have -- unless what the product sits in
+    // reads its value as well, as a call reads its arguments again for its
+    // pullback.
+    if (!(m_ModeStack.back() & Mode::kNonLinearMode)) {
+      LHSIsStored = LHSIsStored || m_Request->carriesNoDerivative(R);
+      RHSIsStored = RHSIsStored || m_Request->carriesNoDerivative(L);
+    }
     if (nonLinear)
       startNonLinearMode();
 
@@ -471,9 +623,8 @@ bool TBRAnalyzer::TraverseUnaryOperator(clang::UnaryOperator* UnOp) {
 }
 
 bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
-  Expr* callee = CE->getCallee();
-  // Pseudo destructors don't contribute to TBR information.
-  if (isa<CXXPseudoDestructorExpr>(callee))
+  // Pseudo and trivial destructors don't contribute to TBR information.
+  if (utils::isNoOpDestructorCall(CE))
     return false;
   // FIXME: Currently TBR analysis just stops here and assumes that all the
   // variables passed by value/reference are used/used and changed. Analysis
@@ -487,6 +638,65 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
     for (clang::Expr* arg : CE->arguments())
       TraverseStmt(arg);
     resetMode();
+    return false;
+  }
+  // `v[i]` through an element accessor whose derivative accesses the element
+  // directly, or `m(i, j)` and `m.at(i)` through a pure element accessor, is
+  // an element access, like `a[i]`.
+  llvm::ArrayRef<const Expr*> Indices;
+  const Expr* Obj = m_Request->ElementAccesses.count(CE)
+                        ? utils::splitMethodCall(CE, Indices)
+                        : nullptr;
+  // splitMethodCall finds an object only for a call to a method.
+  const auto* Accessor = Obj ? cast<CXXMethodDecl>(FD) : nullptr;
+  if (Accessor && (utils::hasElementAccessor(Accessor->getParent()) ||
+                   utils::isPureElementAccessor(Accessor))) {
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
+    setMode(/*mode=*/0);
+    TraverseStmt(const_cast<Expr*>(Obj));
+    resetMode();
+    setIsRequired(CE);
+    setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
+    for (const Expr* Index : Indices)
+      TraverseStmt(const_cast<Expr*>(Index));
+    resetMode();
+    // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
+    return false;
+  }
+  if (FD->getCanonicalDecl() == m_Function->getCanonicalDecl())
+    m_CallsItself = true;
+  // For a container classified as contiguous, data() refers to all elements,
+  // like an array decayed to a pointer: reads and writes through it are
+  // tracked on the pointer. size() reads no element.
+  const auto* MCE = dyn_cast<CXXMemberCallExpr>(CE);
+  if (MCE && FD->getIdentifier() &&
+      m_Request->ContiguousContainers.count(MCE->getRecordDecl())) {
+    bool Size = FD->getName() == "size";
+    if (Size || FD->getName() == "data") {
+      if (Size)
+        setMode(/*mode=*/0);
+      TraverseStmt(MCE->getImplicitObjectArgument());
+      if (Size)
+        resetMode();
+      return false;
+    }
+  }
+  // A function template passed a lambda, and otherwise nothing that holds a
+  // floating-point number, runs the lambda's body some number of times, as a
+  // loop runs its body (utils::GetCallbackLambda). The planner leaves TBR on
+  // only for a body without control flow.
+  if (const LambdaExpr* LE = utils::GetCallbackLambda(CE)) {
+    const CXXMethodDecl* CallOp = LE->getCallOperator();
+    std::unique_ptr<VarsData> Ran = traverseBranch([&] {
+      for (const ParmVarDecl* PVD : CallOp->parameters())
+        addVar(PVD, /*forceInit=*/true);
+      // Twice, as for a loop: one call may read what the one before it left.
+      // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
+      TraverseStmt(const_cast<Stmt*>(CallOp->getBody()));
+      TraverseStmt(const_cast<Stmt*>(CallOp->getBody()));
+      // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
+    });
+    merge(m_BlockData[m_CurBlockID].get(), Ran.get());
     return false;
   }
   // A lambda reads what it captures by reference when it is called, not where
@@ -617,7 +827,9 @@ bool TBRAnalyzer::TraverseCXXConstructExpr(clang::CXXConstructExpr* CE) {
   setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
   for (std::size_t i = 0, e = CE->getNumArgs(); i != e; ++i) {
     auto* arg = CE->getArg(i);
-    bool passByRef = FD->getParamDecl(i)->getType()->isReferenceType();
+    QualType paramTy = FD->getParamDecl(i)->getType();
+    // A constructor cannot write through a const reference.
+    bool passByRef = utils::isNonConstReferenceType(paramTy);
     setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
     TraverseStmt(arg);
     resetMode();
@@ -636,6 +848,11 @@ bool TBRAnalyzer::TraverseCXXConstructExpr(clang::CXXConstructExpr* CE) {
 }
 
 bool TBRAnalyzer::TraverseMemberExpr(clang::MemberExpr* ME) {
+  // As for a subscript, the base itself is not read, but what it is built of
+  // can be: the reverse sweep needs `i` in `arr[i].x`.
+  setMode(/*mode=*/0);
+  TraverseStmt(ME->getBase());
+  resetMode();
   setIsRequired(ME);
   return false;
 }

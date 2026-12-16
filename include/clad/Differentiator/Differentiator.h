@@ -26,6 +26,10 @@
 #include "Matrix.h"
 #include "NumericalDiff.h"
 #include "RestoreTracker.h"
+// Defines clad::member_access, which lets the code clad generates read members
+// that a derivative is not allowed to access.
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "Sins.h"
 #include "Tape.h"
 
 #include <array>
@@ -39,6 +43,15 @@
 #include <omp.h>
 #endif
 #include <type_traits>
+#if __cplusplus >= 202002L
+#include <version>
+#endif
+#ifdef __cpp_lib_ranges
+#include <ranges>
+#define CLAD_HAS_CONTIGUOUS_RANGE 1
+#else
+#define CLAD_HAS_CONTIGUOUS_RANGE 0
+#endif
 #include <utility>
 // Keep std::valarray's non-member begin/end overloads visible when is_range is
 // defined below.
@@ -289,6 +302,50 @@ template <class T> std::false_type is_range(...);
   template <class T>
   struct is_range : decltype(zero_init_detail::is_range<T>(0)) {};
 
+  /// Classifies T as a container that keeps its elements in one contiguous
+  /// array, so that clad's analyses treat `v.data()` as the array decayed to
+  /// a pointer. From C++20 on this is the standard's own classification,
+  /// std::ranges::contiguous_range and sized_range: a type of your own is
+  /// classified by giving its iterator
+  /// `using iterator_concept = std::contiguous_iterator_tag;`. Before C++20
+  /// the standard containers known to be contiguous are classified (see
+  /// STLBuiltins.h), and a type of your own by specializing this.
+#if CLAD_HAS_CONTIGUOUS_RANGE
+  template <class T>
+  struct is_contiguous_container
+      : std::integral_constant<bool, std::ranges::contiguous_range<T> &&
+                                         std::ranges::sized_range<T>> {};
+#else
+  template <class T> struct is_contiguous_container : std::false_type {};
+#endif
+
+  namespace contiguous_detail {
+  // Spelled with ::value: the runtime headers also compile as C++14.
+  // A type without the member has nothing to check.
+  // NOLINTBEGIN(modernize-type-traits)
+  template <class T>
+  auto data_ok(int) -> std::is_pointer<decltype(std::declval<T&>().data())>;
+  template <class T> std::true_type data_ok(...);
+  template <class T>
+  auto size_ok(int) -> std::is_integral<decltype(std::declval<T&>().size())>;
+  template <class T> std::true_type size_ok(...);
+  // NOLINTEND(modernize-type-traits)
+  } // namespace contiguous_detail
+
+  /// Whether T is classified as a contiguous container. This is what clad's
+  /// analyses read. They treat data() as the elements and size() as reading
+  /// none, so in a type classified so, a data() must return a pointer to its
+  /// elements and a size() must be integral. A type may have neither: a
+  /// std::ranges::contiguous_range needs only begin() and end().
+  template <class T> struct contiguous_container_check {
+    static constexpr bool value = is_contiguous_container<T>::value;
+    static_assert(!value ||
+                      (decltype(contiguous_detail::data_ok<T>(0))::value &&
+                       decltype(contiguous_detail::size_ok<T>(0))::value),
+                  "clad::is_contiguous_container<T> is true, but T has a "
+                  "data() not returning a pointer or a size() not integral");
+  };
+
   template <class T> CUDA_HOST_DEVICE void zero_init(T& t);
 
 #ifndef __has_builtin
@@ -336,6 +393,22 @@ template <class T> std::false_type is_range(...);
   }
 
   template <class T> CUDA_HOST_DEVICE void zero_init(T& t) { zero_impl(t); }
+
+  /// memmove(dst, src, n) for a dst and src that hold n bytes of T, as the
+  /// element-wise copy clad can differentiate. Clad calls it in place of a
+  /// memcpy or memmove of floating-point data.
+  template <class T> void* byte_copy(T* dst, const T* src, std::size_t n) {
+    std::size_t N = n / sizeof(T);
+    // Copy away from the overlap, as memmove does. Ranges that overlap are in
+    // one array, which orders them; for any others either direction will do.
+    if (dst < src)
+      for (std::size_t i = 0; i < N; ++i)
+        dst[i] = src[i];
+    else
+      for (std::size_t i = N; i > 0; --i)
+        dst[i - 1] = src[i - 1];
+    return dst;
+  }
 
   /// Construct a zero adjoint with the same relevant structure as \p value.
   ///
@@ -422,15 +495,16 @@ template <class T> std::false_type is_range(...);
 
   /// Default zero_like for any other class that is not an aggregate: copy the
   /// primal, then zero it, as for a copyable range. A class with no default
-  /// constructor gets a zero adjoint this way too. An aggregate is
-  /// value-initialized instead, and a pair is zeroed member by member, so that
-  /// a pair of references never borrows the primal's storage. A class with a
-  /// reference or const member, which cannot be assigned, has no default: its
-  /// bytes must not be zeroed.
+  /// constructor gets a zero adjoint this way too, an aggregate of such
+  /// classes included. Another aggregate is value-initialized instead, and a
+  /// pair is zeroed member by member, so that a pair of references never
+  /// borrows the primal's storage. A class with a reference or const member,
+  /// which cannot be assigned, has no default: its bytes must not be zeroed.
   template <class T,
             std::enable_if_t<std::is_class<T>::value && !is_range<T>::value &&
                                  !zero_like_detail::is_pair<T>::value &&
-                                 !__is_aggregate(T) &&
+                                 (!__is_aggregate(T) ||
+                                  !std::is_default_constructible<T>::value) &&
                                  std::is_copy_constructible<T>::value &&
                                  std::is_copy_assignable<T>::value &&
                                  std::is_trivially_destructible<T>::value,

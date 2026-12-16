@@ -24,6 +24,7 @@
 #include "clang/Basic/Specifiers.h"
 #include "clang/Basic/Version.h"
 #include "clang/Sema/DeclSpec.h"
+#include "clang/Sema/DelayedDiagnostic.h"
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Sema.h"
@@ -220,8 +221,6 @@ namespace clad {
 
     T* getDecl() { return m_data[1]; }
     T* getDecl_dx() { return m_data[0]; }
-    // Decl_dx goes first!
-    std::array<T*, 2>& getBothDecls() { return m_data; }
   };
 
   /// A base class for all common functionality for visitors
@@ -230,15 +229,14 @@ namespace clad {
   protected:
     VisitorBase(DerivativeBuilder& builder, const DiffRequest& request)
         : m_Builder(builder), m_Sema(builder.m_Sema),
-          m_CladPlugin(builder.m_CladPlugin), m_Context(builder.m_Context),
-          m_DerivativeFnScope(nullptr), m_DerivativeInFlight(false),
-          m_Derivative(nullptr), m_DiffReq(request) {}
+          m_Context(builder.m_Context), m_DerivativeFnScope(nullptr),
+          m_DerivativeInFlight(false), m_Derivative(nullptr),
+          m_DiffReq(request) {}
 
     using Stmts = llvm::SmallVector<clang::Stmt*, 16>;
 
     DerivativeBuilder& m_Builder;
     clang::Sema& m_Sema;
-    plugin::CladPlugin& m_CladPlugin;
     clang::ASTContext& m_Context;
     /// Current Scope at the point of visiting.
     /// Pointer to the topmost Scope in the created derivative function.
@@ -287,8 +285,34 @@ namespace clad {
     // expression to be of object type in the reverse mode as well.
     clang::Expr* m_ThisExprDerivative = nullptr;
 
+    /// Turns off access checks while a free derivative of a member is built.
+    /// It reads the private members of the object, as the member function it
+    /// differentiates does. Clang does the same when it parses an explicit
+    /// instantiation (Parser::SuppressAccessChecks, [temp.spec.general]).
+    class AccessChecksOff {
+      clang::Sema& m_S;
+      clang::sema::DelayedDiagnosticPool m_Pool;
+      clang::Sema::ParsingDeclState m_State;
+      bool m_Active;
+
+    public:
+      AccessChecksOff(clang::Sema& S, bool Active)
+          : m_S(S), m_Pool(nullptr), m_Active(Active) {
+        if (m_Active)
+          m_State = m_S.PushParsingDeclaration(m_Pool);
+      }
+      ~AccessChecksOff() {
+        // Popping without a declaration discards the checks collected.
+        if (m_Active)
+          m_S.PopParsingDeclaration(m_State, /*ParsingDecl=*/nullptr);
+      }
+    };
+
     /// The currently visited statement. Useful for crash pretty-printing.
     const clang::Stmt* m_CurVisitedStmt = nullptr;
+
+    // Lambdas, from here to buildClonedLambda; defined in
+    // VisitorBaseLambda.cpp.
 
     /// Resolves the captures of a lambda synthesized from a body that was
     /// built outside the closure scope, so Sema never saw the uses. collect()
@@ -296,8 +320,9 @@ namespace clad {
     /// but does not itself declare. resolve() re-creates those references in
     /// the current scope, where BuildDeclRef under the `[&]` default registers
     /// the capture and marks the reference for codegen; it must run with the
-    /// lambda scope active. contains() exposes the set for a caller that must
-    /// place the captured decls before the lambda.
+    /// lambda scope active. Outside one, it makes them plain references.
+    /// contains() exposes the set for a caller that must place the captured
+    /// decls before the lambda.
     class LambdaCaptures {
       VisitorBase& m_V;
       llvm::SmallPtrSet<clang::VarDecl*, 8> m_Captures;
@@ -358,9 +383,17 @@ namespace clad {
       ~LambdaBuilder();
       /// Without this the new closure is capture-less.
       void cloneCaptures(const clang::LambdaExpr* LE);
+      /// Captures by reference what the body names, as `[&]` does. A body
+      /// built outside the closure names nothing until LambdaCaptures::resolve
+      /// rebuilds its references inside.
+      void captureByRef() {
+        m_Intro.Default = clang::LCD_ByRef;
+        m_Intro.DefaultLoc = utils::GetValidSLoc(m_V.m_Sema);
+      }
       /// Opens the body scope; on return the caller may begin a block and emit
       /// into it. \p LE only supplies the declaration context to graft the
-      /// closure onto, \p BuildParams appends the call operator's parameters.
+      /// closure onto, the derivative when null; \p BuildParams appends the
+      /// call operator's parameters.
       void start(const clang::LambdaExpr* LE, clang::QualType CallOpType,
                  ParamBuilder BuildParams,
                  clang::QualType TrailingReturnType = {});
@@ -443,6 +476,25 @@ namespace clad {
           .get();
     }
 
+    /// Whether clad cannot differentiate the call \p CE, which passes the
+    /// lambda \p LE (utils::GetCallbackLambda), as a loop over the calls it
+    /// makes to the lambda; if so, says why.
+    bool diagnoseUnsupportedCallback(const clang::CallExpr* CE,
+                                     const clang::LambdaExpr* LE);
+    /// \p CE, passing \p Closure in place of the lambda \p LE: a call to the
+    /// same function template, with the template arguments \p CE wrote, and
+    /// the type of the closure deduced again.
+    clang::Expr* buildCallWithCallback(const clang::CallExpr* CE,
+                                       const clang::LambdaExpr* LE,
+                                       clang::Expr* Closure);
+    /// The closure a call that passes \p LE is made with, `[&](params) {...}`,
+    /// whose parameters are those of \p LE's call operator. \p BuildBody adds
+    /// the body to the current block, given the closure's parameters; what
+    /// the body uses of the derivative is captured again.
+    clang::Expr* buildCallbackClosure(
+        const clang::LambdaExpr* LE,
+        llvm::function_ref<void(llvm::ArrayRef<clang::ParmVarDecl*>)>
+            BuildBody);
     /// Resolve a captured variable to its clone in the enclosing derivative.
     clang::VarDecl* getEnclosingCaptureClone(const clang::VarDecl* capVD);
     /// The field of \p LE's closure type that holds the capture of \p capVD.
@@ -455,6 +507,15 @@ namespace clad {
     std::pair<clang::Expr*, clang::Expr*>
     getCaptureValueAndAdjoint(const clang::LambdaExpr* LE,
                               const clang::VarDecl* capVD, bool isByCopy);
+    /// Whether clad cannot differentiate \p LE; if so, says why.
+    bool diagnoseUnsupportedLambda(const clang::LambdaExpr* LE);
+    /// Build a primal copy of a lambda expression with a *fresh*
+    /// closure type, rather than reusing the original closure (as a plain
+    /// StmtClone does). Reusing the closure makes two clones share the
+    /// operator() body, violating the one-parent-per-node invariant. Only
+    /// captureless lambdas get a fresh closure; captured lambdas fall back to
+    /// a plain clone. Inner lambda-init declarations are rebuilt recursively.
+    clang::Expr* buildClonedLambda(const clang::LambdaExpr* LE);
     /// For a qualtype QT returns if it's type is Array or Pointer Type
     static bool isArrayOrPointerType(const clang::QualType QT) {
       return utils::isArrayOrPointerType(QT);
@@ -657,11 +718,24 @@ namespace clad {
     /// m_Sema.PopDeclContextIsUsed.
     clang::NamespaceDecl* BuildNamespaceDecl(clang::IdentifierInfo* II,
                                              bool isInline);
+    /// Re-declares a using-directive or using-declaration of the primal in
+    /// the derivative.
+    clang::Decl* BuildUsing(const clang::Decl* D);
     /// Re-declares \p TND in the derivative and makes it findable there by
     /// name, so the statements that follow can go on naming the type as they
     /// did.
     clang::TypedefNameDecl*
     BuildTypedefNameDecl(const clang::TypedefNameDecl* TND);
+    /// The name a variable's clone takes: its own, or, for the unnamed
+    /// variable a structured binding decomposes, one to refer to it by.
+    static std::string CloneName(const clang::VarDecl* VD);
+    /// Diagnoses a structured binding clad does not differentiate yet, and
+    /// then returns false.
+    bool CheckStructuredBinding(const clang::DecompositionDecl* DD);
+    /// A statement declaring each variable a structured binding of a
+    /// tuple-like type introduces for its bindings.
+    llvm::SmallVector<clang::DeclStmt*, 4>
+    BuildHoldingVarStmts(const clang::DecompositionDecl* DD);
 
     /// Wraps a declaration in DeclStmt.
     /// \n Variable declaration cannot be added to code directly, instead we
@@ -685,11 +759,14 @@ namespace clad {
     /// \param[in] D The declaration to build a DeclRefExpr for.
     /// \param[in] NNS The nested name specifier to qualify the reference with.
     /// \param[in] VK The value kind of the reference.
+    /// \param[in] CallArgs The arguments of a call to \p D, which decide which
+    /// of its template arguments the reference must name.
     /// \returns the DeclRefExpr for the given declaration.
     clang::DeclRefExpr* BuildDeclRef(
         clang::DeclaratorDecl* D,
         clad_compat::NestedNameSpecifierTy NNS = clad_compat::nullNNS(),
-        clang::ExprValueKind VK = clang::VK_LValue);
+        clang::ExprValueKind VK = clang::VK_LValue,
+        llvm::ArrayRef<clang::Expr*> CallArgs = {});
 
     /// Stores the result of an expression in a temporary variable (of the same
     /// type as is the result of the expression) and returns a reference to it.
@@ -738,8 +815,6 @@ namespace clad {
           << L;
     }
 
-    bool diagnoseUnsupportedLambda(const clang::LambdaExpr* LE);
-
     /// Shorthand for warning on differentiation of unsupported operators
     void unsupportedOpWarn(clang::SourceLocation loc) {
       diag(clang::DiagnosticsEngine::Warning, loc,
@@ -752,8 +827,15 @@ namespace clad {
     clang::IdentifierInfo* CreateUniqueIdentifier(llvm::StringRef nameBase);
     std::unordered_map<std::string, std::size_t> m_idCtr;
 
-    /// Updates references in newly cloned statements.
-    void updateReferencesOf(clang::Stmt* InSubtree);
+    /// Makes a statement clad copied into the derivative refer to what it
+    /// should there; see ReferencesUpdater.
+    /// \returns the copy; its root may have been replaced.
+    clang::Stmt* updateReferencesOf(clang::Stmt* InSubtree);
+    /// Points the references in \p S, copied from the body of the lambda whose
+    /// call operator is \p CallOp, to the declarations that replace them.
+    void updateLambdaReferencesOf(clang::Stmt* S,
+                                  const clang::FunctionDecl* CallOp);
+    class ReferencesUpdater;
 
     /// Get an expression used to zero-initialize given type.
     /// Returns 0 for scalar types, otherwise {}.
@@ -857,20 +939,6 @@ namespace clad {
         clang::Expr* Value, clang::QualType T,
         llvm::function_ref<clang::Expr*(clang::Expr*)> StoreValue = nullptr);
 
-    /// Assigns the Init expression to VD after performing the necessary
-    /// implicit conversion. This is required as clang doesn't add implicit
-    /// conversions while assigning values to variables which are initialized
-    /// after it is already declared.
-    void PerformImplicitConversionAndAssign(clang::VarDecl* VD,
-                                            clang::Expr* Init) {
-      // Implicitly convert Init into the type of VD
-      clang::ActionResult<clang::Expr*> ICAR = m_Sema.PerformImplicitConversion(
-          Init, VD->getType(), CLAD_COMPAT_CLANG20_SemaAACasting);
-      assert(!ICAR.isInvalid() && "Invalid implicit conversion!");
-      // Assign the resulting expression to the variable declaration
-      SetDeclInit(VD, ICAR.get());
-    }
-
     /// Build a call to member function through Base expr and using the function
     /// name.
     ///
@@ -950,6 +1018,17 @@ namespace clad {
         llvm::StringRef name, llvm::MutableArrayRef<clang::Expr*> argExprs,
         llvm::ArrayRef<clang::TemplateArgument> templateArgs);
 
+    /// Builds the placement arguments of the derivative of \p CNE from its
+    /// differentiated placement arguments \p argDiffs. The derivative of
+    /// `new (p, ...) T(...)` is placed in the derivative of the storage it
+    /// reuses, `new (_d_p, ...) T(...)`; placement arguments that are not
+    /// storage, such as std::nothrow, are passed unchanged. Returns no
+    /// arguments, so that the derivative is allocated instead, when the
+    /// storage has no derivative to hold it.
+    llvm::SmallVector<clang::Expr*, 1>
+    BuildDerivedPlacementArgs(const clang::CXXNewExpr* CNE,
+                              llvm::MutableArrayRef<StmtDiff> argDiffs);
+
     /// Checks if the type is of clad::array\<T\> or clad::array_ref\<T\> type
     bool isCladArrayType(clang::QualType QT);
 
@@ -971,13 +1050,6 @@ namespace clad {
                                          bool pushOnScopeChains = false,
                                          bool cloneDefaultArg = true,
                                          clang::SourceLocation Loc = noLoc);
-    /// Build a primal copy of a lambda expression with a *fresh*
-    /// closure type, rather than reusing the original closure (as a plain
-    /// StmtClone does). Reusing the closure makes two clones share the
-    /// operator() body, violating the one-parent-per-node invariant. Only
-    /// captureless lambdas get a fresh closure; captured lambdas fall back to
-    /// a plain clone. Inner lambda-init declarations are rebuilt recursively.
-    clang::Expr* buildClonedLambda(const clang::LambdaExpr* LE);
     /// Builds a call to the numerical_diff function \p Name, whose first
     /// argument is the function to differentiate. That function's type is
     /// also written as the first template argument: it was deduced from a
@@ -1022,7 +1094,6 @@ namespace clad {
         clang::Expr* CUDAExecConfig = nullptr,
         clang::Expr* targetTangent = nullptr);
 
-    clang::QualType DetermineCladArrayValueType(clang::QualType T);
     /// Find the derived function if present in the DerivedFnCollector.
     ///
     /// \param[in] request The request to find the derived function.
@@ -1093,6 +1164,30 @@ namespace clad {
     /// Builds the QualType of the derivative to be generated.
     ///
     clang::QualType GetDerivativeType();
+    /// Defines the derivative at global scope when its class declares it, as
+    /// the definition of that member.
+    void defineDeclaredMemberOutOfLine();
+    /// Adds the `self` parameter at the front of \p params when the
+    /// derivative takes one.
+    void PrependSelfParam(llvm::SmallVectorImpl<clang::ParmVarDecl*>& params);
+    /// The `self` parameter of a free derivative of a member, or null for
+    /// any other derivative.
+    clang::ParmVarDecl* getSelf() const;
+    /// Builds a use of `self` to replace `this`. Like `this`, it is a pointer
+    /// value rather than a variable.
+    clang::Expr* BuildSelfRef();
+    /// The number of template tags the derivative takes first; see
+    /// utils::GetTemplateTagTypes.
+    unsigned getNumTemplateTags();
+    /// Builds the template tags of the derivative, unnamed, at the front of
+    /// \p params.
+    void PrependTemplateTagParams(
+        llvm::SmallVectorImpl<clang::ParmVarDecl*>& params);
+    /// Inserts at \p Pos of \p Args the tags a call to a derivative of
+    /// \p Callee passes.
+    void InsertTemplateTagArgs(const clang::FunctionDecl* Callee,
+                               llvm::SmallVectorImpl<clang::Expr*>& Args,
+                               unsigned Pos);
 
     /// Which flavour of overload CreateDerivativeOverload should build.
     ///

@@ -5,12 +5,14 @@
 //------------------------------------------------------------------------------
 
 #include "ClangPlugin.h"
+#include "GeneratedSourceFile.h"
 
 #include "clad/Differentiator/CladInvocationVisitor.h"
 #include "clad/Differentiator/DerivativeBuilder.h"
 #include "clad/Differentiator/DiffPlanner.h"
 #include "clad/Differentiator/DiffRequest.h"
 #include "clad/Differentiator/Options.h"
+#include "clad/Differentiator/PerfAdvisor.h"
 #include "clad/Differentiator/Sins.h"
 #include "clad/Differentiator/Timers.h"
 #include "clad/Differentiator/Version.h"
@@ -87,6 +89,11 @@
 #include <utility>
 
 using namespace clang;
+
+// Expands at global scope: the explicit instantiation it makes must be in a
+// namespace that encloses clad.
+CLAD_ALLOW_ACCESS(MultiplexConsumer, Consumers,
+                  std::vector<std::unique_ptr<ASTConsumer>>);
 
 namespace clad {
 void InitTimers();
@@ -204,16 +211,13 @@ void InitTimers();
 
     CladPlugin::~CladPlugin() {}
 
-    ALLOW_ACCESS(MultiplexConsumer, Consumers,
-                 std::vector<std::unique_ptr<ASTConsumer>>);
-
     void CladPlugin::Initialize(clang::ASTContext& C) {
       // We know we have a multiplexer. We commit a sin here by stealing it and
       // making the consumer pass-through so that we can delay all operations
       // until clad is happy.
 
       auto& MultiplexC = cast<MultiplexConsumer>(m_CI.getASTConsumer());
-      auto& RobbedCs = ACCESS(MultiplexC, Consumers);
+      auto& RobbedCs = CLAD_ACCESS(MultiplexC, Consumers);
       assert(RobbedCs.back().get() == this && "Clad is not the last consumer");
 
       const auto& Macros = m_CI.getPreprocessorOpts().Macros;
@@ -516,10 +520,12 @@ void InitTimers();
               Out.emplace_back(S, VD);
       // A value kept once per iteration goes onto a tape rather than into its
       // own variable. The push is the thing that costs, not the tape.
+      // Only clad::push(tape, value) keeps a value; an operator has no name.
       if (const auto* CE = llvm::dyn_cast<clang::CallExpr>(S))
         if (const clang::FunctionDecl* Callee = CE->getDirectCallee())
-          if (Callee->getName() == "push" && CE->getNumArgs() == 2)
-            Out.emplace_back(S, nullptr);
+          if (const clang::IdentifierInfo* II = Callee->getIdentifier())
+            if (II->isStr("push") && CE->getNumArgs() == 2)
+              Out.emplace_back(S, nullptr);
       for (const clang::Stmt* Child : S->children())
         collectKeptValues(Child, Out);
     }
@@ -631,11 +637,14 @@ void InitTimers();
           break;
         case WrittenExtent::Kind::Range:
           llvm::outs() << "[0, ";
-          if (W.BoundIsParam)
+          if (W.BoundIsParam) {
             llvm::outs()
                 << FD->getParamDecl(W.BoundParamIdx)->getNameAsString();
-          else
+            if (W.BoundDivisor != 1)
+              llvm::outs() << " / " << W.BoundDivisor;
+          } else {
             llvm::outs() << W.BoundConst;
+          }
           llvm::outs() << ")";
           break;
         case WrittenExtent::Kind::Unknown:
@@ -657,8 +666,10 @@ void InitTimers();
       }
     }
 
-    static void printDerivative(clang::Decl* D, bool DeclarationOnly,
-                                const Options& DO) {
+    static void printDerivative(clang::Sema& S, clang::Decl* D,
+                                bool DeclarationOnly, const Options& DO,
+                                GeneratedSourceFile* Source,
+                                const clang::FunctionDecl* Primal = nullptr) {
       clang::LangOptions LangOpts;
       LangOpts.CPlusPlus = true;
       clang::PrintingPolicy Policy(LangOpts);
@@ -675,84 +686,28 @@ void InitTimers();
       if (DO.DumpDerivedAST)
         D->dumpColor();
 
-      // if enabled, print the derivatives in a file
-      if (DO.GenerateSourceFile) {
-        std::error_code err;
-        llvm::raw_fd_ostream f("Derivatives.cpp", err,
-                               CLAD_COMPAT_llvm_sys_fs_Append);
-        D->print(f, Policy);
-        if (DeclarationOnly)
-          f << ";\n";
-        f.flush();
-      }
+      // if enabled, gather the derivatives for the source file.
+      if ((DO.GenerateSourceFile || DO.GeneratedSourceFile) && Source)
+        Source->add(S, D, DeclarationOnly, Primal);
     }
 
-    class AttachedLoopStmtFinder
-        : public RecursiveASTVisitor<AttachedLoopStmtFinder> {
-      SourceLocation m_PragmaLoc;
-      SourceManager& m_SM;
-      Stmt* m_AttachedStmt = nullptr;
-      SourceLocation m_AttachedLoopLoc;
-
-    public:
-      AttachedLoopStmtFinder(SourceLocation pragmaLoc, SourceManager& SM)
-          : m_PragmaLoc(pragmaLoc), m_SM(SM) {}
-
-      bool VisitStmt(Stmt* S) {
-        SourceLocation beginLoc = S->getBeginLoc();
-        if (!beginLoc.isValid() ||
-            !m_SM.isBeforeInTranslationUnit(m_PragmaLoc, beginLoc))
-          return true;
-
-        if (!m_AttachedStmt || m_SM.isBeforeInTranslationUnit(
-                                   beginLoc, m_AttachedStmt->getBeginLoc())) {
-          m_AttachedStmt = S;
-          m_AttachedLoopLoc = {};
-          if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S))
-            m_AttachedLoopLoc = beginLoc;
-        }
-        return true;
-      }
-
-      [[nodiscard]] SourceLocation getAttachedLoopLoc() const {
-        return m_AttachedLoopLoc;
-      }
-    };
-
-    static SourceLocation getAttachedLoopLoc(const FunctionDecl* FD,
-                                             SourceLocation pragmaLoc,
-                                             SourceManager& SM) {
-      Stmt* body = FD->getBody();
-      AttachedLoopStmtFinder finder(pragmaLoc, SM);
-      finder.TraverseStmt(body);
-      return finder.getAttachedLoopLoc();
+    static void addCladLoopCheckpoints(DiffRequest& request) {
+      assert(request->getSourceRange().isValid());
+      request.addLoopCheckpoints(CladLoopCheckpoints);
     }
 
-    static void addCladLoopCheckpoints(ASTContext& C, DiffRequest& request) {
-      SourceRange range = request->getSourceRange();
-      assert(range.isValid());
-      SourceLocation begin = range.getBegin();
-      SourceLocation end = range.getEnd();
-      clang::SourceManager& SM = C.getSourceManager();
-      auto it = CladLoopCheckpoints.upper_bound(begin);
-      auto e = CladLoopCheckpoints.end();
-
-      for (; it != e && SM.isBeforeInTranslationUnit(*it, end); ++it)
-        request.m_CladLoopCheckpoints.emplace(
-            *it, getAttachedLoopLoc(request.Function, *it, SM));
-    }
-
-    static void diagnoseUnusedPragma(Sema& S, DiffRequest& request) {
+    static void
+    diagnoseUnusedPragma(Sema& S, DiffRequest& request,
+                         std::set<SourceLocation>& DiagnosedCheckpoints) {
       if (request.Mode != DiffMode::reverse &&
           request.Mode != DiffMode::pullback)
         return;
 
-      static std::set<clang::SourceLocation> DiagnosedCladLoopCheckpoints;
       for (const auto& pair : request.m_CladLoopCheckpoints) {
         if (pair.second.isValid())
           continue;
 
-        if (!DiagnosedCladLoopCheckpoints.insert(pair.first).second)
+        if (!DiagnosedCheckpoints.insert(pair.first).second)
           continue;
 
         unsigned diagID = S.Diags.getCustomDiagID(
@@ -766,7 +721,7 @@ void InitTimers();
       Sema& S = m_CI.getSema();
       if (!m_DerivativeBuilder) {
         m_DerivativeBuilder =
-            std::make_unique<DerivativeBuilder>(S, *this, getScheduler());
+            std::make_unique<DerivativeBuilder>(S, getScheduler());
         // Before the first chunk is made: a chunk keeps the name it was made
         // with, and that name is what the line table records.
         if (m_DO.GeneratedSourceDir && !m_DO.GeneratedSourceDir->empty())
@@ -774,12 +729,19 @@ void InitTimers();
               *m_DO.GeneratedSourceDir, m_CI.getCodeGenOpts().MainFileName);
       }
 
+      // Not a derivative: it plans what could not be planned before.
+      if (request.DefersPlanning) {
+        getScheduler().PlanDeferred(request);
+        return nullptr;
+      }
+
       if (request.Global) {
         auto deriveResult = m_DerivativeBuilder->Derive(request);
         auto* VDDiff = cast_or_null<VarDecl>(deriveResult.derivative);
         ProcessTopLevelDecl(VDDiff);
         // Dump the declaration if requested.
-        printDerivative(VDDiff, request.DeclarationOnly, m_DO);
+        printDerivative(S, VDDiff, request.DeclarationOnly, m_DO,
+                        &m_GeneratedSource);
         return nullptr;
       }
 
@@ -813,7 +775,7 @@ void InitTimers();
       }
 
       // Propagate relevant pragmas to diffrequests
-      addCladLoopCheckpoints(C, request);
+      addCladLoopCheckpoints(request);
 
       FunctionDecl* DerivativeDecl = nullptr;
       bool alreadyDerived = false;
@@ -844,7 +806,7 @@ void InitTimers();
       }
 
       // Propagate relevant pragmas to diffrequests
-      diagnoseUnusedPragma(S, request);
+      diagnoseUnusedPragma(S, request, m_DiagnosedLoopCheckpoints);
 
       if (OverloadedDerivativeDecl) {
         S.MarkFunctionReferenced(SourceLocation(), OverloadedDerivativeDecl);
@@ -862,6 +824,7 @@ void InitTimers();
           Generated G;
           G.Derivative = DerivativeDecl;
           G.AnalysisRan = request.EnableTBRAnalysis;
+          G.Mode = request.Mode;
           // Where a user asked for this derivative, when one did. Clad asks
           // for some itself -- the second derivative a hessian needs -- and
           // those were written on no line at all.
@@ -870,7 +833,11 @@ void InitTimers();
             G.RequestedAt = request.CallContext->getBeginLoc();
           }
           m_Generated.push_back(G);
-          printDerivative(DerivativeDecl, request.DeclarationOnly, m_DO);
+          // A custom derivative is the user's, already in their source.
+          printDerivative(S, DerivativeDecl, request.DeclarationOnly, m_DO,
+                          request.CustomDerivative ? nullptr
+                                                   : &m_GeneratedSource,
+                          request.Function);
 
           S.MarkFunctionReferenced(SourceLocation(), DerivativeDecl);
           // We ideally should not call `HandleTopLevelDecl` for declarations
@@ -902,17 +869,14 @@ void InitTimers();
           request.updateCall(DerivativeDecl, OverloadedDerivativeDecl,
                              m_CI.getSema());
 
-        if (request.DeclarationOnly)
-          request.DerivedFDPrototypes.push_back(DerivativeDecl);
-
         // Last requested order was computed, return the result.
         if (lastDerivativeOrder)
           return DerivativeDecl;
-        // If higher order derivatives are required, proceed to compute them
-        // recursively.
+        // The next order differentiates what this one derived.
         request.Function = DerivativeDecl;
         request.CurrentDerivativeOrder += 1;
-        return ProcessDiffRequest(request);
+        getScheduler().PlanNextOrder(request);
+        return DerivativeDecl;
       }
       return nullptr;
     }
@@ -1011,8 +975,8 @@ void InitTimers();
 
     DiffScheduler& CladPlugin::getScheduler() {
       if (!m_Scheduler)
-        m_Scheduler =
-            std::make_unique<DiffScheduler>(m_CI.getSema(), CladEnabledRange);
+        m_Scheduler = std::make_unique<DiffScheduler>(
+            m_CI.getSema(), CladEnabledRange, CladLoopCheckpoints);
       return *m_Scheduler;
     }
 
@@ -1095,9 +1059,20 @@ void InitTimers();
         }
 
         FinalizeTranslationUnit();
+        if (m_DO.RemarkPerf) {
+          llvm::SmallVector<AdvisedDerivative, 16> Advised;
+          for (const Generated& G : m_Generated)
+            if (G.Derivative->doesThisDeclarationHaveABody())
+              Advised.push_back({G.Derivative, G.Original, G.Mode});
+          adviseOnPerformance(m_CI.getSema(), Advised);
+        }
         // Before the multiplexer: this is the last point at which every
         // derivative exists and none has reached code generation.
         materializeGeneratedCode();
+        if (m_DO.GenerateSourceFile || m_DO.GeneratedSourceFile)
+          m_GeneratedSource.write(m_CI, m_DO.GeneratedSourceFile
+                                            ? *m_DO.GeneratedSourceFile
+                                            : "Derivatives.cpp");
         SendToMultiplexer();
       }
       if (m_Multiplexer)

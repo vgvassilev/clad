@@ -3,6 +3,7 @@
 #include "Analyses.h"
 #include "clad/Differentiator/CladUtils.h"
 #include "clad/Differentiator/Compatibility.h"
+#include "clad/Differentiator/DiffMode.h"
 #include "clad/Differentiator/DiffRequest.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
@@ -13,17 +14,21 @@
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/FoldingSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/MathExtras.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <unordered_map>
 
@@ -299,6 +304,128 @@ static const DeclRefExpr* carriedRead(Stmt* Body, const VarDecl* IndVar) {
 }
 
 namespace {
+/// Collects the arguments a function passes its callback parameter, in
+/// the order it passes them, where that order is known when compiling.
+class UnrolledCallbacks {
+  const ASTContext& m_Context;
+  llvm::SmallVectorImpl<int64_t>& m_Args;
+  /// How many calls deep the walk is, against a callee that recurses
+  /// without end.
+  unsigned m_Depth = 0;
+
+  static bool refersTo(const Expr* E, const ParmVarDecl* F) {
+    const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreImplicit());
+    return DRE && DRE->getDecl() == F;
+  }
+
+  /// A call that uses F: one to F with a constant, or one passing F on to
+  /// a function, once and as it is.
+  bool walkCall(const CallExpr* CE, const ParmVarDecl* F) {
+    const auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE);
+    if (OCE && OCE->getOperator() == OO_Call && refersTo(CE->getArg(0), F)) {
+      Expr::EvalResult R;
+      bool Known = CE->getNumArgs() == 2 &&
+                   !utils::namesVar(CE->getArg(1), F) &&
+                   CE->getArg(1)->EvaluateAsInt(R, m_Context);
+      if (Known)
+        m_Args.push_back(R.Val.getInt().getExtValue());
+      return Known;
+    }
+    const FunctionDecl* Callee = CE->getDirectCallee();
+    bool OnlyArg = Callee && !isa<CXXMethodDecl>(Callee) &&
+                   !utils::namesVar(CE->getCallee(), F) && m_Depth < 1024;
+    const ParmVarDecl* Passed = nullptr;
+    for (unsigned I = 0, N = CE->getNumArgs(); I < N && OnlyArg; ++I) {
+      if (!utils::namesVar(CE->getArg(I), F))
+        continue;
+      OnlyArg =
+          !Passed && refersTo(CE->getArg(I), F) && I < Callee->getNumParams();
+      Passed = OnlyArg ? Callee->getParamDecl(I) : nullptr;
+    }
+    ++m_Depth;
+    bool Known = OnlyArg && Passed && walkFunction(Callee, Passed);
+    --m_Depth;
+    return Known;
+  }
+
+  /// Whether the calls \p S makes to F are known; \p Returned is set when
+  /// \p S returns, so that nothing after it runs. A return reached only
+  /// through `if constexpr` is decided when compiling; one inside a branch
+  /// decided when the function runs makes the count unknown.
+  bool walkStmt(const Stmt* S, const ParmVarDecl* F, bool& Returned) {
+    if (isa<ReturnStmt>(S)) {
+      Returned = true;
+      return !utils::namesVar(S, F);
+    }
+    if (const auto* CS = dyn_cast<CompoundStmt>(S)) {
+      bool Known = true;
+      for (const Stmt* Child : CS->body())
+        if (Known && !Returned)
+          Known = walkStmt(Child, F, Returned);
+      return Known;
+    }
+    // Only the branch an `if constexpr` takes is there to run, even
+    // where the other one is all that calls F.
+    const auto* IS = dyn_cast<IfStmt>(S);
+    if (IS && IS->isConstexpr()) {
+      bool Cond = false;
+      bool Known = !IS->getInit() &&
+                   IS->getCond()->EvaluateAsBooleanCondition(Cond, m_Context);
+      const Stmt* Taken = Cond ? IS->getThen() : IS->getElse();
+      return Known && (!Taken || walkStmt(Taken, F, Returned));
+    }
+    if (!utils::namesVar(S, F))
+      return !findEarlyExit(S);
+    const auto* E = dyn_cast<Expr>(S);
+    const auto* CE = E ? dyn_cast<CallExpr>(E->IgnoreImplicit()) : nullptr;
+    return CE && walkCall(CE, F);
+  }
+
+public:
+  UnrolledCallbacks(const ASTContext& C, llvm::SmallVectorImpl<int64_t>& Args)
+      : m_Context(C), m_Args(Args) {}
+
+  bool walkFunction(const FunctionDecl* FD, const ParmVarDecl* F) {
+    const FunctionDecl* Def = nullptr;
+    const Stmt* Body = FD->getBody(Def);
+    bool Returned = false;
+    // The parameter of the definition, where the declaration differs.
+    return Body && walkStmt(Body, Def->getParamDecl(F->getFunctionScopeIndex()),
+                            Returned);
+  }
+};
+} // namespace
+
+/// Whether the call \p CE runs the lambda \p LE it passes (GetCallbackLambda)
+/// once for each of Begin, Begin + 1, ..., End - 1, in that order, as a loop
+/// unrolled when compiling does:
+///
+///   template <int I, int N, class F> void unroll(const F& f) {
+///     if constexpr (I < N) { f(I); unroll<I + 1, N>(f); }
+///   }
+///
+/// The callee may only pass the lambda its arguments as constants, and reach
+/// those calls through `if constexpr` and calls it passes the lambda on to,
+/// not through branches or loops taken when it runs.
+static bool unrolledRange(const CallExpr* CE, const LambdaExpr* LE,
+                          int64_t& Begin, int64_t& End) {
+  const FunctionDecl* FD = CE->getDirectCallee();
+  unsigned Idx = 0;
+  while (utils::GetLambdaArg(CE->getArg(Idx)) != LE)
+    ++Idx;
+  llvm::SmallVector<int64_t, 16> Args;
+  UnrolledCallbacks Walk(FD->getASTContext(), Args);
+  if (Idx >= FD->getNumParams() ||
+      !Walk.walkFunction(FD, FD->getParamDecl(Idx)))
+    return false;
+  Begin = Args.empty() ? 0 : Args.front();
+  End = Begin + static_cast<int64_t>(Args.size());
+  return llvm::all_of(llvm::enumerate(Args), [Begin](const auto& A) {
+    return A.value() == Begin + static_cast<int64_t>(A.index());
+  });
+}
+
+namespace {
 /// Fills in what each `for` in a body is, in one walk.
 ///
 /// The chain of loops a statement sits in is what makes a nested loop's
@@ -435,6 +562,38 @@ public:
       }
     }
     return F;
+  }
+
+  /// A function template passed a lambda that it calls once for each index
+  /// of a range fixed when compiling, as an unrolled loop does, runs the
+  /// lambda's body as a counted loop runs its own, with a count known while
+  /// compiling. Not where the function can return before the call, nor where
+  /// the body leaves early or moves its index, as for a `for`.
+  bool VisitCallExpr(CallExpr* CE) {
+    const LambdaExpr* LE = utils::GetCallbackLambda(CE);
+    if (!LE)
+      return true;
+    const CXXMethodDecl* Op = LE->getCallOperator();
+    const ParmVarDecl* Index =
+        Op->getNumParams() == 1 ? Op->getParamDecl(0) : nullptr;
+    std::set<const VarDecl*> Written;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    utils::collectWrittenVars(const_cast<Stmt*>(Op->getBody()), Written);
+    int64_t Begin = 0;
+    int64_t End = 0;
+    LoopFacts F;
+    if (Index && Index->getType()->isIntegralOrEnumerationType() &&
+        !m_Request.hasEarlyReturns() && !findEarlyExit(Op->getBody()) &&
+        !Written.count(Index) && unrolledRange(CE, LE, Begin, End)) {
+      F.IndVar = Index;
+      F.OwnsIndVar = true;
+      F.BoundsAreStable = true;
+      F.InitIsNonNegative = Begin >= 0;
+      F.Start = Begin;
+      F.Count = End - Begin;
+    }
+    m_Out[Op->getBody()] = F;
+    return true;
   }
 
   bool TraverseForStmt(ForStmt* FS) {
@@ -671,6 +830,68 @@ class ExtentVisitor : public RecursiveASTVisitor<ExtentVisitor> {
   /// A local the function never writes again, as an affine form of the loop
   /// indices around its declaration, which are still around every use of it.
   llvm::DenseMap<const VarDecl*, AffineIndex> m_LocalForms;
+  /// The enclosing loops that count their index down to zero, as
+  /// `for (i = B; i > 0; --i)` does, with each one's start B.
+  llvm::SmallVector<std::pair<const VarDecl*, const Expr*>, 2> m_CountDowns;
+  /// Per parameter, one past the last element every complete run writes, by
+  /// a statement of the body itself ahead of anything that may leave early:
+  /// the elements below it exist.
+  llvm::DenseMap<unsigned, uint64_t> m_UncondEnd;
+  /// Per parameter, one past the last element any constant extent covers,
+  /// and the parameters some write of which is not constant.
+  llvm::DenseMap<unsigned, uint64_t> m_ConstEnd;
+  llvm::DenseSet<unsigned> m_NonConst;
+
+  /// Raises \p M's entry for \p K to at least \p V.
+  static void raise(llvm::DenseMap<unsigned, uint64_t>& M, unsigned K,
+                    uint64_t V) {
+    auto [It, Inserted] = M.try_emplace(K, V);
+    if (!Inserted)
+      It->second = std::max(It->second, V);
+  }
+
+  static bool mayLeave(const Stmt* S) {
+    if (!S)
+      return false;
+    if (isa<ReturnStmt, GotoStmt, IndirectGotoStmt, LabelStmt, CXXThrowExpr>(S))
+      return true;
+    return llvm::any_of(S->children(), mayLeave);
+  }
+
+  void noteUnconditionalWrites(const Stmt* Body) {
+    const auto* CS = dyn_cast<CompoundStmt>(Body);
+    // Both arms of the same type: LLVM 23 converts body_const_range and
+    // ArrayRef<Stmt*> into each other, which makes a mix ambiguous.
+    for (const Stmt* S :
+         CS ? CS->body() : CompoundStmt::body_const_range(nullptr, nullptr)) {
+      if (mayLeave(S))
+        return;
+      const auto* BO = dyn_cast<BinaryOperator>(S);
+      if (!BO || !BO->isAssignmentOp())
+        continue;
+      const Expr* LHS = BO->getLHS()->IgnoreParenImpCasts();
+      const Expr* Base = nullptr;
+      int64_t At = 0;
+      Expr::EvalResult R;
+      if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(LHS)) {
+        if (!ASE->getIdx()->EvaluateAsInt(R, m_Context) ||
+            R.Val.getInt().isNegative())
+          continue;
+        At = R.Val.getInt().getExtValue();
+        Base = ASE->getBase();
+      } else if (const auto* UO = dyn_cast<UnaryOperator>(LHS);
+                 UO && UO->getOpcode() == UO_Deref) {
+        Base = UO->getSubExpr();
+      } else {
+        continue;
+      }
+      const auto* DRE = dyn_cast<DeclRefExpr>(Base->IgnoreParenImpCasts());
+      const auto* PVD = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+      auto It = PVD ? m_ParamIdx.find(PVD) : m_ParamIdx.end();
+      if (It != m_ParamIdx.end())
+        raise(m_UncondEnd, It->second, At + 1);
+    }
+  }
 
 public:
   ExtentVisitor(const FunctionDecl* FD,
@@ -679,16 +900,116 @@ public:
         m_ReadOnly(FD->getBody()) {
     for (unsigned i = 0, e = FD->getNumParams(); i != e; ++i)
       m_ParamIdx[FD->getParamDecl(i)] = i;
+    noteUnconditionalWrites(FD->getBody());
+  }
+
+  /// Constant extents that disagree, `p[0]` and `p[1]` say, are covered by
+  /// `[0, n)` where every complete run writes up to `p[n - 1]`: those
+  /// elements exist, and putting back one the call did not write leaves it
+  /// as it was.
+  void coverPrefix() {
+    for (auto E : llvm::enumerate(m_Extents)) {
+      auto i = static_cast<unsigned>(E.index());
+      WrittenExtent& W = E.value();
+      auto End = m_ConstEnd.find(i);
+      auto Uncond = m_UncondEnd.find(i);
+      if (W.K != WrittenExtent::Kind::Unknown ||
+          W.Why != AnalysisMiss::WritesDisagree || m_NonConst.contains(i) ||
+          End == m_ConstEnd.end() || Uncond == m_UncondEnd.end() ||
+          End->second > Uncond->second)
+        continue;
+      W.K = WrittenExtent::Kind::Range;
+      W.Why = AnalysisMiss::None;
+      W.BoundIsParam = false;
+      W.BoundConst = End->second;
+    }
   }
 
   bool TraverseForStmt(ForStmt* FS) {
     bool Entered = !breaksShape(FS) && m_Loops.enter(FS);
     bool Ranged = Entered && pushIndexRange(FS);
+    const Expr* Start = nullptr;
+    const VarDecl* Down = Entered ? nullptr : countsDown(FS, Start);
+    if (Down)
+      m_CountDowns.push_back({Down, Start});
     bool res = RecursiveASTVisitor::TraverseForStmt(FS);
+    if (Down)
+      m_CountDowns.pop_back();
     if (Ranged)
       m_Ranges.pop_back();
     m_Loops.leave(Entered);
     return res;
+  }
+
+  // FIXME: Each shape this walk proves is a rule of its own: `p[i]` over a
+  // loop that counts up, `p[i - 1]` over one that counts down, a bound that
+  // is a parameter divided by a constant. One symbolic form would cover them
+  // and more, such as `p[2 * i]` or `p[n - 1 - i]`: read a subscript as a
+  // sum of loop indices and by-value parameters with constant factors,
+  // divided by a constant if need be, take its least and greatest values
+  // over the bounds of the loops, and keep the bound in that form in
+  // WrittenExtent for a call site to fill in with its arguments. Loops that
+  // count down would then be recognised with those that count up, in
+  // recogniseCountedForLoop, and the reverse sweep could work out their
+  // trip counts too.
+  /// The index of \p FS when it counts down to zero, as in
+  /// `for (i = B; i > 0; --i)`, with B in \p Start. As for a counted loop,
+  /// the body may only read the index and may not leave early, and B has to
+  /// hold still for the whole call. The index then takes B, ..., 1.
+  const VarDecl* countsDown(const ForStmt* FS, const Expr*& Start) const {
+    const auto* Cond = dyn_cast_or_null<BinaryOperator>(FS->getCond());
+    const Expr* Index = nullptr;
+    const Expr* Zero = nullptr;
+    if (Cond && Cond->getOpcode() == BO_GT) { // i > 0
+      Index = Cond->getLHS();
+      Zero = Cond->getRHS();
+    } else if (Cond && Cond->getOpcode() == BO_LT) { // 0 < i
+      Index = Cond->getRHS();
+      Zero = Cond->getLHS();
+    }
+    const VarDecl* VD = Index ? namedVar(Index) : nullptr;
+    Expr::EvalResult R;
+    bool ToZero = VD && Zero && VD->getType()->isIntegerType() &&
+                  Zero->EvaluateAsInt(R, m_Context) && R.Val.getInt().isZero();
+    const auto* DS = dyn_cast_or_null<DeclStmt>(FS->getInit());
+    const auto* BO = dyn_cast_or_null<BinaryOperator>(FS->getInit());
+    if (ToZero && DS && DS->isSingleDecl() && DS->getSingleDecl() == VD)
+      Start = VD->getInit();
+    else if (ToZero && BO && BO->getOpcode() == BO_Assign &&
+             namedVar(BO->getLHS()) == VD)
+      Start = BO->getRHS();
+    const auto* Dec = dyn_cast_or_null<UnaryOperator>(FS->getInc());
+    const VarDecl* StartVD = Start ? namedVar(Start) : nullptr;
+    bool Shaped = ToZero && Start && Dec && Dec->isDecrementOp() &&
+                  namedVar(Dec->getSubExpr()) == VD &&
+                  ReadOnlyVars(FS->getBody()).onlyRead(VD) &&
+                  !findEarlyExit(FS->getBody()) &&
+                  (!StartVD || m_ReadOnly.onlyRead(StartVD));
+    return Shaped ? VD : nullptr;
+  }
+
+  /// The variable \p E names, if it is one.
+  static const VarDecl* namedVar(const Expr* E) {
+    const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+    return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  }
+
+  /// The start of the loop counting down that \p Idx is one below the index
+  /// of, as `i - 1` is: such a subscript takes B - 1, ..., 0, inside
+  /// [0, B). Null for any other subscript.
+  const Expr* countedDownFrom(const Expr* Idx) const {
+    const auto* BO = dyn_cast<BinaryOperator>(Idx);
+    const auto* One =
+        BO && BO->getOpcode() == BO_Sub
+            ? dyn_cast<IntegerLiteral>(BO->getRHS()->IgnoreParenImpCasts())
+            : nullptr;
+    if (!One || One->getValue() != 1)
+      return nullptr;
+    const VarDecl* VD = namedVar(BO->getLHS());
+    for (const auto& [Index, Start] : llvm::reverse(m_CountDowns))
+      if (Index == VD)
+        return Start;
+    return nullptr;
   }
 
   bool VisitVarDecl(VarDecl* VD) {
@@ -979,7 +1300,9 @@ private:
 
   /// Records `[0, Bound)` in \p E when a call site can work Bound out for
   /// itself -- when it folds to a constant, or names a by-value parameter it
-  /// passed. Marks \p E BoundNotReadable otherwise, leaving it Unknown.
+  /// passed, directly or through a local that only its initialiser writes,
+  /// such as `n = bytes / sizeof(T)`. Marks \p E BoundNotReadable otherwise,
+  /// leaving it Unknown.
   void classifyBound(const Expr* B, WrittenExtent& E) const {
     E.Why = AnalysisMiss::BoundNotUsable;
     B = B->IgnoreParenImpCasts();
@@ -999,17 +1322,38 @@ private:
       E.BoundConst = V.getZExtValue();
       return;
     }
-    if (const auto* DRE = dyn_cast<DeclRefExpr>(B))
-      if (const auto* PVD = dyn_cast<ParmVarDecl>(DRE->getDecl())) {
-        auto it = m_ParamIdx.find(PVD);
-        // A reference parameter names storage a callee can change under us.
-        if (it == m_ParamIdx.end() || PVD->getType()->isReferenceType())
-          return;
-        E.K = WrittenExtent::Kind::Range;
-        E.Why = AnalysisMiss::None;
-        E.BoundIsParam = true;
-        E.BoundParamIdx = it->second;
+    uint64_t Divisor = 1;
+    const VarDecl* VD = namedVar(B);
+    if (VD && !isa<ParmVarDecl>(VD)) {
+      // A local stands for what initialised it while nothing else writes it,
+      // and so does the parameter that is made from.
+      const Expr* Init = VD->hasLocalStorage() && m_ReadOnly.onlyRead(VD)
+                             ? VD->getInit()
+                             : nullptr;
+      const auto* Div =
+          Init ? dyn_cast<BinaryOperator>(Init->IgnoreParenImpCasts())
+               : nullptr;
+      if (Div && Div->getOpcode() == BO_Div &&
+          Div->getRHS()->EvaluateAsInt(R, m_Context) &&
+          R.Val.getInt().isStrictlyPositive()) {
+        Divisor = R.Val.getInt().getZExtValue();
+        Init = Div->getLHS();
       }
+      VD = Init ? namedVar(Init) : nullptr;
+      if (VD && !m_ReadOnly.onlyRead(VD))
+        VD = nullptr;
+    }
+    if (const auto* PVD = dyn_cast_or_null<ParmVarDecl>(VD)) {
+      auto it = m_ParamIdx.find(PVD);
+      // A reference parameter names storage a callee can change under us.
+      if (it == m_ParamIdx.end() || PVD->getType()->isReferenceType())
+        return;
+      E.K = WrittenExtent::Kind::Range;
+      E.Why = AnalysisMiss::None;
+      E.BoundIsParam = true;
+      E.BoundParamIdx = it->second;
+      E.BoundDivisor = Divisor;
+    }
   }
 
   /// Widens the recorded extent for `Idx` so it also covers `New`. Two
@@ -1017,6 +1361,12 @@ private:
   /// other, and to Unknown otherwise rather than to a guessed union: a wrong
   /// union would under-record.
   void widen(unsigned Idx, const WrittenExtent& New) {
+    if (New.K == WrittenExtent::Kind::Element)
+      raise(m_ConstEnd, Idx, New.Offset + 1);
+    else if (New.K == WrittenExtent::Kind::Range && !New.BoundIsParam)
+      raise(m_ConstEnd, Idx, New.BoundConst);
+    else
+      m_NonConst.insert(Idx);
     WrittenExtent& Cur = m_Extents[Idx];
     if (Cur.K == WrittenExtent::Kind::None) {
       Cur = New;
@@ -1041,6 +1391,7 @@ private:
                                ? Cur.Offset == New.Offset
                                : Cur.BoundIsParam == New.BoundIsParam &&
                                      Cur.BoundParamIdx == New.BoundParamIdx &&
+                                     Cur.BoundDivisor == New.BoundDivisor &&
                                      Cur.BoundConst == New.BoundConst);
     if (same)
       return;
@@ -1142,6 +1493,10 @@ private:
         // be one with constant bounds, or a local computed from such.
         if (E.K == WrittenExtent::Kind::Unknown)
           classifyAffine(Idx, E);
+      } else if (const Expr* Start = countedDownFrom(Idx)) {
+        E.K = WrittenExtent::Kind::Unknown;
+        E.RefusedAt = Idx->getBeginLoc();
+        classifyBound(Start, E);
       } else if (!classifyAffine(Idx, E)) {
         E.K = WrittenExtent::Kind::Unknown;
         E.Why = AnalysisMiss::IndexNotUnderstood;
@@ -1213,6 +1568,7 @@ computeWrittenExtents(const FunctionDecl* FD,
   }
   ExtentVisitor V(FD, Extents);
   V.TraverseStmt(FD->getBody());
+  V.coverPrefix();
   // Something in the body could write through a parameter without this
   // analysis seeing which one. Report every parameter it could have been as
   // unbounded rather than as untouched, so a caller that gates on isProven()
@@ -1245,6 +1601,85 @@ void analyzeLoops(const DiffRequest& R, FunctionLoopFacts& Out) {
   const FunctionDecl* Def = R.Function->getDefinition();
   if (Def && Def->hasBody())
     collectCountedLoops(R, Out.Loops);
+}
+
+void findRecomputableLocals(const DiffRequest& R,
+                            llvm::SmallPtrSetImpl<const VarDecl*>& Out) {
+  const FunctionDecl* Fn = R.Function ? R.Function->getDefinition() : nullptr;
+  // The initializer loads the same values as in the forward pass only if the
+  // function stores to nothing but its own locals.
+  if (!Fn || !Fn->hasBody() || R.Mode == DiffMode::reverse_mode_forward_pass ||
+      !R.writesOnlyLocals())
+    return;
+  // The counted loops around the statement being looked at, innermost last.
+  llvm::SmallVector<const LoopFacts*, 4> Loops;
+  // An unwritten parameter, or the index of an enclosing loop that the
+  // reverse pass restores before it enters the body: by the reverse of the
+  // increment, or else from the loop's slots, which need a literal count.
+  auto holds = [&](const VarDecl* Read) {
+    if (!R.writesVariable(Read))
+      return isa<ParmVarDecl>(Read);
+    for (const LoopFacts* F : llvm::reverse(Loops))
+      if (F->IndVar == Read)
+        return F->Step && (R.shouldBeRecorded(F->Step->getSubExpr()) ||
+                           (F->Count >= 0 && F->OwnsIndVar));
+    return false;
+  };
+  // A few operations on such values and on elements they point to are
+  // cheaper to recompute than to store.
+  unsigned Ops = 0;
+  std::function<bool(const Expr*)> ok = [&](const Expr* E) -> bool {
+    E = E->IgnoreParens();
+    if (!isa<CastExpr>(E) && ++Ops > 8)
+      return false;
+    if (isa<IntegerLiteral, FloatingLiteral>(E))
+      return true;
+    if (const auto* CE = dyn_cast<CastExpr>(E)) {
+      if (CE->getCastKind() != CK_LValueToRValue)
+        return ok(CE->getSubExpr());
+      const Expr* Sub = CE->getSubExpr()->IgnoreParens();
+      if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(Sub))
+        return ok(ASE->getBase()) && ok(ASE->getIdx());
+      const auto* DRE = dyn_cast<DeclRefExpr>(Sub);
+      const auto* Read = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+      return Read && holds(Read);
+    }
+    if (const auto* UO = dyn_cast<UnaryOperator>(E))
+      return UO->getOpcode() == UO_Minus && ok(UO->getSubExpr());
+    if (const auto* BO = dyn_cast<BinaryOperator>(E))
+      return (BO->isAdditiveOp() || BO->isMultiplicativeOp()) &&
+             ok(BO->getLHS()) && ok(BO->getRHS());
+    return false;
+  };
+  // Every iteration the reverse pass enters ran the declaration: it is
+  // directly in the body of a counted loop, which no statement leaves early.
+  std::function<void(const Stmt*)> walk = [&](const Stmt* S) {
+    if (!S)
+      return;
+    const auto* FS = dyn_cast<ForStmt>(S);
+    const LoopFacts* F = FS ? &R.getLoopFacts(FS) : nullptr;
+    if (!F || !F->IndVar || !F->BoundsAreStable) {
+      for (const Stmt* Child : S->children())
+        walk(Child);
+      return;
+    }
+    Loops.push_back(F);
+    if (const auto* Body = dyn_cast<CompoundStmt>(FS->getBody()))
+      for (const Stmt* B : Body->body())
+        if (const auto* DS = dyn_cast<DeclStmt>(B))
+          for (const Decl* D : DS->decls()) {
+            const auto* VD = dyn_cast<VarDecl>(D);
+            // A local written after its declaration no longer holds the
+            // initial value at the end of the iteration.
+            Ops = 0;
+            if (VD && VD->getInit() && VD->getType()->isArithmeticType() &&
+                !R.writesVariable(VD) && ok(VD->getInit()))
+              Out.insert(VD);
+          }
+    walk(FS->getBody());
+    Loops.pop_back();
+  };
+  walk(Fn->getBody());
 }
 
 } // namespace clad

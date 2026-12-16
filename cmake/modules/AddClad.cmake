@@ -1,3 +1,5 @@
+include(${CMAKE_CURRENT_LIST_DIR}/UseClad.cmake)
+
 if (CLAD_ENABLE_BENCHMARKS)
   # Find the current branch.
   execute_process(WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -14,59 +16,32 @@ set_property(DIRECTORY APPEND PROPERTY
 endif(CLAD_ENABLE_BENCHMARKS)
 
 #-------------------------------------------------------------------------------
-# function ENABLE_CLAD_FOR_TARGET(<executable>
+# function CLAD_TARGET_DEFAULTS(<target>
 #   DEPENDS dependencies...
-#     A list of targets that the executable depends on.
-#   LIBRARIES libraries...
-#     A list of libraries to be linked in. Defaults to stdc++ pthread m.
+#     A list of targets that the target depends on.
 # )
+#   What clad's own tests and benchmarks take besides the plugin
+#   (ENABLE_CLAD_FOR_TARGET): the C++ runtime, their own directory for
+#   headers and binaries, and clang, when it is built with clad.
 #-------------------------------------------------------------------------------
-function(ENABLE_CLAD_FOR_TARGET executable)
-  if (NOT TARGET ${executable})
-    message(FATAL_ERROR "'${executable}' is not a valid target.")
-  endif()
-
-  if (TARGET clad)
-    # Add the clad plugin
-    target_compile_options(${executable} PUBLIC -fplugin=$<TARGET_FILE:clad>)
-
-    # Debugging. Emitting the derivatives' source code.
-    #target_compile_options(${executable} PUBLIC "SHELL:-Xclang -plugin-arg-clad"
-    #  "SHELL: -Xclang -fdump-derived-fn")
-
-    # Debugging. Emit llvm IR.
-    #target_compile_options(${executable} PUBLIC -S -emit-llvm)
-
-    # Debugging. Optimization misses.
-    #target_compile_options(${executable} PUBLIC "SHELL:-Xclang -Rpass-missed=.*inline.*")
-
-    add_dependencies(${executable} clad)
-
-    # If clad.so changes we don't need to relink but to rebuild the source files.
-    # $<TARGET_FILE:clad> does not work for OBJECT_DEPENDS.
-    set (CLAD_SO_PATH "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/clad${CMAKE_SHARED_LIBRARY_SUFFIX}")
-    set_source_files_properties(${source_files} PROPERTY OBJECT_DEPENDS ${CLAD_SO_PATH})
-  endif()
-
-  # Clad requires us to link against these libraries.
+function(CLAD_TARGET_DEFAULTS target)
+  cmake_parse_arguments(ARG "" "" "DEPENDS" ${ARGN})
   if (NOT EMSCRIPTEN)
-    target_link_libraries(${executable} PUBLIC stdc++ pthread m)
+    target_link_libraries(${target} PUBLIC stdc++ pthread m)
   endif()
 
-  target_include_directories(${executable} PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
-  set_property(TARGET ${executable} PROPERTY RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+  target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+  set_property(TARGET ${target} PROPERTY RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
   if (NOT CLAD_BUILT_STANDALONE)
     # We are probably building clad with clang. Make sure we've built clang.
-    add_dependencies(${executable} clang)
+    add_dependencies(${target} clang)
   endif()
 
-  # Add dependencies to executable
   if(ARG_DEPENDS)
-    add_dependencies(${executable} ${ARG_DEPENDS})
+    add_dependencies(${target} ${ARG_DEPENDS})
   endif(ARG_DEPENDS)
-
-endfunction(ENABLE_CLAD_FOR_TARGET)
+endfunction(CLAD_TARGET_DEFAULTS)
 
 #-------------------------------------------------------------------------------
 # function ADD_CLAD_LIBRARY(<library> sources...
@@ -82,7 +57,10 @@ function(ADD_CLAD_LIBRARY library)
   set(source_files ${ARG_UNPARSED_ARGUMENTS})
 
   add_library (${library} ${source_files})
-  ENABLE_CLAD_FOR_TARGET(${library} ${ARGN})
+  if (TARGET Clad::clad)
+    ENABLE_CLAD_FOR_TARGET(${library})
+  endif()
+  CLAD_TARGET_DEFAULTS(${library} ${ARGN})
 
 endfunction(ADD_CLAD_LIBRARY)
 
@@ -101,8 +79,10 @@ function(ADD_CLAD_EXECUTABLE executable)
   set(source_files ${ARG_UNPARSED_ARGUMENTS})
 
   add_executable(${executable} ${source_files})
-
-  ENABLE_CLAD_FOR_TARGET(${executable} ${ARGN})
+  if (TARGET Clad::clad)
+    ENABLE_CLAD_FOR_TARGET(${executable})
+  endif()
+  CLAD_TARGET_DEFAULTS(${executable} ${ARGN})
 
 endfunction(ADD_CLAD_EXECUTABLE)
 
@@ -168,12 +148,6 @@ function(CB_ADD_CUDA_BENCHMARK TARGET_NAME)
 
   target_link_libraries(${TARGET_NAME} PRIVATE CUDA::cudart_static dl rt pthread m stdc++)
 
-  if(TARGET clad)
-    add_dependencies(${TARGET_NAME} clad)
-    target_compile_options(${TARGET_NAME} PRIVATE 
-        $<$<COMPILE_LANGUAGE:CXX>:-fplugin=$<TARGET_FILE:clad>>
-    )
-  endif()
 
   add_test(NAME clad-${TARGET_NAME} COMMAND ${TARGET_NAME})
   set_tests_properties(clad-${TARGET_NAME} PROPERTIES LABELS "benchmark")

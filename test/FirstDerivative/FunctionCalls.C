@@ -222,6 +222,22 @@ double test_11(double x) {
 // CHECK-NEXT: }
 // CHECK-NOT: opaque_config_pushforward
 
+// Nothing runs after a call that does not return, so it is not
+// differentiated, even when it is only declared and passed what varies, as
+// libstdc++'s __throw_out_of_range_fmt is passed an index.
+[[noreturn]] void failAt(const char* fmt, ...);
+[[noreturn]] void failWithValue(double v);
+double test_12(double x) {
+  if (x < 0)
+    failAt("bad %f", x);
+  return x * x;
+}
+double test_13(double x) {
+  if (x < 0)
+    failWithValue(x);
+  return x * x;
+}
+
 int main () {
   clad::differentiate(test_1, 0);
   clad::differentiate(test_2, 0);
@@ -241,5 +257,9 @@ int main () {
   clad::differentiate(test_9);
   clad::differentiate(test_10);
   clad::differentiate(test_11);
+  clad::differentiate(test_12, "x");
+  clad::gradient(test_12);
+  clad::differentiate(test_13, "x");
+  clad::gradient(test_13);
   return 0;
 }

@@ -31,6 +31,7 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
   const FunctionDecl* FD = m_DiffReq.Function;
 
   assert(m_DiffReq.Mode == DiffMode::reverse_mode_forward_pass);
+  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative());
 
   assert(m_DiffReq.Function && "Must not be null.");
 
@@ -43,8 +44,7 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
   llvm::SaveAndRestore<DeclContext*> saveContext(m_Sema.CurContext);
   llvm::SaveAndRestore<Scope*> saveScope(getCurrentScope(),
                                          getEnclosingNamespaceOrTUScope());
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-  auto* DC = const_cast<DeclContext*>(m_DiffReq->getDeclContext());
+  DeclContext* DC = m_DiffReq.getDerivativeDeclContext();
 
   m_Sema.CurContext = DC;
   SourceLocation validLoc{m_DiffReq->getLocation()};
@@ -62,6 +62,8 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
   DiffParams args{};
   std::copy(FD->param_begin(), FD->param_end(), std::back_inserter(args));
   auto params = BuildParams(args);
+  PrependTemplateTagParams(params);
+  PrependSelfParam(params);
   utils::SetParams(m_Derivative, params);
   m_Derivative->setBody(nullptr);
 
@@ -154,7 +156,7 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
     StmtDiff bodyDiff = Visit(m_DiffReq->getBody());
     Stmt* forward = bodyDiff.getStmt();
 
-    for (Stmt* S : ReverseModeVisitor::m_Globals)
+    for (Stmt* S : m_Globals)
       addToCurrentBlock(S);
 
     if (auto* CS = dyn_cast_or_null<CompoundStmt>(forward))
@@ -184,7 +186,10 @@ ReverseModeForwPassVisitor::BuildParams(DiffParams& diffParams) {
   const auto* derivativeFnType =
       cast<FunctionProtoType>(m_Derivative->getType());
 
-  std::size_t dParamTypesIdx = m_DiffReq->getNumParams();
+  // The derivative's type starts with its template tags, which are added to
+  // params last.
+  std::size_t dParamTypesIdx =
+      m_DiffReq.takesSelf() + getNumTemplateTags() + m_DiffReq->getNumParams();
 
   QualType tagType;
   if (const auto* CD = dyn_cast<CXXConversionDecl>(m_DiffReq.Function))
@@ -238,7 +243,11 @@ ReverseModeForwPassVisitor::BuildParams(DiffParams& diffParams) {
     }
     // A lambda that captures the parameter finds its copy here.
     m_DeclReplacements[PVD] = newPVD;
-
+  }
+  // The adjoints come after every parameter is in scope: the adjoint of `x`
+  // must not take the name of a parameter `_d_x`.
+  for (auto* PVD : m_DiffReq->parameters()) {
+    auto* newPVD = cast<ParmVarDecl>(m_DeclReplacements[PVD]);
     auto* it = std::find(std::begin(diffParams), std::end(diffParams), PVD);
     if (it != std::end(diffParams)) {
       *it = newPVD;
@@ -293,19 +302,12 @@ StmtDiff ReverseModeForwPassVisitor::StoreAndRestore(
   return {storeCall};
 }
 
-StmtDiff ReverseModeForwPassVisitor::ProcessSingleStmt(const clang::Stmt* S) {
-  StmtDiff SDiff = Visit(S);
-  return {SDiff.getStmt()};
-}
-
 StmtDiff
 ReverseModeForwPassVisitor::VisitCompoundStmt(const clang::CompoundStmt* CS) {
   ScopeRAII compoundScope(*this, Scope::DeclScope);
   beginBlock();
-  for (Stmt* S : CS->body()) {
-    StmtDiff SDiff = ProcessSingleStmt(S);
-    addToCurrentBlock(SDiff.getStmt());
-  }
+  for (Stmt* S : CS->body())
+    addToCurrentBlock(Visit(S).getStmt());
   CompoundStmt* forward = endBlock();
   return {forward};
 }
@@ -324,7 +326,8 @@ StmtDiff ReverseModeForwPassVisitor::VisitUnaryOperator(
 ReverseModeForwPassVisitor::DelayedStoreResult
 ReverseModeForwPassVisitor::DelayedGlobalStoreAndRef(Expr* E,
                                                      llvm::StringRef prefix,
-                                                     bool forceStore) {
+                                                     bool forceStore,
+                                                     bool isNeeded) {
   assert(E && "must be provided");
   StmtDiff Ediff = Visit(E);
   return DelayedStoreResult{*this, Ediff,
@@ -366,6 +369,11 @@ ReverseModeForwPassVisitor::VisitReturnStmt(const clang::ReturnStmt* RS) {
                                             returnDiff.getExpr_dx()};
   if (!returnArgs[1])
     return {nullptr, nullptr};
+  // An rvalue reference is initialized by an xvalue, the adjoint as the value.
+  if (m_DiffReq->getReturnType()->isRValueReferenceType())
+    for (Expr*& Arg : returnArgs)
+      if (!Arg->isXValue())
+        Arg = utils::BuildStaticCastToRValue(m_Sema, Arg);
   Expr* returnInitList =
       m_Sema.ActOnInitList(validLoc, returnArgs, validLoc).get();
   Stmt* newRS = m_Sema.BuildReturnStmt(validLoc, returnInitList).get();

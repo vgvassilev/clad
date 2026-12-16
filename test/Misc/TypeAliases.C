@@ -12,6 +12,7 @@
 #include "clad/Differentiator/Differentiator.h"
 
 #include <cstdio>
+#include <type_traits>
 
 template <typename T> struct Traits {
   using value_type = T;
@@ -73,6 +74,17 @@ double pointerAlias(double x) {
 // CHECK-NEXT: real _d_y = _d_x * x + x * _d_x;
 // CHECK-NEXT: real y = x * x;
 
+// An alias whose written type refers to a local is declared with the type it
+// stands for, which refers to nothing of the original function.
+double localDependentAlias(double x) {
+  const bool wide = sizeof(double) >= 8;
+  typedef typename std::conditional<wide, double, float>::type T;
+  T y = x * x;
+  return y;
+}
+// CHECK: void localDependentAlias_grad(double x, double *_d_x) {
+// CHECK:     typedef double T;
+
 int main() {
   double x[4] = {1, 2, 3, 4};
   double dx[4] = {0, 0, 0, 0};
@@ -92,4 +104,9 @@ int main() {
   auto dp = clad::differentiate(pointerAlias, "x");
   printf("pointerAlias: %.2f\n", dp.execute(3));
   // CHECK-EXEC: pointerAlias: 27.00
+
+  double dl = 0;
+  clad::gradient(localDependentAlias).execute(3, &dl);
+  printf("localDependentAlias: %.2f\n", dl);
+  // CHECK-EXEC: localDependentAlias: 6.00
 }

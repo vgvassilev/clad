@@ -2,6 +2,10 @@
 // RUN: ./TBR.out | %filecheck_exec %s
 // RUN: %cladclang %s -I%S/../../include -oTBR.out
 // RUN: ./TBR.out | %filecheck_exec %s
+// RUN: %cladclang -Xclang -plugin-arg-clad -Xclang -disable-tbr \
+// RUN:   -Xclang -plugin-arg-clad -Xclang -fenable-analysis=activity %s \
+// RUN:   -I%S/../../include -oTBR.out
+// RUN: ./TBR.out | %filecheck_exec %s
 
 #include "clad/Differentiator/Differentiator.h"
 
@@ -288,6 +292,149 @@ double f7(double x) {
 //CHECK-NEXT:     }
 //CHECK-NEXT: }
 
+struct Wrapper {
+  double val;
+  Wrapper(const double& v) : val(v) {}
+};
+
+double f8(double x) {
+  double t = x;
+  double s = t * t;
+  Wrapper w(t); // `w` only reads `t`
+  s += w.val;
+  t = 5; // `t` should be stored because `t * t` uses it
+  return s; // x^2 + x
+}
+
+//CHECK: void f8_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_t = 0.;
+//CHECK-NEXT:     double t = x;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = t * t;
+//CHECK-NEXT:     Wrapper w(t);
+//CHECK-NEXT:     Wrapper _d_w(_d_t);
+//CHECK-NEXT:     s += w.val;
+//CHECK-NEXT:     double _t0 = t;
+//CHECK-NEXT:     t = 5;
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         t = _t0;
+//CHECK-NEXT:         _d_t = 0.;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         double _r_d0 = _d_s;
+//CHECK-NEXT:         _d_w.val += _r_d0;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     constructor_pullback(t, &_d_w, &_d_t);
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_t += _d_s * t;
+//CHECK-NEXT:         _d_t += t * _d_s;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_t;
+//CHECK-NEXT: }
+
+struct Indexed {
+  double x;
+};
+
+double memberSubscript(double a) {
+  Indexed arr[3] = {{a}, {a * a}, {1.}};
+  double sum = 0;
+  for (int i = 0; i < 3; ++i)
+    sum += arr[i].x * a;
+  return sum;
+}
+
+//CHECK: void memberSubscript_grad(double a, double *_d_a) {
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     Indexed _d_arr[3] = {{[{]}}{0.}, {0.}, {0.}};
+//CHECK-NEXT:     Indexed arr[3] = {{[{]}}{a}, {a * a}, {1.}};
+//CHECK-NEXT:     double _d_sum = 0.;
+//CHECK-NEXT:     double sum = 0;
+//CHECK-NEXT:     unsigned int _t0;
+//CHECK-NEXT:     for (i = 0; i < 3; ++i) {
+//CHECK-NEXT:         sum += arr[i].x * a;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
+//CHECK-NEXT:         --i;
+//CHECK-NEXT:         double _r_d0 = _d_sum;
+//CHECK-NEXT:         _d_arr[i].x += _r_d0 * a;
+//CHECK-NEXT:         *_d_a += arr[i].x * _r_d0;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         *_d_a += _d_arr[0].x;
+//CHECK-NEXT:         *_d_a += _d_arr[1].x * a;
+//CHECK-NEXT:         *_d_a += a * _d_arr[1].x;
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
+// m(i, j) and m.at(i) only give an element of a member array. Clad reads and
+// writes them directly, as it does `a[i]`, with no reverse_forw, and stores an
+// element only where it is overwritten after a non-linear read.
+struct Mat {
+  double e[4] = {};
+  double& operator()(int i, int j) { return e[i + 2 * j]; }
+  double& at(int i) { return e[i]; }
+};
+
+double pureAccessor(double x) {
+  Mat m;
+  m(0, 1) = x;
+  m.at(1) = x;
+  double y = m(0, 1) * m.at(1);
+  m.at(2) = 5;
+  return y + m(0, 1) * x;
+}
+
+//CHECK: void pureAccessor_grad(double x, double *_d_x) {
+//CHECK-NOT: reverse_forw
+//CHECK: double y = m(0, 1) * m.at(1);
+//CHECK-NEXT: double _t{{[0-9]+}} = m.at(2);
+//CHECK-NEXT: m.at(2) = 5;
+
+// at() reads through a pointer, outside its object: its calls stay calls.
+struct PtrView {
+  double* p;
+  double& at(int i) { return p[i]; }
+};
+
+double pointerAccessor(double x) {
+  double buf[2] = {x, 1};
+  PtrView v{buf};
+  return v.at(0) * v.at(0);
+}
+
+//CHECK: void pointerAccessor_grad(double x, double *_d_x) {
+//CHECK: at_reverse_forw(&v, 0
+
+// at() picks the element with a member, which the adjoint object does not
+// hold, or with a static counter, which changes from call to call: their
+// calls stay calls.
+struct Shifted {
+  double e[3];
+  int off;
+  double& at(int i) { return e[i + off]; }
+};
+struct Rotating {
+  double e[2];
+  double& at(int i) {
+    static int k = 0;
+    return e[(i + k++) % 2];
+  }
+};
+
+double memberIndex(double x) {
+  Shifted s{{x, x, 1}, 1};
+  Rotating r{{x, x}};
+  return s.at(0) * s.at(1) + r.at(0);
+}
+
+//CHECK: void memberIndex_grad(double x, double *_d_x) {
+//CHECK: at_reverse_forw(&s, 0
+//CHECK: at_reverse_forw(&r, 0
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -311,4 +458,9 @@ int main() {
   TEST2(f5, 8, 3) // CHECK-EXEC: {3.00, 7.00}
   TEST2(f6, 5, 2) // CHECK-EXEC: {2.00, 5.00}
   TEST(f7, 2); // CHECK-EXEC: {7.00}
+  TEST(f8, 2); // CHECK-EXEC: {5.00}
+  TEST(memberSubscript, 2); // CHECK-EXEC: {17.00}
+  TEST(pureAccessor, 2); // CHECK-EXEC: {9.00}
+  TEST(pointerAccessor, 2); // CHECK-EXEC: {4.00}
+  TEST(memberIndex, 2); // CHECK-EXEC: {2.00}
 }

@@ -6,6 +6,9 @@
 
 #include "clad/Differentiator/Differentiator.h"
 
+#include <type_traits>
+#include <utility>
+
 double f1(double i, double j) {
   auto _f = [] (double t) {
     return t*t + 1.0;
@@ -287,6 +290,408 @@ double f11(double x, double y) {
   return r + d;
 }
 
+// Implicit captures, by reference and by copy.
+double f12(double x, double y) {
+  auto g = [&](double t) { return x * t; };
+  auto h = [=](double t) { return y * t; };
+  return g(y) + h(x);
+}
+
+// The lambda writes through its by-reference capture, once per call.
+double f13(double x) {
+  double c = 1;
+  auto g = [&c](double t) { c *= t; };
+  g(x);
+  g(x);
+  return c;
+}
+
+// CHECK: void f13_grad(double x, double *_d_x) {
+// CHECK: double _t0 = c;
+// CHECK-NEXT: g(x);
+// CHECK-NEXT: double _t1 = c;
+// CHECK-NEXT: g(x);
+// CHECK: c = _t1;
+// CHECK-NEXT: _d_g(x, &_r1, c, &_d_c);
+// CHECK: c = _t0;
+// CHECK-NEXT: _d_g(x, &_r0, c, &_d_c);
+
+struct Acc { double a; };
+
+double f14(double x) {
+  Acc p{1};
+  auto g = [&p](double t) { p.a = p.a * t + 1; };
+  g(x);
+  g(x);
+  return p.a;
+}
+
+// Each way a lambda can write its capture: an increment, a non-const member
+// function, an assignment operator, and a non-const reference parameter.
+struct Scaled {
+  double a;
+  void scale(double t) { a *= t; }
+};
+void scaleBy(double& v, double t) { v *= t; }
+
+double f15(double x) {
+  double n = 1;
+  auto inc = [&n](double t) {
+    ++n;
+    return n * t;
+  };
+  Scaled s{1};
+  auto member = [&s](double t) { s.scale(t); };
+  Scaled q{1};
+  auto assign = [&q](double t) { q = Scaled{q.a * t}; };
+  double r = 1;
+  auto byRef = [&r](double t) { scaleBy(r, t); };
+  double y = inc(x);
+  y += inc(x);
+  member(x);
+  assign(x);
+  byRef(x);
+  return y + s.a + q.a + r;
+}
+
+// A lambda passed to a function template, which calls it in a loop: the
+// forward sweep runs in a closure passed in its place, which records each
+// call's argument, and the reverse sweep replays the calls last first.
+template <class F> void each(int n, const F& f) {
+  for (int i = 0; i < n; ++i)
+    f(i);
+}
+
+double f16(double x, double y) {
+  double s = 1;
+  each(3, [&](int i) { s *= x + i * y; });
+  return s;
+}
+
+// CHECK: void f16_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<int> _t1 = {};
+// CHECK-NEXT:     clad::tape<double> _t2 = {};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 1;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:     each(3, [&](int i0) {
+// CHECK-NEXT:         clad::push(_t1, i);
+// CHECK-NEXT:         i = i0;
+// CHECK-NEXT:         _t0++;
+// CHECK-NEXT:         clad::push(_t2, s);
+// CHECK-NEXT:         s *= x + i * y;
+// CHECK-NEXT:     });
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     while (_t0)
+// CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     {
+// CHECK-NEXT:                         s = clad::pop(_t2);
+// CHECK-NEXT:                         double _r_d0 = _d_s;
+// CHECK-NEXT:                         _d_s = 0.;
+// CHECK-NEXT:                         _d_s += _r_d0 * (x + i * y);
+// CHECK-NEXT:                         *_d_x += s * _r_d0;
+// CHECK-NEXT:                         *_d_y += i * s * _r_d0;
+// CHECK-NEXT:                     }
+// CHECK-NEXT:                 }
+// CHECK-NEXT:                 _t0--;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             i = clad::pop(_t1);
+// CHECK-NEXT:         }
+// CHECK-NEXT: }
+
+// The loop around the call is still counted: the loop analysis sees what the
+// lambda writes, as it sees what any statement in the loop writes.
+double f27(double x) {
+  double s = 0;
+  for (int k = 0; k < 3; ++k)
+    each(2, [&](int i) { s += x * (i + k); });
+  return s;
+}
+
+// CHECK: void f27_grad(double x, double *_d_x) {
+// CHECK: for (_t{{[0-9]+}} = 3U; _t{{[0-9]+}}; _t{{[0-9]+}}--) {
+
+// A lambda that moves the loop's index is seen to: that loop keeps a counter.
+double f29(double x) {
+  double s = 0;
+  for (int k = 0; k < 4; ++k)
+    each(1, [&](int) { s += x * k++; });
+  return s;
+}
+
+// CHECK: void f29_grad(double x, double *_d_x) {
+// CHECK: for (k = 0; k < 4; ++k) {
+// CHECK-NEXT: _t{{[0-9]+}}++;
+
+// AMReX's constexpr_for, called once per iteration of a loop.
+template <int I, int N, class F> void unroll(const F& f) {
+  if constexpr (I < N) {
+    f(std::integral_constant<int, I>());
+    unroll<I + 1, N>(f);
+  }
+}
+
+double f17(double x) {
+  double a[2] = {x, 1};
+  for (int k = 0; k < 2; ++k)
+    unroll<0, 2>([&](int i) { a[i] = a[i] * a[1 - i] + x; });
+  return a[0] + a[1];
+}
+
+// unroll<0, 2> calls the lambda with 0, then 1, so clad counts the calls as
+// the iterations of a loop: nothing is taped.
+// CHECK: void f17_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// Each call keeps the a[i] it overwrites in a slot of its own.
+// CHECK: unroll<0, 2>([&](int i0) {
+// CHECK-NEXT: i = i0;
+// CHECK-NEXT: [[SLOT:_t[0-9]+]][k][i] = a[i];
+// In the reverse sweep of each k, the calls run twice, with i = 1, then
+// i = 0, and restore a[i].
+// CHECK: for ({{_t[0-9]+}} = {{2U|2UL|2ULL}}; {{_t[0-9]+}}; {{_t[0-9]+}}--) {
+// CHECK-NEXT: --k;
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -1 + (int)[[COUNT]];
+// CHECK: a[i] = [[SLOT]][k][i];
+
+// The call is made again with the template arguments it wrote, and without
+// the arguments it left to their defaults.
+template <class T, class F> void eachT(const F& f, T n = 3) {
+  for (T i = 0; i < n; ++i)
+    f(i);
+}
+
+double f18(double x) {
+  double s = 0;
+  eachT<int>([&](int i) { s += x * i; });
+  return s;
+}
+
+// CHECK: void f18_grad(double x, double *_d_x) {
+// CHECK: eachT<int>([&](int i0) {
+
+// The other arguments, copies of objects that hold only integers here, are
+// passed again.
+struct Range {
+  int n;
+};
+template <class F> void eachIn(Range r, const F& f) {
+  for (int i = 0; i < r.n; ++i)
+    f(i);
+}
+
+double f19(double x) {
+  Range r{3};
+  double s = 0;
+  eachIn(r, [&](int i) { s += x * i * i; });
+  return s;
+}
+
+// CHECK: void f19_grad(double x, double *_d_x) {
+// CHECK: eachIn(r, [&](int i0) {
+
+// A function that passes its callable on, forwarded, is differentiated as
+// the function it passes it to.
+template <class F> void eachFwd(int n, F&& f) { each(n, std::forward<F>(f)); }
+
+double f20(double x) {
+  double s = 0;
+  eachFwd(2, [&](int i) { s += x * (i + 1); });
+  return s;
+}
+
+// CHECK: void f20_grad(double x, double *_d_x) {
+// CHECK: eachFwd(2, [&](int i0) {
+
+// A function that passes its callable on by value, twice: each copy is the
+// callable, and each call to it is recorded.
+template <class F> void eachVal(int n, F f) {
+  for (int i = 0; i < n; ++i)
+    f(i);
+}
+template <class F> void eachTwice(int n, const F& f) {
+  eachVal(n, f);
+  eachVal(n, f);
+}
+
+double f22(double x) {
+  double s = 0;
+  eachTwice(2, [&](int i) { s += x * (i + 1); });
+  return s;
+}
+
+// CHECK: void f22_grad(double x, double *_d_x) {
+// CHECK: eachTwice(2, [&](int i0) {
+
+// Written through an accessor in the lambda, r is stored element by element,
+// as in a loop, not as a whole before each call.
+struct Pair {
+  double v[2];
+  double& operator[](int i) { return v[i]; }
+  double operator[](int i) const { return v[i]; }
+};
+Pair scaled(const Pair& a, double s) {
+  Pair r{};
+  each(2, [&](int i) { r[i] = a[i] * s; });
+  return r;
+}
+double f21(double x) {
+  Pair a{{x, 2}};
+  Pair c = scaled(a, x);
+  return c[0] + c[1];
+}
+
+// CHECK: void scaled_pullback(const Pair &a, double s, Pair _d_y, Pair *_d_a, double *_d_s) {
+// CHECK-NOT: clad::push(_t{{[0-9]+}}, r);
+// CHECK: constructor_pullback(std::move(r), &_d_y, &_d_r);
+
+// With control flow of its own, the body is not taken for a loop's: TBR stays
+// off, and r is stored as a whole before each write.
+Pair scaledIf(const Pair& a, double s) {
+  Pair r{};
+  each(2, [&](int i) { if (i) r[i] = a[i] * s; });
+  return r;
+}
+double f23(double x) {
+  Pair a{{x, 2}};
+  Pair c = scaledIf(a, x);
+  return c[0] + c[1];
+}
+
+// CHECK: void scaledIf_pullback(const Pair &a, double s, Pair _d_y, Pair *_d_a, double *_d_s) {
+// CHECK: clad::push(_t{{[0-9]+}}, r);
+
+// The calls an unrolled loop makes to a lambda. Where clad can count them,
+// the reverse sweep is a loop that sets the index back down, and nothing is
+// taped. Where it cannot, each call pushes its index onto a tape.
+
+// Counted: a branch in the body takes its arm on each call.
+double unrollBranch(double x) {
+  double s = 0;
+  unroll<0, 2>([&](int i) {
+    if (i)
+      s += x * x;
+    else
+      s += x;
+  });
+  return s;
+}
+
+// CHECK: void unrollBranch_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -1 + (int)[[COUNT]];
+
+// Counted: the indices start at 1, so the reverse sweep sets i to 2, then 1.
+double unrollFromOne(double x) {
+  double s = 0;
+  unroll<1, 3>([&](int i) { s += x * x * i; });
+  return s;
+}
+
+// CHECK: void unrollFromOne_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = 0 + (int)[[COUNT]];
+
+// Counted: from -1, each call keeps what it overwrites in the slot of its
+// index less -1, and the reverse sweep sets i to 0, then -1.
+double unrollFromMinusOne(double x) {
+  double a[2] = {x, 1};
+  unroll<-1, 1>([&](int i) { a[i + 1] = a[i + 1] * x; });
+  return a[0] + a[1];
+}
+
+// CHECK: void unrollFromMinusOne_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: [[SLOT:_t[0-9]+]][i - -1] = a[i + 1];
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = -2 + (int)[[COUNT]];
+// CHECK: a[i + 1] = [[SLOT]][i - -1];
+
+// Counted: the callee stops with a return that `if constexpr` chooses when
+// compiling.
+template <int I, int N, class F> void unrollRet(const F& f) {
+  if constexpr (I >= N)
+    return;
+  else {
+    f(I);
+    unrollRet<I + 1, N>(f);
+  }
+}
+
+double returnsInCallee(double x) {
+  double s = 0;
+  unrollRet<1, 3>([&](int i) { s += x * x * i; });
+  return s;
+}
+
+// CHECK: void returnsInCallee_grad(double x, double *_d_x) {
+// CHECK-NOT: clad::push
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{2U|2UL|2ULL}}; [[COUNT]]; [[COUNT]]--) {
+// CHECK-NEXT: i = 0 + (int)[[COUNT]];
+
+// Counted: an empty range makes no call, and the reverse sweep runs no time.
+double unrollNone(double x) {
+  double s = x;
+  unroll<0, 0>([&](int i) { s *= x; });
+  return s;
+}
+
+// CHECK: void unrollNone_grad(double x, double *_d_x) {
+// CHECK: for ([[COUNT:_t[0-9]+]] = {{0U|0UL|0ULL}}; [[COUNT]]; [[COUNT]]--) {
+
+// Taped: the body changes its index, and the reverse sweep needs the value
+// it left.
+double movesIndex(double x) {
+  double s = 0;
+  unroll<0, 2>([&](int i) {
+    i = 2 * i + 1;
+    s += x * x * i;
+  });
+  return s;
+}
+
+// CHECK: void movesIndex_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
+
+// Taped: how many calls the callee makes is decided when it runs.
+template <int I, int N, class F> void unrollUntil(const F& f, int stop) {
+  if constexpr (I < N) {
+    if (I == stop)
+      return;
+    f(std::integral_constant<int, I>());
+    unrollUntil<I + 1, N>(f, stop);
+  }
+}
+
+double stopsAtRunTime(double x) {
+  double s = 0;
+  unrollUntil<0, 3>([&](int i) { s += x * (i + 1); }, 2);
+  return s;
+}
+
+// CHECK: void stopsAtRunTime_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
+
+// Taped: the indices 0 and 2 are not consecutive, so no loop counts them.
+template <class F> void evens(const F& f) {
+  f(0);
+  f(2);
+}
+
+double skipsIndex(double x) {
+  double s = 0;
+  evens([&](int i) { s += x * x * (i + 1); });
+  return s;
+}
+
+// CHECK: void skipsIndex_grad(double x, double *_d_x) {
+// CHECK: clad::push(_t{{[0-9]+}}, i);
+
 int main() {
   auto df1 = clad::gradient(f1);
   double di = 0, dj = 0;
@@ -342,4 +747,112 @@ int main() {
   auto d_f11 = clad::gradient(f11);
   d_f11.execute(2, 3, &di, &dj);
   printf("%.2f %.2f\n", di, dj);              // CHECK-EXEC: 10.00 0.00
+
+  di = 0, dj = 0;
+  auto d_f12 = clad::gradient(f12);
+  d_f12.execute(2, 3, &di, &dj);
+  printf("%.2f %.2f\n", di, dj);              // CHECK-EXEC: 6.00 4.00
+
+  di = 0;
+  auto d_f13 = clad::gradient(f13);
+  d_f13.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 4.00
+
+  di = 0;
+  auto d_f14 = clad::gradient(f14);
+  d_f14.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 5.00
+
+  di = 0;
+  auto d_f15 = clad::gradient(f15);
+  d_f15.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 8.00
+
+  di = 0, dj = 0;
+  auto d_f16 = clad::gradient(f16);
+  d_f16.execute(2, 1, &di, &dj);
+  printf("%.2f %.2f\n", di, dj);              // CHECK-EXEC: 26.00 20.00
+
+  di = 0;
+  clad::gradient(f27).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 9.00
+
+  di = 0;
+  clad::gradient(f29).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 2.00
+
+  di = 0;
+  auto d_f17 = clad::gradient(f17);
+  d_f17.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 254.00
+
+  di = 0;
+  auto d_f18 = clad::gradient(f18);
+  d_f18.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
+
+  di = 0;
+  auto d_f19 = clad::gradient(f19);
+  d_f19.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 5.00
+
+  di = 0;
+  auto d_f20 = clad::gradient(f20);
+  d_f20.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
+
+  di = 0;
+  auto d_f22 = clad::gradient(f22);
+  d_f22.execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 6.00
+
+  di = 0;
+  auto d_f21 = clad::gradient(f21);
+  d_f21.execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 8.00
+
+  di = 0;
+  auto d_f23 = clad::gradient(f23);
+  d_f23.execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 2.00
+
+  // s = x + x^2: 1 + 2x
+  di = 0;
+  clad::gradient(unrollBranch).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 7.00
+
+  // s = x^2 (1 + 2): 6x
+  di = 0;
+  clad::gradient(unrollFromOne).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 18.00
+
+  // a = {x^2, x}: 2x + 1
+  di = 0;
+  clad::gradient(unrollFromMinusOne).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 7.00
+
+  // s = x^2 (1 + 2): 6x
+  di = 0;
+  clad::gradient(returnsInCallee).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 18.00
+
+  // s = x: 1
+  di = 0;
+  clad::gradient(unrollNone).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 1.00
+
+  // i becomes 1, then 3, so s = x^2 (1 + 3): 8x
+  di = 0;
+  clad::gradient(movesIndex).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
+
+  // stops before i = 2, so s = x (1 + 2): 3
+  di = 0;
+  clad::gradient(stopsAtRunTime).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 3.00
+
+  // s = x^2 (1 + 3): 8x
+  di = 0;
+  clad::gradient(skipsIndex).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
 }

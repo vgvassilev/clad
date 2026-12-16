@@ -109,6 +109,9 @@ namespace clad {
     /// Stack is used to pass the arguments (dfdx) to further nodes
     /// in the Visit method.
     std::stack<DfdxSeed> m_Stack;
+    /// The receiver whose returned adjoint is replaced by the caller's
+    /// temporary. Its default adjoint need not be materialized.
+    const clang::Expr* m_UnusedAdjointExpr = nullptr;
     /// A sequence of DeclStmts containing "tape" variable declarations
     /// that will be put immediately in the beginning of derivative function
     /// block.
@@ -123,6 +126,11 @@ namespace clad {
     /// loop. Defined in lib/Differentiator/LoopScope.h.
     struct LoopScope;
     LoopScope* m_CurrentLoop = nullptr;
+    /// Whether the reverse pass computes the initial value of \p VD again
+    /// when it enters an iteration, instead of storing it on a tape. The
+    /// analysis decides (see DiffRequest::isRecomputableInLoop); this switches
+    /// on the slots of the loops whose index the initializer reads.
+    bool canRecomputeInLoop(const clang::VarDecl* VD);
     /// Whether a store in the statement being visited happens once per
     /// iteration of a loop, and so has to go on a tape. False in a loop that
     /// recomputes instead of taping.
@@ -130,8 +138,6 @@ namespace clad {
     /// A flag indicating if the Stmt we are currently visiting is inside an
     /// OpenMP parallel region.
     bool isInsideOMPBlock = false;
-    /// Output variable of vector-valued function
-    std::string outputArrayStr;
     std::vector<Stmts> m_LoopBlock;
     /// This expression checks if the forward pass loop was terminted due to
     /// break. It is used to determine whether to run the loop cond
@@ -148,17 +154,8 @@ namespace clad {
     /// mutate this reverse_forw's own locals; see VisitCallExpr.
     clang::Expr* m_UnusedRestoreTracker = nullptr;
 
-    unsigned outputArrayCursor = 0;
-    unsigned numParams = 0;
     unsigned m_PlaceholderCount = 0;
     llvm::SmallVector<clang::Expr*, 1> m_Pullback;
-    const char* funcPostfix() const {
-      if (m_DiffReq.Mode == DiffMode::jacobian)
-        return "_jac";
-      if (m_DiffReq.use_enzyme)
-        return "_grad_enzyme";
-      return "_grad";
-    }
 
     // Function to Differentiate with Clad as Backend
     void DifferentiateWithClad();
@@ -397,10 +394,8 @@ namespace clad {
         clang::Expr* E, llvm::StringRef prefix = "_t", bool moveToTape = false,
         llvm::SmallVectorImpl<clang::Stmt*>* restoreAgain = nullptr);
 
-    /// Build element-wise move between 2 arrays, e.g.
-    /// `std::move(std::begin(from), std::end(from), std::begin(to));`
-    clang::Expr* BuildArrayAssignment(clang::Expr* output, clang::Expr* input,
-                                      direction d);
+    /// Build element-wise move between 2 arrays: `clad::move(input, output);`
+    clang::Expr* BuildArrayAssignment(clang::Expr* output, clang::Expr* input);
     /// Builds derivative increments, e.g. ``E += dfdx()``;
     clang::Expr* BuildDiffIncrement(clang::Expr* E);
 
@@ -410,12 +405,11 @@ namespace clad {
     /// must be called with new rebuilt expression, to initialize the global
     /// variable. Alternatively, expression may be not worth storing in a global
     /// varialbe and is  easy to clone (e.g. it is a constant literal). Then
-    /// .Result is cloned E, .isConstant is true and .Finalize does nothing.
+    /// .Result is cloned E and .Finalize does nothing.
     struct DelayedStoreResult {
       ReverseModeVisitor& V;
       StmtDiff Result;
       clang::VarDecl* Declaration;
-      bool isConstant;
       bool isInsideLoop;
       bool isFnScope;
       bool needsUpdate;
@@ -437,10 +431,11 @@ namespace clad {
     /// cloning LHS. The global variable will be assigned with the actual
     /// expression only later, after the expression is visited and rebuilt.
     /// This is what DelayedGlobalStoreAndRef does. E is expected to be the
-    /// original (uncloned) expression.
+    /// original (uncloned) expression. Where nothing will read the stored
+    /// value (\p isNeeded is false), E is not stored.
     virtual DelayedStoreResult
     DelayedGlobalStoreAndRef(clang::Expr* E, llvm::StringRef prefix = "_t",
-                             bool forceStore = false);
+                             bool forceStore = false, bool isNeeded = true);
 
     struct CladTapeResult {
       ReverseModeVisitor& V;
@@ -541,9 +536,20 @@ namespace clad {
     StmtDiff VisitCXXBindTemporaryExpr(const clang::CXXBindTemporaryExpr* BTE);
     StmtDiff VisitCharacterLiteral(const clang::CharacterLiteral* CL);
     StmtDiff VisitStringLiteral(const clang::StringLiteral* SL);
+    StmtDiff VisitConstantExpr(const clang::ConstantExpr* CE);
     StmtDiff VisitCXXDefaultArgExpr(const clang::CXXDefaultArgExpr* DE);
     virtual StmtDiff VisitDeclRefExpr(const clang::DeclRefExpr* DRE);
     StmtDiff VisitDeclStmt(const clang::DeclStmt* DS);
+    /// A call that passes the lambda \p LE to a function template, which can
+    /// only change differentiable values through it (utils::GetCallbackLambda).
+    /// The forward sweep calls the function with a closure that runs the
+    /// forward sweep of the lambda's body and records each call's arguments;
+    /// the reverse sweep runs the reverse of the body once per recorded call,
+    /// last first, as for a loop.
+    StmtDiff DifferentiateCallbackCall(const clang::CallExpr* CE,
+                                       const clang::LambdaExpr* LE);
+    /// The declarations of \p DS, which are not a structured binding.
+    StmtDiff DifferentiateDeclStmt(const clang::DeclStmt* DS);
     StmtDiff VisitFloatingLiteral(const clang::FloatingLiteral* FL);
     StmtDiff VisitCXXForRangeStmt(const clang::CXXForRangeStmt* FRS);
     StmtDiff VisitForStmt(const clang::ForStmt* FS);
@@ -576,6 +582,7 @@ namespace clad {
     virtual StmtDiff VisitUnaryOperator(const clang::UnaryOperator* UnOp);
     StmtDiff
     VisitUnaryExprOrTypeTraitExpr(const clang::UnaryExprOrTypeTraitExpr* UE);
+    StmtDiff VisitTypeTraitExpr(const clang::TypeTraitExpr* TTE);
     StmtDiff VisitExprWithCleanups(const clang::ExprWithCleanups* EWC);
     /// Decl is not Stmt, so it cannot be visited directly.
     StmtDiff VisitWhileStmt(const clang::WhileStmt* WS);
@@ -664,9 +671,6 @@ namespace clad {
     /// so a realloc can be undone in the reverse sweep.
     clang::Expr* buildAllocByteSize(clang::Expr* allocExpr);
 
-    static DeclDiff<clang::StaticAssertDecl>
-    DifferentiateStaticAssertDecl(const clang::StaticAssertDecl* SAD);
-
     /// A helper method to differentiate a single Stmt in the reverse mode.
     /// Internally, calls Visit(S, expr). Its result is wrapped into a
     /// CompoundStmt (if several statements are created) and proper Stmt
@@ -735,9 +739,7 @@ namespace clad {
     /// increment, and -- for a nested loop -- no tape. The reverse loop then
     /// assigns the count to a plain function-scope variable on entry.
     class LoopCounter {
-      clang::Expr *m_Ref = nullptr;
-      clang::Expr *m_Pop = nullptr;
-      clang::Expr *m_Push = nullptr;
+      clang::Expr* m_Ref = nullptr;
       ReverseModeVisitor& m_RMV;
       clang::VarDecl* m_numRevIterations = nullptr;
       clang::Expr* m_TripCount = nullptr;
@@ -756,14 +758,6 @@ namespace clad {
         return m_RMV.BuildOp(clang::BinaryOperatorKind::BO_Assign, cloneRef(),
                              m_TripCount);
       }
-      /// Returns `clad::push(_t, 0UL)` expression if clad tape is used
-      /// for counter; otherwise, returns nullptr.
-      clang::Expr* getPush() const { return m_Push; }
-
-      /// Returns `clad::pop(_t)` expression if clad tape is used for
-      /// for counter; otherwise, returns nullptr.
-      clang::Expr* getPop() const { return m_Pop; }
-
       /// Returns reference to the last object of the clad tape if clad tape
       /// is used as the counter; otherwise returns reference to the counter
       /// variable. The reference is cloned on every read so the forward

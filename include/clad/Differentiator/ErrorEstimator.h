@@ -47,8 +47,6 @@ class ErrorEstimationHandler : public ExternalRMVSource {
   // Return an expression of the following kind:
   // std::abs(dfdx * delta_x * Em)
   clang::Expr* AssignError(StmtDiff refExpr, const std::string& name);
-  /// A set of assignments resulting for declaration statments.
-  Stmts m_ForwardReplStmts;
   /// A vector to keep track of error statements for delayed emission.
   Stmts m_ReverseErrorStmts;
   /// The index expression for emitting final errors for input param errors.
@@ -89,8 +87,8 @@ public:
   /// emitted at later points into specific blocks.
   ///
   /// \param[in] d The direction of the block in which to emit the
-  /// statements.
-  void EmitErrorEstimationStmts(direction d = direction::forward);
+  /// statements. Only the reverse sweep has any.
+  void EmitErrorEstimationStmts(direction d);
 
   /// We should save the return value if it is an arithmetic expression,
   /// since we also need to take into account the error in that expression.
@@ -147,9 +145,7 @@ public:
   /// This function emits the error in unary operations.
   ///
   /// \param[in] var The variable to emit the error for.
-  /// \param[in] isInsideLoop A flag to keep track of if we are inside a
-  /// loop.
-  void EmitUnaryOpErrorStmts(StmtDiff var, bool isInsideLoop);
+  void EmitUnaryOpErrorStmts(StmtDiff var);
 
   /// This function emits the error in a binary operation.
   ///
@@ -161,9 +157,7 @@ public:
   /// This function emits the error in declaration statements.
   ///
   /// \param[in] VDDiff The variable declaration to calculate the error in.
-  /// \param[in] isInsideLoop A flag to keep track of if we are inside a
-  /// loop.
-  void EmitDeclErrorStmts(DeclDiff<clang::VarDecl> VDDiff, bool isInsideLoop);
+  void EmitDeclErrorStmts(DeclDiff<clang::VarDecl> VDDiff);
 
   /// This function returns the size expression for a given variable
   /// (`var.size()` for %clad::array/%clad::array_ref
@@ -181,10 +175,8 @@ public:
   void
   ActAfterProcessingArraySubscriptExpr(const clang::Expr* revArrSub) override;
   void ActBeforeDifferentiatingSingleStmtBranchInVisitIfStmt() override;
-  void ActBeforeFinalizingVisitBranchSingleStmtInIfVisitStmt() override;
   void ActBeforeDifferentiatingLoopInitStmt() override;
   void ActBeforeDifferentiatingSingleStmtLoopBody() override;
-  void ActAfterProcessingSingleStmtBodyInVisitForLoop() override;
   void ActBeforeFinalizingVisitReturnStmt(StmtDiff& retExprDiff) override;
   void ActBeforeFinalizingPostIncDecOp(StmtDiff& diff) override;
   void ActBeforeFinalizingVisitCallExpr(

@@ -10,8 +10,10 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
+#include "clang/AST/QualTypeNames.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/TemplateName.h"
 #include "clang/AST/Type.h"
@@ -37,7 +39,6 @@ using namespace llvm;
 // clang-21
 #if CLANG_VERSION_MAJOR < 21
 #define CLAD_COMPAT_CLANG21_AtEndOfTUParam
-#define CLAD_COMPAT_CLANG21_CSSExtendKWLocExtraParam(V) (V),
 #define CLAD_COMPAT_CLANG21_StringLiteralParams(V) &(V)[0], (V).size()
 #define CLAD_COMPAT_CLANG21_StringLiteralParamsRange , SourceRange()
 #define CLAD_COMPAT_CLANG21_getTrailingRequiresClause(FD)                      \
@@ -49,7 +50,6 @@ using namespace llvm;
 #define CLAD_COMPAT_CLANG21_TemplateKeywordParam , /*TemplateKeyword=*/false
 #else
 #define CLAD_COMPAT_CLANG21_AtEndOfTUParam , /*AtEndOfTU=*/true
-#define CLAD_COMPAT_CLANG21_CSSExtendKWLocExtraParam(V)
 #define CLAD_COMPAT_CLANG21_StringLiteralParams(V) (V)
 #define CLAD_COMPAT_CLANG21_StringLiteralParamsRange
 #define CLAD_COMPAT_CLANG21_getTrailingRequiresClause(FD)                      \
@@ -78,13 +78,6 @@ using namespace llvm;
 #define CLAD_COMPAT_CLANG20_getvarlist(Clause) (Clause)->varlists()
 #else
 #define CLAD_COMPAT_CLANG20_getvarlist(Clause) (Clause)->varlist()
-#endif
-
-// clang-20 clang::Sema::AA_Casting became scoped
-#if CLANG_VERSION_MAJOR < 20
-#define CLAD_COMPAT_CLANG20_SemaAACasting clang::Sema::AA_Casting
-#else
-#define CLAD_COMPAT_CLANG20_SemaAACasting clang::AssignmentAction::Casting
 #endif
 
 // clang-19 SemaOpenMP was introduced
@@ -181,12 +174,6 @@ inline NestedNameSpecifierTy nullNNS() { return nullptr; }
 // "no qualifier" iff null; mirrors `if (!NNS)`.
 inline bool hasQualifier(NestedNameSpecifierTy NNS) { return NNS != nullptr; }
 
-// Wrap: does QT already carry namespace elaboration? Pre-22 stored
-// the elaboration in a separate ElaboratedType wrapper.
-inline bool isElaboratedType(clang::QualType QT) {
-  return QT->getAs<clang::ElaboratedType>() != nullptr;
-}
-
 // Called on each sugar node of a spelling, outermost first: the declaration
 // a typedef, using or tag type names, or null. Pre-22 the qualifier a name is
 // written with is on the ElaboratedType around it, which sets Unqualified; a
@@ -203,15 +190,6 @@ inline const clang::NamedDecl* getSpelledName(const clang::Type* T,
   if (const auto* TT = llvm::dyn_cast<clang::TagType>(T))
     return TT->getDecl();
   return nullptr;
-}
-
-// Pre-22 getPrefix() worked uniformly on any NNS kind.
-inline bool hasNNSPrefix(clang::NestedNameSpecifier* NS) {
-  return NS && NS->getPrefix() != nullptr;
-}
-inline clang::NestedNameSpecifier*
-getNNSPrefix(clang::NestedNameSpecifier* NS) {
-  return NS->getPrefix();
 }
 
 inline clang::QualType getElaboratedType(clang::ASTContext& C,
@@ -256,16 +234,6 @@ inline bool hasQualifier(NestedNameSpecifierTy NNS) {
   return bool(NNS) && NNS.getKind() != clang::NestedNameSpecifier::Kind::Null;
 }
 
-// Clang 22: TagType (and friends) carry keyword + qualifier inline.
-// "Already elaborated" becomes "the tag carries a non-default keyword
-// or a qualifier"; non-tag types are not elaboration carriers.
-inline bool isElaboratedType(clang::QualType QT) {
-  if (const auto* TT = QT->getAs<clang::TagType>())
-    return TT->getKeyword() != clang::ElaboratedTypeKeyword::None ||
-           bool(TT->getQualifier());
-  return false;
-}
-
 // Clang 22: the qualifier a name is written with is on its type. A
 // canonical tag type prints with its full scope.
 inline const clang::NamedDecl* getSpelledName(const clang::Type* T,
@@ -284,22 +252,6 @@ inline const clang::NamedDecl* getSpelledName(const clang::Type* T,
     return TT->getDecl();
   }
   return nullptr;
-}
-
-// Clang 22: only Namespace-kind NNS exposes a prefix; other kinds
-// have no analogue to the old uniform getPrefix(), so treat them as
-// "no prefix" -- the pre-22 callers branched on null-prefix anyway.
-inline bool hasNNSPrefix(clang::NestedNameSpecifier NS) {
-  if (NS.getKind() == clang::NestedNameSpecifier::Kind::Namespace)
-    return bool(NS.getAsNamespaceAndPrefix().Prefix);
-  return false;
-}
-inline clang::NestedNameSpecifier getNNSPrefix(clang::NestedNameSpecifier NS) {
-  if (NS.getKind() == clang::NestedNameSpecifier::Kind::Namespace)
-    return NS.getAsNamespaceAndPrefix().Prefix;
-  // Null (std::nullopt), not the default ctor's FlagKind::Invalid, which
-  // would later UNREACHABLE in getKind() if anyone inspected it.
-  return std::nullopt;
 }
 
 // Clang 22 (llvm/llvm-project#147835): keyword + qualifier ride inline
@@ -398,15 +350,27 @@ inline NestedNameSpecifierTy makeNNSTagType(clang::ASTContext& C,
 #endif
 }
 
-// Clang 22: ASTContext::getTypeDeclType(TypeDecl*) was deleted in the
-// 1-arg form; the 3-arg form now requires Keyword + Qualifier.
-inline clang::QualType getTypeDeclType(clang::ASTContext& C,
-                                       const clang::TypeDecl* TD) {
-#if CLANG_VERSION_MAJOR < 22
-  return C.getTypeDeclType(TD);
+// The argument the default of \p Param gives, after the arguments
+// \p Converted of the parameters before it; null if it has none. Clang 16
+// split the converted arguments into sugared and canonical ones; clang 22
+// added the location of the template keyword.
+inline clang::TemplateArgumentLoc SubstDefaultTemplateArgument(
+    clang::Sema& S, clang::TemplateDecl* TD, clang::NamedDecl* Param,
+    llvm::ArrayRef<clang::TemplateArgument> Converted) {
+  clang::SourceLocation Loc = TD->getLocation();
+  bool HasDefault = false;
+#if CLANG_VERSION_MAJOR < 16
+  llvm::SmallVector<clang::TemplateArgument, 4> C(Converted.begin(),
+                                                  Converted.end());
+  return S.SubstDefaultTemplateArgumentIfAvailable(TD, Loc, Loc, Param, C,
+                                                   HasDefault);
+#elif CLANG_VERSION_MAJOR < 22
+  return S.SubstDefaultTemplateArgumentIfAvailable(
+      TD, Loc, Loc, Param, Converted, Converted, HasDefault);
 #else
-  return C.getTypeDeclType(clang::ElaboratedTypeKeyword::None, std::nullopt,
-                           TD);
+  return S.SubstDefaultTemplateArgumentIfAvailable(
+      TD, /*TemplateKWLoc=*/clang::SourceLocation(), Loc, Loc, Param, Converted,
+      Converted, HasDefault);
 #endif
 }
 
@@ -500,12 +464,9 @@ inline void CSS_ExtendType(clang::CXXScopeSpec& CSS, clang::ASTContext& C,
 #endif
 }
 
-// Clang 18 endswith->ends_with
-// and starstwith->starts_with
-
+// Clang 18 renamed startswith to starts_with.
 #if LLVM_VERSION_MAJOR < 18
 #define starts_with startswith
-#define ends_with startswith
 #endif
 
 // Compatibility helper function for creation CompoundStmt.
@@ -519,7 +480,6 @@ static inline bool SourceManager_isPointWithin(const SourceManager& SM,
 }
 
 #if CLANG_VERSION_MAJOR < 15
-#define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam(Node) /**/
 #define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam1(CS) /**/
 #define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam2(FP) /**/
 static inline CompoundStmt* CompoundStmt_Create(
@@ -529,7 +489,6 @@ static inline CompoundStmt* CompoundStmt_Create(
    return CompoundStmt::Create(Ctx, Stmts, LB, RB);
 }
 #elif CLANG_VERSION_MAJOR >= 15
-#define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam(Node) ,(Node)->getFPFeatures()
 #define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam1(CS) ,(((CS)&&(CS)->hasStoredFPFeatures())?(CS)->getStoredFPFeatures():FPOptionsOverride())
 #define CLAD_COMPAT_CLANG15_CompoundStmt_Create_ExtraParam2(FP) ,(FP)
 static inline CompoundStmt* CompoundStmt_Create(
@@ -642,8 +601,6 @@ getConstantArrayType(const ASTContext& Ctx, QualType EltTy,
 
 #define CLAD_COMPAT_ExprValueKind_R_or_PR_Value ExprValueKind::VK_PRValue
 
-#define CLAD_COMPAT_llvm_sys_fs_Append llvm::sys::fs::OF_Append
-
 #if CLANG_VERSION_MAJOR < 19
 #define CLAD_COMPAT_Sema_ForVisibleRedeclaration Sema::ForVisibleRedeclaration
 #else
@@ -655,33 +612,6 @@ getConstantArrayType(const ASTContext& Ctx, QualType EltTy,
 
 #define CLAD_COMPAT_IfStmt_Create_IfStmtKind_Param(Node)                       \
   Node->getStatementKind()
-
-#if CLANG_VERSION_MAJOR < 19
-static inline MemberExpr* BuildMemberExpr(
-    Sema& semaRef, Expr* base, bool isArrow, SourceLocation opLoc,
-    const CXXScopeSpec* SS, SourceLocation templateKWLoc, ValueDecl* member,
-    DeclAccessPair foundDecl, bool hadMultipleCandidates,
-    const DeclarationNameInfo& memberNameInfo, QualType ty, ExprValueKind VK,
-    ExprObjectKind OK, const TemplateArgumentListInfo* templateArgs = nullptr) {
-  return semaRef.BuildMemberExpr(base, isArrow, opLoc, SS, templateKWLoc,
-                                 member, foundDecl, hadMultipleCandidates,
-                                 memberNameInfo, ty, VK, OK, templateArgs);
-}
-#else
-static inline MemberExpr* BuildMemberExpr(
-    Sema& semaRef, Expr* base, bool isArrow, SourceLocation opLoc,
-    const CXXScopeSpec* SS, SourceLocation templateKWLoc, ValueDecl* member,
-    DeclAccessPair foundDecl, bool hadMultipleCandidates,
-    const DeclarationNameInfo& memberNameInfo, QualType ty, ExprValueKind VK,
-    ExprObjectKind OK, const TemplateArgumentListInfo* templateArgs = nullptr) {
-  NestedNameSpecifierLoc NNS =
-      SS ? SS->getWithLocInContext(semaRef.getASTContext())
-         : NestedNameSpecifierLoc();
-  return semaRef.BuildMemberExpr(base, isArrow, opLoc, NNS, templateKWLoc,
-                                 member, foundDecl, hadMultipleCandidates,
-                                 memberNameInfo, ty, VK, OK, templateArgs);
-}
-#endif
 
 static inline QualType
 CXXMethodDecl_GetThisObjectType(Sema& semaRef, const CXXMethodDecl* MD) {
@@ -717,16 +647,6 @@ llvm::ArrayRef<T> makeArrayRef(const T* begin, const T* end) {
 template <typename T> using llvm_Optional = llvm::Optional<T>;
 #else
 template <typename T> using llvm_Optional = std::optional<T>;
-#endif
-
-#if CLANG_VERSION_MAJOR < 16
-template <typename T> T& llvm_Optional_GetValue(llvm::Optional<T>& opt) {
-  return opt.getValue();
-}
-#else
-template <typename T> T& llvm_Optional_GetValue(std::optional<T>& opt) {
-  return opt.value();
-}
 #endif
 
 #if CLANG_VERSION_MAJOR < 16
@@ -842,6 +762,60 @@ static inline bool isDirectlyAddressable(const clang::Builtin::Context& BI,
   return BI.isDirectlyAddressable(ID);
 #else
   return BI.isPredefinedLibFunction(ID);
+#endif
+}
+
+// A deduced type is qualified as what it was deduced as: qualifying `auto`
+// deduced as an alias takes the scope of the type the alias names. Clang 22's
+// TypeName::getFullyQualifiedType also asserts on a type that stands for a
+// class without being one, such as a decltype or a deduced type, which before
+// it qualified as the class: take those apart first.
+static inline clang::QualType getFullyQualifiedType(clang::ASTContext& C,
+                                                    clang::QualType T) {
+  clang::Qualifiers Quals = T.getLocalQualifiers();
+  const clang::Type* TP = T.getTypePtr();
+  if (const auto* PT = llvm::dyn_cast<clang::PointerType>(TP))
+    return C.getQualifiedType(
+        C.getPointerType(getFullyQualifiedType(C, PT->getPointeeType())),
+        Quals);
+  if (const auto* RT = llvm::dyn_cast<clang::ReferenceType>(TP)) {
+    clang::QualType P = getFullyQualifiedType(C, RT->getPointeeTypeAsWritten());
+    return C.getQualifiedType(llvm::isa<clang::LValueReferenceType>(RT)
+                                  ? C.getLValueReferenceType(P)
+                                  : C.getRValueReferenceType(P),
+                              Quals);
+  }
+  if (const auto* DT = llvm::dyn_cast<clang::DeducedType>(TP))
+    if (DT->isDeduced())
+      return getFullyQualifiedType(
+          C, C.getQualifiedType(DT->getDeducedType(), Quals));
+#if CLANG_VERSION_MAJOR >= 22
+  if (const auto* ST = llvm::dyn_cast<clang::SubstTemplateTypeParmType>(TP))
+    return getFullyQualifiedType(
+        C, C.getQualifiedType(ST->getReplacementType(), Quals));
+  // A decltype stays as written, the only spelling of an unnamed class.
+  if (!llvm::isa<clang::TypedefType, clang::TagType,
+                 clang::TemplateSpecializationType, clang::UsingType,
+                 clang::AttributedType, clang::MemberPointerType>(TP) &&
+      TP->getAsCXXRecordDecl())
+    return T;
+#endif
+  return clang::TypeName::getFullyQualifiedType(T, C,
+                                                /*WithGlobalNsPrefix=*/false);
+}
+
+// The name of the template \p TD written with the qualifier of \p SS. Clang 15
+// let a qualified template name hold any TemplateName, not only a
+// TemplateDecl.
+inline clang::TemplateName
+getQualifiedTemplateName(clang::ASTContext& C, const clang::CXXScopeSpec& SS,
+                         clang::TemplateDecl* TD) {
+#if CLANG_VERSION_MAJOR < 15
+  return C.getQualifiedTemplateName(SS.getScopeRep(),
+                                    /*TemplateKeyword=*/false, TD);
+#else
+  return C.getQualifiedTemplateName(SS.getScopeRep(), /*TemplateKeyword=*/false,
+                                    clang::TemplateName(TD));
 #endif
 }
 

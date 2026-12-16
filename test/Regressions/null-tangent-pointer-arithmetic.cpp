@@ -155,6 +155,39 @@ double step_read_post(double* x) { return stepped_read_post(x); }
 // CHECK: double *_t0 = (_d_q ? _d_q += 1 : nullptr);
 // CHECK-NEXT: return {*(q += 1), (_t0 ? *_t0 : 0.)};
 
+// A callee that also takes what is differentiated has a pushforward whose
+// pullback the hessian calls, and reverse mode has no adjoint to hand it for
+// the guarded tangent. The planner took the null arm of the guard for one and
+// planned the pullback with a parameter for it, so reverse mode, which looked
+// for a pullback without, found none and left the call out: every second
+// derivative that goes through the callee came out as 0.
+double scaled(double* params, double const* v) {
+  return params[0] * params[0] * params[1] * v[0];
+}
+double scaled_arith(double* params, double const* xlArr) {
+  return scaled(params, xlArr + 1);
+}
+double pass_arith_params(double* params, double const* xlArr) {
+  return scaled_arith(params, xlArr);
+}
+
+double scaled_addr(double* params, double const* xlArr) {
+  return scaled(params, &xlArr[1]);
+}
+double pass_addr_params(double* params, double const* xlArr) {
+  return scaled_addr(params, xlArr);
+}
+
+// CHECK: clad::ValueAndPushforward<double, double> scaled_arith_pushforward(double *params, const double *xlArr, double *_d_params, const double *_d_xlArr) {
+// CHECK: scaled_pushforward(params, xlArr + 1, _d_params, (_d_xlArr ? _d_xlArr + 1 : nullptr));
+// CHECK: clad::ValueAndPushforward<double, double> scaled_addr_pushforward(double *params, const double *xlArr, double *_d_params, const double *_d_xlArr) {
+// CHECK: scaled_pushforward(params, &xlArr[1], _d_params, (_d_xlArr ? &_d_xlArr[1] : nullptr));
+
+// The pullback has an adjoint for `params` alone, and both callers call it.
+// CHECK: void scaled_pushforward_pullback(double *params, const double *v, double *_d_params, const double *_d_v, clad::ValueAndPushforward<double, double> _d_y, double *_d_params0) {
+// CHECK: scaled_pushforward_pullback(params, xlArr + 1, _d_params, (_d_xlArr ? _d_xlArr + 1 : nullptr), _d_t0, _d_params0);
+// CHECK: scaled_pushforward_pullback(params, &xlArr[1], _d_params, (_d_xlArr ? &_d_xlArr[1] : nullptr), _d_t0, _d_params0);
+
 int main() {
   double params[2] = {2., 3.};
   double xlArr[2] = {5., 7.};
@@ -211,4 +244,15 @@ int main() {
   printf("step_read_post %.2f\n",
          clad::differentiate(step_read_post, "x[0]").execute(v));
   // CHECK-EXEC: step_read_post 1.00
+
+  double m9[4] = {};
+  clad::hessian(pass_arith_params, "params[0:1]").execute(params, xlArr, m9);
+  printf("pass_arith_params %.2f %.2f %.2f %.2f\n", m9[0], m9[1], m9[2], m9[3]);
+  // CHECK-EXEC: pass_arith_params 42.00 28.00 28.00 0.00
+
+  double m10[4] = {};
+  clad::hessian(pass_addr_params, "params[0:1]").execute(params, xlArr, m10);
+  printf("pass_addr_params %.2f %.2f %.2f %.2f\n", m10[0], m10[1], m10[2],
+         m10[3]);
+  // CHECK-EXEC: pass_addr_params 42.00 28.00 28.00 0.00
 }

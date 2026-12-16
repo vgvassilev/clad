@@ -95,7 +95,8 @@ To compile using Clang < 20 , for example with clang-19, use:
 
    clang-19 -I /full/path/to/include/  -x c++ -std=c++17 -fplugin=/full/path/to/lib/clad.so SourceFile.cpp -o sourcefile -lstdc++ -lm
 
-To save the Clad generated derivative code to `Derivatives.cpp` add:
+To save the Clad generated derivative code to `Derivatives.cpp` (or to a file of
+your choosing with ``-fgenerate-source-file=<file>``) add:
 
 .. code-block:: bash
 
@@ -108,5 +109,31 @@ To print the Clad generated derivative add:
    -Xclang -plugin-arg-clad -Xclang -fdump-derived-fn
 
 Every option clad takes is listed in :doc:`Options`.
+
+From CMake
+----------
+
+A CMake project finds an installed Clad, or builds one from source as part
+of the project, and compiles the targets or files it names with the plugin:
+
+.. code-block:: cmake
+
+   include(FetchContent)
+   FetchContent_Declare(Clad
+     GIT_REPOSITORY https://github.com/vgvassilev/clad.git
+     GIT_TAG        <commit>
+     FIND_PACKAGE_ARGS CONFIG)   # an installed Clad, if there is one
+   FetchContent_MakeAvailable(Clad)
+
+   add_executable(app main.cpp gradient.cpp)
+   enable_clad_for_target(app SOURCES gradient.cpp)
+
+``find_package(Clad)`` alone finds an installed Clad. Either way the plugin is
+``Clad::clad``, and ``enable_clad_for_target`` compiles the whole target, or
+only the ``SOURCES`` given, with it and against Clad's headers, and compiles
+them again when the plugin changes. Built as part of a project, Clad uses the
+Clang the project compiles with, which is the one its plugin has to load
+into, and builds no tests of its own. An installed Clad is found only for the
+major version of Clang it was built for.
 
 Note: Clad does not work with the Apple releases of Clang

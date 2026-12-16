@@ -21,6 +21,7 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -64,10 +65,6 @@ BaseForwardModeVisitor::BaseForwardModeVisitor(DerivativeBuilder& builder,
 
 BaseForwardModeVisitor::~BaseForwardModeVisitor() {}
 
-bool IsRealNonReferenceType(QualType T) {
-  return T.getNonReferenceType()->isRealType();
-}
-
 DerivativeAndOverload BaseForwardModeVisitor::Derive() {
   const FunctionDecl* FD = m_DiffReq.Function;
   assert(m_DiffReq.Mode == DiffMode::forward ||
@@ -81,6 +78,7 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
 
   llvm::SaveAndRestore<bool> saveInFlight(m_DerivativeInFlight,
                                           /*NewValue=*/true);
+  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative());
 
   if (m_DiffReq.Mode == DiffMode::forward) {
     DiffInputVarsInfo DVI = m_DiffReq.DVI;
@@ -93,6 +91,7 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
 
     // Check that only one arg is requested and if the arg requested is of array
     // or pointer type, only one of the indices have been requested
+    // FIXME: implement gradient-vector products to lift this restriction.
     if (DVI.size() > 1 || (isArrayOrPointerType(diffVarInfo.param->getType()) &&
                            (diffVarInfo.paramIndexInterval.size() != 1))) {
       SourceLocation L = m_DiffReq.Args ? m_DiffReq.Args->getBeginLoc() : noLoc;
@@ -102,10 +101,6 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
           << L;
       return {};
     }
-
-    // FIXME: implement gradient-vector products to fix the issue.
-    assert((DVI.size() == 1) &&
-           "nested forward mode differentiation for several args is broken");
 
     // FIXME: Differentiation variable cannot always be represented just by
     // `ValueDecl*` variable. For example -- `u.mem1.mem2,`, `arr[7]` etc.
@@ -140,7 +135,7 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
         T = utils::ComputeMemExprPathType(m_Sema, RD, ref);
         isField = true;
       }
-      if (!IsRealNonReferenceType(T)) {
+      if (!T.getNonReferenceType()->isRealType()) {
         SourceLocation L = m_DiffReq.Args->getBeginLoc();
         diag(DiagnosticsEngine::Error, L,
              "attempted differentiation w.r.t. %select{member|parameter}0 '%1' "
@@ -153,9 +148,7 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
   // Check if the function is already declared as a custom derivative.
   std::string gradientName = m_DiffReq.ComputeDerivativeName();
 
-  // FIXME: We should not use const_cast to get the decl context here.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-  auto* DC = const_cast<DeclContext*>(m_DiffReq->getDeclContext());
+  DeclContext* DC = m_DiffReq.getDerivativeDeclContext();
 
   IdentifierInfo* II = &m_Context.Idents.get(gradientName);
   SourceLocation validLoc{m_DiffReq->getLocation()};
@@ -182,6 +175,8 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
 
   llvm::SmallVector<ParmVarDecl*, 16> params;
   SetupDerivativeParameters(params);
+  PrependTemplateTagParams(params);
+  PrependSelfParam(params);
 
   utils::SetParams(m_Derivative, params);
   m_Derivative->setBody(nullptr);
@@ -233,26 +228,7 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
     endScope(); // Function body scope
   }
 
-  // FIXME: Drop the static specifier for the out-of-line definitions.
-  if (auto* RD = dyn_cast<RecordDecl>(m_Derivative->getDeclContext())) {
-    DeclContext::lookup_result R =
-        RD->getPrimaryContext()->lookup(m_Derivative->getDeclName());
-    FunctionDecl* FoundFD =
-        R.empty() ? nullptr : dyn_cast<FunctionDecl>(R.front());
-    if (!RD->isLambda() && !R.empty() &&
-        !m_Builder.m_Scheduler.getDerivedFns().IsCladDerivative(FoundFD)) {
-      Sema::NestedNameSpecInfo IdInfo(RD->getIdentifier(), noLoc, noLoc,
-                                      /*ObjectType=*/nullptr);
-      // FIXME: Address nested classes where SS should be set.
-      CXXScopeSpec SS;
-      m_Sema.BuildCXXNestedNameSpecifier(getCurrentScope(), IdInfo,
-                                         /*EnteringContext=*/true, SS,
-                                         /*ScopeLookupResult=*/nullptr,
-                                         /*ErrorRecoveryLookup=*/false);
-      m_Derivative->setQualifierInfo(SS.getWithLocInContext(m_Context));
-      m_Derivative->setLexicalDeclContext(RD->getParent());
-    }
-  }
+  defineDeclaredMemberOutOfLine();
 
   endScope(); // Function decl scope
 
@@ -362,77 +338,6 @@ Expr* BaseForwardModeVisitor::GetOutputParamTangent() {
          "GenerateSeeds gives a differentiable parameter a tangent");
   return BuildDeclRef(found->second.Decl);
 }
-
-clang::QualType
-BaseForwardModeVisitor::GetLambdaPushforwardType(const LambdaExpr* LE) {
-  FunctionDecl* FD = LE->getCallOperator();
-  llvm::SmallVector<const ValueDecl*, 4> diffParams;
-  for (const auto* param : FD->parameters())
-    diffParams.push_back(param);
-  QualType baseTy =
-      utils::GetDerivativeType(m_Sema, FD, DiffMode::pushforward, diffParams,
-                               /*forCustomDerv=*/false,
-                               /*shouldUseRestoreTracker=*/false);
-  const auto* FPT = baseTy->castAs<FunctionProtoType>();
-  llvm::SmallVector<QualType, 8> paramTypes(FPT->param_types().begin(),
-                                            FPT->param_types().end());
-  for (const LambdaCapture& Capture : LE->captures()) {
-    const auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
-    QualType valTy =
-        utils::getNonConstType(capVD->getType().getNonReferenceType(), m_Sema);
-    paramTypes.push_back(valTy);
-    paramTypes.push_back(utils::GetParameterDerivativeType(
-        m_Sema, DiffMode::pushforward, valTy));
-  }
-  return m_Context.getFunctionType(FPT->getReturnType(), paramTypes,
-                                   FPT->getExtProtoInfo());
-}
-
-#if CLANG_VERSION_MAJOR > 16
-clang::Expr*
-BaseForwardModeVisitor::buildPushforwardLambda(const LambdaExpr* LE) {
-  QualType dFnType = GetLambdaPushforwardType(LE);
-  // auto cannot deduce the return type from a braced init list, so we set it.
-  QualType retTy = dFnType->castAs<FunctionProtoType>()->getReturnType();
-
-  LambdaBuilder LBuilder(*this);
-  LBuilder.start(
-      LE, dFnType,
-      [&](llvm::SmallVectorImpl<ParmVarDecl*>& params) {
-        SetupDerivativeParameters(params);
-        for (const LambdaCapture& Capture : LE->captures()) {
-          auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
-          QualType valTy = utils::getNonConstType(
-              capVD->getType().getNonReferenceType(), m_Sema);
-          auto* valPVD = utils::BuildParmVarDecl(
-              m_Sema, m_Derivative,
-              CreateUniqueIdentifier(capVD->getNameAsString()), valTy);
-          m_Sema.PushOnScopeChains(valPVD, getCurrentScope(),
-                                   /*AddToContext=*/false);
-          params.push_back(valPVD);
-          m_DeclReplacements[capVD] = valPVD;
-          auto* dPVD = utils::BuildParmVarDecl(
-              m_Sema, m_Derivative,
-              CreateUniqueIdentifier("_d_" + capVD->getNameAsString()),
-              utils::GetParameterDerivativeType(m_Sema, DiffMode::pushforward,
-                                                valTy));
-          m_Sema.PushOnScopeChains(dPVD, getCurrentScope(),
-                                   /*AddToContext=*/false);
-          params.push_back(dPVD);
-          m_Variables[valPVD] = {dPVD};
-        }
-      },
-      retTy);
-
-  beginBlock();
-  StmtDiff bodyDiff = Visit(LE->getCallOperator()->getBody());
-  for (auto* S : cast<CompoundStmt>(bodyDiff.getStmt())->body())
-    addToCurrentBlock(S);
-  CompoundStmt* body = endBlock();
-
-  return LBuilder.finish(body);
-}
-#endif // CLANG_VERSION_MAJOR
 
 void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
   // For each function parameter variable, store its derivative value.
@@ -695,13 +600,58 @@ StmtDiff BaseForwardModeVisitor::VisitIfStmt(const IfStmt* If) {
 StmtDiff BaseForwardModeVisitor::VisitConditionalOperator(
     const ConditionalOperator* CO) {
   Expr* cond = Clone(CO->getCond());
-  // FIXME: fix potential side-effects from evaluating both sides of
-  // conditional.
+  // Each arm may need statements before its value, e.g. the call to the
+  // pushforward of a callee. Those must run only when their arm is taken:
+  // run unconditionally, a recursive call in the untaken arm never stops.
   ++m_ConditionalOperandDepth;
+  beginBlock();
   StmtDiff ifTrueDiff = Visit(CO->getTrueExpr());
+  CompoundStmt* trueStmts = endBlock();
+  beginBlock();
   StmtDiff ifFalseDiff = Visit(CO->getFalseExpr());
+  CompoundStmt* falseStmts = endBlock();
   --m_ConditionalOperandDepth;
   matchBranchTangents(ifTrueDiff, ifFalseDiff, CO->getType());
+
+  QualType valueTy = CO->getType();
+  Expr* trueDx = ifTrueDiff.getExpr_dx();
+  Expr* falseDx = ifFalseDiff.getExpr_dx();
+  if ((!trueStmts->body_empty() || !falseStmts->body_empty()) &&
+      CO->isPRValue() && valueTy->isArithmeticType() && trueDx && falseDx &&
+      trueDx->getType()->isArithmeticType() &&
+      falseDx->getType()->isArithmeticType()) {
+    // Lower to `if (cond) { ...; _t0 = a; _t1 = da; } else { ... }`.
+    valueTy = valueTy.getUnqualifiedType();
+    VarDecl* value = BuildVarDecl(valueTy, "_t", getZeroInit(valueTy));
+    VarDecl* tangent = BuildVarDecl(valueTy, "_t", getZeroInit(valueTy));
+    addToCurrentBlock(BuildDeclStmt(value));
+    addToCurrentBlock(BuildDeclStmt(tangent));
+    auto buildArm = [&](CompoundStmt* stmts, Expr* E, Expr* dE) {
+      beginBlock();
+      for (Stmt* S : stmts->body())
+        addToCurrentBlock(S);
+      addToCurrentBlock(BuildOp(BO_Assign, BuildDeclRef(value), E));
+      addToCurrentBlock(BuildOp(BO_Assign, BuildDeclRef(tangent), dE));
+      return endBlock();
+    };
+    Stmt* thenS = buildArm(trueStmts, ifTrueDiff.getExpr(), trueDx);
+    Stmt* elseS = buildArm(falseStmts, ifFalseDiff.getExpr(), falseDx);
+    Expr* ifCond = m_Sema
+                       .ActOnCondition(getCurrentScope(), noLoc, cond,
+                                       Sema::ConditionKind::Boolean)
+                       .get()
+                       .second;
+    addToCurrentBlock(clad_compat::IfStmt_Create(
+        m_Context, noLoc, /*IsConstexpr=*/false, /*Init=*/nullptr,
+        /*Var=*/nullptr, ifCond, noLoc, noLoc, thenS, noLoc, elseS));
+    return StmtDiff(BuildDeclRef(value), BuildDeclRef(tangent));
+  }
+  // FIXME: an arm whose statements cannot be lowered as above still runs
+  // them whichever way the condition goes.
+  for (Stmt* S : trueStmts->body())
+    addToCurrentBlock(S);
+  for (Stmt* S : falseStmts->body())
+    addToCurrentBlock(S);
 
   cond = StoreAndRef(cond);
   cond = m_Sema
@@ -719,8 +669,8 @@ StmtDiff BaseForwardModeVisitor::VisitConditionalOperator(
     return StmtDiff(condExpr, nullptr);
   // A branch without a tangent, such as a variable the useful analysis left
   // without one, contributes zero.
-  Expr* trueDx = ifTrueDiff.getExpr_dx();
-  Expr* falseDx = ifFalseDiff.getExpr_dx();
+  trueDx = ifTrueDiff.getExpr_dx();
+  falseDx = ifFalseDiff.getExpr_dx();
   if (!trueDx && !falseDx)
     return StmtDiff(condExpr, nullptr);
   if (!trueDx)
@@ -1176,6 +1126,11 @@ Expr* BaseForwardModeVisitor::KeepTangentNullness(const Expr* ptr,
 }
 
 StmtDiff BaseForwardModeVisitor::VisitDeclRefExpr(const DeclRefExpr* DRE) {
+  // A structured binding names part of the variable it decomposes, or the
+  // variable a tuple-like type introduces for it: differentiate what it
+  // stands for, `_bind.a` or `a`.
+  if (const auto* BD = dyn_cast<BindingDecl>(DRE->getDecl()))
+    return Visit(BD->getBinding());
   DeclRefExpr* clonedDRE = nullptr;
   // Check if referenced Decl was "replaced" with another identifier inside
   // the derivative
@@ -1229,6 +1184,12 @@ StmtDiff BaseForwardModeVisitor::VisitDeclRefExpr(const DeclRefExpr* DRE) {
   return StmtDiff(clonedDRE, getZeroInit(clonedDRE->getType()));
 }
 
+StmtDiff BaseForwardModeVisitor::VisitConstantExpr(const ConstantExpr* CE) {
+  // A constant, such as the condition of an `if constexpr`, whose discarded
+  // branch is not in the instantiation: its derivative is 0.
+  return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+}
+
 StmtDiff BaseForwardModeVisitor::VisitIntegerLiteral(const IntegerLiteral* IL) {
   QualType T = IL->getType();
   llvm::APInt zero(m_Context.getIntWidth(T), /*value*/ 0);
@@ -1242,10 +1203,6 @@ BaseForwardModeVisitor::VisitFloatingLiteral(const FloatingLiteral* FL) {
   auto* constant0 =
       FloatingLiteral::Create(m_Context, zero, true, FL->getType(), noLoc);
   return StmtDiff(Clone(FL), constant0);
-}
-
-std::string BaseForwardModeVisitor::GetPushForwardFunctionSuffix() {
-  return "_pushforward";
 }
 
 DiffMode BaseForwardModeVisitor::GetPushForwardMode() {
@@ -1289,12 +1246,34 @@ static bool isZeroTangent(const Expr* dE) {
   return FD && FD->getQualifiedNameAsString() == "clad::zero_vector";
 }
 
+StmtDiff
+BaseForwardModeVisitor::VisitCXXMemberCallExpr(const CXXMemberCallExpr* CE) {
+  StmtDiff Res = VisitCallExpr(CE);
+  // Same for an accessor, a member function of no arguments returning an
+  // integer by value: what it reads is an integer member (see
+  // VisitImplicitCastExpr). One computing an integer from its arguments is
+  // differentiated as such.
+  if (CE->getType()->isIntegralOrEnumerationType() && CE->isPRValue() &&
+      CE->getNumArgs() == 0 && Res.getExpr_dx())
+    Res.updateStmtDx(
+        ConstantFolder::synthesizeLiteral(CE->getType(), m_Context, /*val=*/0));
+  return Res;
+}
+
 StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
+  // Pseudo and trivial destructors do nothing and there is no need to
+  // differentiate or clone them.
+  if (utils::isNoOpDestructorCall(CE))
+    return {};
+  if (const LambdaExpr* LE = utils::GetCallbackLambda(CE))
+    return DifferentiateCallbackCall(CE, LE);
   const FunctionDecl* FD = CE->getDirectCallee();
   if (!FD) {
     diagUnsupportedIndirectCalls(CE);
     return StmtDiff(Clone(CE));
   }
+  if (CallExpr* typed = utils::BuildTypedByteCopy(m_Sema, CE))
+    return Visit(typed);
 
   SourceLocation validLoc{CE->getBeginLoc()};
 
@@ -1333,9 +1312,9 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
                            .get();
           Expr* vap = StoreAndRef(call, "_t", /*forceDeclCreation=*/true);
           Expr* value =
-              utils::BuildMemberExpr(m_Sema, getCurrentScope(), vap, "value");
-          Expr* pushforward = utils::BuildMemberExpr(m_Sema, getCurrentScope(),
-                                                     vap, "pushforward");
+              utils::BuildResultMember(m_Sema, getCurrentScope(), vap, "value");
+          Expr* pushforward = utils::BuildResultMember(
+              m_Sema, getCurrentScope(), vap, "pushforward");
           return StmtDiff(value, pushforward);
         }
       }
@@ -1621,6 +1600,8 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
                            CallArgs.end());
   pushforwardFnArgs.insert(pushforwardFnArgs.end(), diffArgs.begin(),
                            diffArgs.end());
+  // The template tags come first, after the object a member's is called on.
+  InsertTemplateTagArgs(FD, pushforwardFnArgs, /*Pos=*/0);
 
   Expr* callDiff = nullptr;
 
@@ -1665,8 +1646,6 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
     pushforwardFnRequest.Function = FD;
     pushforwardFnRequest.Mode = GetPushForwardMode();
     pushforwardFnRequest.BaseFunctionName = utils::ComputeEffectiveFnName(FD);
-    // Silence diag outputs in nested derivation process.
-    pushforwardFnRequest.VerboseDiags = false;
     pushforwardFnRequest.inheritAnalysesFrom(m_DiffReq);
 
     FunctionDecl* pushforwardFD = nullptr;
@@ -1681,10 +1660,9 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
           CUDAExecConfig);
       if (auto* foundCE = cast_or_null<CallExpr>(callDiff))
         pushforwardFD = foundCE->getDirectCallee();
-      else
-        pushforwardFD = m_Builder.HandleNestedDiffRequest(pushforwardFnRequest);
-    } else
-      // Request the derivative
+    }
+    // Otherwise the planner planned it.
+    if (!pushforwardFD)
       pushforwardFD = FindDerivedFunction(pushforwardFnRequest);
     // A custom pushforward marked CLAD_NOOP_DERIVATIVE says that the call has
     // no tangent; it needs no definition and is not called.
@@ -1963,9 +1941,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
              "derivative is considered 0")
             << FD << L;
       }
-      auto zero =
-          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
-      return StmtDiff(call, zero);
+      return StmtDiff(call, getZeroInit(CE->getType()));
     }
     return {call, callDiff};
   }
@@ -1974,10 +1950,10 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
     return StmtDiff(callDiff, nullptr);
   auto valueAndPushforward =
       StoreAndRef(callDiff, "_t", /*forceDeclCreation=*/true);
-  Expr* returnValue = utils::BuildMemberExpr(m_Sema, getCurrentScope(),
-                                             valueAndPushforward, "value");
+  Expr* returnValue = utils::BuildResultMember(m_Sema, getCurrentScope(),
+                                               valueAndPushforward, "value");
   // Clone the base so `.value` and `.pushforward` own distinct nodes.
-  Expr* pushforward = utils::BuildMemberExpr(
+  Expr* pushforward = utils::BuildResultMember(
       m_Sema, getCurrentScope(), CloneNode(valueAndPushforward), "pushforward");
   return StmtDiff(returnValue, pushforward);
 }
@@ -2333,7 +2309,7 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 
   // Here we are assuming that derived type and the original type are same.
   // This may not necessarily be true in the future.
-  VarDecl* VDClone = BuildVarDecl(VD->getType(), VD->getNameAsString(),
+  VarDecl* VDClone = BuildVarDecl(VD->getType(), CloneName(VD),
                                   initDiff.getExpr(), VD->isDirectInit());
   // FIXME: Create unique identifier for derivative.
   Expr* initDx = initDiff.getExpr_dx();
@@ -2361,8 +2337,8 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
   }
   VarDecl* VDDerived = nullptr;
   if (m_DiffReq.shouldHaveAdjointForw(VD) && (initDx || !isAlias))
-    VDDerived = BuildVarDecl(VDType, "_d_" + VD->getNameAsString(), initDx,
-                             VD->isDirectInit());
+    VDDerived =
+        BuildVarDecl(VDType, "_d_" + CloneName(VD), initDx, VD->isDirectInit());
 
   if (VDDerived)
     m_Variables.emplace(VDClone, AdjointInfo{VDDerived});
@@ -2370,6 +2346,24 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 }
 
 StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
+  if (const auto* DD = dyn_cast_or_null<DecompositionDecl>(
+          DS->isSingleDecl() ? DS->getSingleDecl() : nullptr)) {
+    if (!CheckStructuredBinding(DD))
+      return {};
+    // The variable it decomposes, then one statement for each variable a
+    // tuple-like type introduces for its bindings.
+    StmtDiff Result = DifferentiateDeclStmt(DS);
+    for (DeclStmt* Holding : BuildHoldingVarStmts(DD)) {
+      addToCurrentBlock(Result.getStmt_dx());
+      addToCurrentBlock(Result.getStmt());
+      Result = DifferentiateDeclStmt(Holding);
+    }
+    return Result;
+  }
+  return DifferentiateDeclStmt(DS);
+}
+
+StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   llvm::SmallVector<Decl*, 4> decls;
   llvm::SmallVector<Decl*, 4> declsDiff;
   // If the type is marked as non_differentiable, skip generating its derivative
@@ -2402,6 +2396,14 @@ StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
         const LambdaExpr* LE = utils::getLambdaInit(VD);
         if (LE && diagnoseUnsupportedLambda(LE))
           return {};
+        // The pushforward takes the captures by value, so it would lose what
+        // the body writes through a by-reference one.
+        if (LE && !m_DiffReq.lambdaCaptureWrites(LE).empty()) {
+          diag(DiagnosticsEngine::Error, LE->getCallOperator()->getLocation(),
+               "forward-mode differentiation of a lambda that assigns to a "
+               "by-reference capture is not supported yet");
+          return {};
+        }
         if (LE && LE->capture_size()) {
           // Snapshot each by value capture at creation so a later mutation of
           // the enclosing variable is not observed.
@@ -2529,12 +2531,11 @@ StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
       // An alias carries no value and so no derivative, but the statements
       // after it go on naming the type by it.
       decls.push_back(BuildTypedefNameDecl(TND));
-    } else if (auto* SAD = dyn_cast<StaticAssertDecl>(D)) {
-      DeclDiff<StaticAssertDecl> SADDiff = DifferentiateStaticAssertDecl(SAD);
-      if (SADDiff.getDecl())
-        decls.push_back(SADDiff.getDecl());
-      if (SADDiff.getDecl_dx())
-        declsDiff.push_back(SADDiff.getDecl_dx());
+    } else if (isa<UsingDirectiveDecl>(D) || isa<UsingDecl>(D)) {
+      // Keep it, so the derivative read back as source finds the same names.
+      decls.push_back(BuildUsing(D));
+    } else if (isa<StaticAssertDecl>(D)) {
+      // Checked when the primal was compiled, and nothing to differentiate.
     } else {
       diagUnsupported(D);
     }
@@ -2552,6 +2553,16 @@ StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
 StmtDiff
 BaseForwardModeVisitor::VisitImplicitCastExpr(const ImplicitCastExpr* ICE) {
   StmtDiff subExprDiff = Visit(ICE->getSubExpr());
+  // An integer member's tangent is not a derivative: clad's own integer
+  // tangents are zero, but an integer member of a tangent object holds
+  // whatever keeps the object valid (a slice count, say). Read it as zero.
+  if (ICE->getCastKind() == CK_LValueToRValue &&
+      ICE->getType()->isIntegralOrEnumerationType() &&
+      isa<MemberExpr>(ICE->getSubExpr()->IgnoreParens()) &&
+      subExprDiff.getExpr_dx())
+    return StmtDiff(subExprDiff.getExpr(),
+                    ConstantFolder::synthesizeLiteral(ICE->getType(), m_Context,
+                                                      /*val=*/0));
   // Casts should be handled automatically when the result is used by
   // Sema::ActOn.../Build...
   return StmtDiff(subExprDiff.getExpr(), subExprDiff.getExpr_dx());
@@ -2822,12 +2833,6 @@ static const SwitchCase* getContainedSwitchCaseStmt(const CompoundStmt* CS) {
   return nullptr;
 }
 
-/// Returns top switch statement in the `SwitchStack` of the given
-/// Function Scope.
-static SwitchStmt* getTopSwitchStmtOfSwitchStack(sema::FunctionScopeInfo* FSI) {
-  return FSI->SwitchStack.back().getPointer();
-}
-
 StmtDiff BaseForwardModeVisitor::VisitSwitchStmt(const SwitchStmt* SS) {
   // Scope and block for initializing derived variables for condition
   // variable and switch-init declaration.
@@ -2946,7 +2951,7 @@ BaseForwardModeVisitor::DeriveSwitchStmtBodyHelper(const Stmt* stmt,
     }
 
     SwitchStmt* activeSwitch =
-        getTopSwitchStmtOfSwitchStack(m_Sema.getCurFunction());
+        m_Sema.getCurFunction()->SwitchStack.back().getPointer();
     activeSwitch->addSwitchCase(newActiveSC);
     // Add new switch case label to the switch statement block and
     // create new scope and block for it to store statements belonging to it.
@@ -3155,13 +3160,32 @@ BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
           : BuildCustomDerivativeConstructorPFCall(CE, clonedArgs, derivedArgs);
   if (pushforwardCall) {
     auto valueAndPushforwardE = StoreAndRef(pushforwardCall);
-    Expr* valueE = utils::BuildMemberExpr(m_Sema, getCurrentScope(),
-                                          valueAndPushforwardE, "value");
+    Expr* valueE = utils::BuildResultMember(m_Sema, getCurrentScope(),
+                                            valueAndPushforwardE, "value");
     // Clone the base so `.value` and `.pushforward` own distinct nodes.
-    Expr* pushforwardE =
-        utils::BuildMemberExpr(m_Sema, getCurrentScope(),
-                               CloneNode(valueAndPushforwardE), "pushforward");
+    Expr* pushforwardE = utils::BuildResultMember(
+        m_Sema, getCurrentScope(), CloneNode(valueAndPushforwardE),
+        "pushforward");
     return StmtDiff(valueE, pushforwardE);
+  }
+
+  // An integer has no derivative to construct the tangent with. One the
+  // constructor only counts with -- stores in integer members, compares --
+  // takes the integer's value, which keeps what the constructor checks, such
+  // as a count that has to be positive; the tangent of an integer member reads
+  // as 0 whatever it holds. One that may reach a real keeps its tangent, 0.
+  const CXXConstructorDecl* Ctor = CE->getConstructor();
+  const FunctionDecl* Declared = Ctor->getTemplateInstantiationPattern();
+  if (!Declared)
+    Declared = Ctor;
+  for (unsigned I = 0, N = std::min<unsigned>(derivedArgs.size(),
+                                              Declared->getNumParams());
+       I < N; ++I) {
+    QualType T = Declared->getParamDecl(I)->getType();
+    if (clonedArgs[I] && !T->isDependentType() &&
+        T.getNonReferenceType()->isIntegralOrEnumerationType() &&
+        utils::OnlyCountsWith(Ctor, I))
+      derivedArgs[I] = CloneNode(clonedArgs[I]);
   }
 
   // Custom derivative not found. Create simple constructor calls based on the
@@ -3184,6 +3208,11 @@ BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
       // ParenList is empty -- default initialisation.
       // Passing empty parenList here will silently cause 'most vexing
       // parse' issue.
+      // The tangent of an aggregate starts at zero, every member of it: its
+      // default member initializers give the value, not the tangent.
+      const CXXRecordDecl* RD = CE->getType()->getAsCXXRecordDecl();
+      if (RD && RD->isAggregate() && !CE->getType()->isArrayType())
+        return StmtDiff(nullptr, getZeroInit(CE->getType()));
       return StmtDiff();
     } else {
       // Rely on the initializer list expressions as they seem to be more
@@ -3255,10 +3284,21 @@ BaseForwardModeVisitor::VisitCXXThisExpr(const clang::CXXThisExpr* CTE) {
   // Clone CTE so the derivative owns its `this` node rather than splicing the
   // primal method's; m_ThisExprDerivative is a single cached `_d_this` ref, so
   // clone it too so distinct uses do not share the same node.
-  return StmtDiff(CloneNode(CTE), CloneNode(m_ThisExprDerivative));
+  // A free derivative of a member uses `self` where the member used `this`.
+  Expr* This = getSelf() ? BuildSelfRef() : CloneNode(CTE);
+  return StmtDiff(This, CloneNode(m_ThisExprDerivative));
 }
 
 StmtDiff BaseForwardModeVisitor::VisitCXXNewExpr(const clang::CXXNewExpr* CNE) {
+  llvm::SmallVector<Expr*, 1> placementArgs;
+  llvm::SmallVector<StmtDiff, 1> placementArgDiffs;
+  for (const Expr* arg : CNE->placement_arguments()) {
+    placementArgDiffs.push_back(Visit(arg));
+    placementArgs.push_back(placementArgDiffs.back().getExpr());
+  }
+  llvm::SmallVector<Expr*, 1> derivedPlacementArgs =
+      BuildDerivedPlacementArgs(CNE, placementArgDiffs);
+
   StmtDiff initializerDiff;
   if (CNE->hasInitializer())
     initializerDiff = Visit(CNE->getInitializer());
@@ -3275,12 +3315,14 @@ StmtDiff BaseForwardModeVisitor::VisitCXXNewExpr(const clang::CXXNewExpr* CNE) {
     // should be used in both the cloned and the derived statements.
     derivedArraySizeE = Clone(clonedArraySizeE);
   }
-  Expr* clonedNewE = utils::BuildCXXNewExpr(
-      m_Sema, CNE->getAllocatedType(), clonedArraySizeE,
-      initializerDiff.getExpr(), CNE->getAllocatedTypeSourceInfo());
+  Expr* clonedNewE =
+      utils::BuildCXXNewExpr(m_Sema, CNE->getAllocatedType(), clonedArraySizeE,
+                             initializerDiff.getExpr(),
+                             CNE->getAllocatedTypeSourceInfo(), placementArgs);
   Expr* derivedNewE = utils::BuildCXXNewExpr(
       m_Sema, CNE->getAllocatedType(), derivedArraySizeE,
-      initializerDiff.getExpr_dx(), CNE->getAllocatedTypeSourceInfo());
+      initializerDiff.getExpr_dx(), CNE->getAllocatedTypeSourceInfo(),
+      derivedPlacementArgs);
   return {clonedNewE, derivedNewE};
 }
 
@@ -3315,7 +3357,14 @@ StmtDiff BaseForwardModeVisitor::VisitCXXNullPtrLiteralExpr(
 
 StmtDiff BaseForwardModeVisitor::VisitUnaryExprOrTypeTraitExpr(
     const clang::UnaryExprOrTypeTraitExpr* UE) {
-  return {Clone(UE), Clone(UE)};
+  // sizeof and alignof are constants.
+  return {Clone(UE), getZeroInit(UE->getType())};
+}
+
+StmtDiff
+BaseForwardModeVisitor::VisitTypeTraitExpr(const clang::TypeTraitExpr* TTE) {
+  // A property of types, a constant.
+  return {Clone(TTE), getZeroInit(TTE->getType())};
 }
 
 StmtDiff BaseForwardModeVisitor::VisitPseudoObjectExpr(
@@ -3327,12 +3376,6 @@ StmtDiff BaseForwardModeVisitor::VisitPseudoObjectExpr(
 StmtDiff BaseForwardModeVisitor::VisitSubstNonTypeTemplateParmExpr(
     const clang::SubstNonTypeTemplateParmExpr* NTTP) {
   return Visit(NTTP->getReplacement());
-}
-
-DeclDiff<StaticAssertDecl>
-BaseForwardModeVisitor::DifferentiateStaticAssertDecl(
-    const clang::StaticAssertDecl* SAD) {
-  return DeclDiff<StaticAssertDecl>();
 }
 
 StmtDiff BaseForwardModeVisitor::VisitCXXStdInitializerListExpr(
@@ -3357,8 +3400,8 @@ clang::Expr* BaseForwardModeVisitor::BuildCustomDerivativeConstructorPFCall(
   customPushforwardArgs.append(clonedArgs.begin(), clonedArgs.end());
   customPushforwardArgs.append(derivedArgs.begin(), derivedArgs.end());
   std::string customPushforwardName =
-      clad::utils::ComputeEffectiveFnName(CE->getConstructor()) +
-      GetPushForwardFunctionSuffix();
+      clad::utils::ComputeEffectiveFnName(CE->getConstructor()) + "_" +
+      DiffModeToString(GetPushForwardMode());
   Expr* pushforwardCall = m_Builder.BuildCallToCustomDerivativeOrNumericalDiff(
       customPushforwardName, customPushforwardArgs, getCurrentScope(), CE);
   return pushforwardCall;

@@ -299,7 +299,6 @@ bool CladInvocationVisitor::VisitCallExpr(CallExpr* E) {
     return true;
 
   DiffRequest request;
-  request.VerboseDiags = true;
   request.CallUpdateRequired = true;
   request.CallContext = E;
   request.ImmediateContext = m_EnclosingFD;
