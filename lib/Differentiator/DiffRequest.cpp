@@ -1345,8 +1345,8 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
   if (EnableErrorEstimation)
     return false;
 
-  // What the command line settled on for the translation unit, which the
-  // clad::opts pairs below may still override for this one request.
+    // What the command line settled on for the translation unit, which the
+    // clad::opts pairs below may still override for this one request.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
   Enable##Id##Analysis = ReqOpts.Enable##Id##Analysis;
 #include "clad/Differentiator/Analyses.def"
@@ -1372,10 +1372,10 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
     for (const auto& arg : TAL->get(0).pack_elements())
       bitmasked_opts_value |= arg.getAsIntegral().getExtValue();
 
-  // What the request asks of each analysis, over the
-  // whole-translation-unit answer it already carries. Generated from the
-  // same table the command line is: an analysis that can be switched for
-  // the translation unit can be switched for one request.
+      // What the request asks of each analysis, over the
+      // whole-translation-unit answer it already carries. Generated from the
+      // same table the command line is: an analysis that can be switched for
+      // the translation unit can be switched for one request.
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
   const bool enable_##Legacy##_in_req =                                        \
       clad::HasOption(bitmasked_opts_value, clad::opts::enable_##Legacy);      \
@@ -1392,7 +1392,7 @@ bool DiffRequest::UpdateDiffOptions(Sema& S, SourceLocation BeginLoc,
     Enable##Id##Analysis = enable_##Legacy##_in_req;
 #include "clad/Differentiator/Analyses.def"
 
-  // And of each fallback, the same way.
+      // And of each fallback, the same way.
 #define CLAD_FALLBACK(Id, Opt, Flag, Default, FirstBit, Desc)                  \
   {                                                                            \
     const bool Enable =                                                        \

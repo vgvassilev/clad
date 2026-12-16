@@ -123,44 +123,44 @@ static const DeclRefExpr* assignedVar(const Expr* E) {
   return dyn_cast<DeclRefExpr>(E);
 }
 
-  /// Adds to \p Written the variables of \p Vars that \p S may write, or a
-  /// part of: assigns or increments, calls a non-const member function of,
-  /// passes to a non-const reference parameter, or takes the address of.
-  static void collectWrites(const Stmt* S,
-                            const llvm::SmallPtrSetImpl<const VarDecl*>& Vars,
-                            llvm::SmallPtrSetImpl<const VarDecl*>& Written) {
-    auto mark = [&](const Expr* E) {
-      const DeclRefExpr* DRE = assignedVar(E);
-      const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-      if (VD && Vars.contains(VD))
-        Written.insert(VD);
-    };
-    if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
-      if (BO->isAssignmentOp())
-        mark(BO->getLHS());
-    } else if (const auto* UO = dyn_cast<UnaryOperator>(S)) {
-      if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
-        mark(UO->getSubExpr());
-    } else if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(S)) {
-      const CXXMethodDecl* MD = MCE->getMethodDecl();
-      if (MD && !MD->isConst() && !MD->isStatic())
-        mark(MCE->getImplicitObjectArgument());
-    } else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(S)) {
-      // `r = other`.
-      if (OCE->isAssignmentOp())
-        mark(OCE->getArg(0));
-    }
-    if (const auto* CE = dyn_cast<CallExpr>(S))
-      if (const FunctionDecl* FD = CE->getDirectCallee())
-        for (unsigned I = 0, N = std::min(CE->getNumArgs(), FD->getNumParams());
-             I < N; ++I)
-          if (utils::isNonConstReferenceType(FD->getParamDecl(I)->getType()))
-            mark(CE->getArg(I));
-    // A child may be absent, an omitted part of the statement.
-    for (const Stmt* Child : S->children())
-      if (Child)
-        collectWrites(Child, Vars, Written);
+/// Adds to \p Written the variables of \p Vars that \p S may write, or a
+/// part of: assigns or increments, calls a non-const member function of,
+/// passes to a non-const reference parameter, or takes the address of.
+static void collectWrites(const Stmt* S,
+                          const llvm::SmallPtrSetImpl<const VarDecl*>& Vars,
+                          llvm::SmallPtrSetImpl<const VarDecl*>& Written) {
+  auto mark = [&](const Expr* E) {
+    const DeclRefExpr* DRE = assignedVar(E);
+    const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    if (VD && Vars.contains(VD))
+      Written.insert(VD);
+  };
+  if (const auto* BO = dyn_cast<BinaryOperator>(S)) {
+    if (BO->isAssignmentOp())
+      mark(BO->getLHS());
+  } else if (const auto* UO = dyn_cast<UnaryOperator>(S)) {
+    if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
+      mark(UO->getSubExpr());
+  } else if (const auto* MCE = dyn_cast<CXXMemberCallExpr>(S)) {
+    const CXXMethodDecl* MD = MCE->getMethodDecl();
+    if (MD && !MD->isConst() && !MD->isStatic())
+      mark(MCE->getImplicitObjectArgument());
+  } else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(S)) {
+    // `r = other`.
+    if (OCE->isAssignmentOp())
+      mark(OCE->getArg(0));
   }
+  if (const auto* CE = dyn_cast<CallExpr>(S))
+    if (const FunctionDecl* FD = CE->getDirectCallee())
+      for (unsigned I = 0, N = std::min(CE->getNumArgs(), FD->getNumParams());
+           I < N; ++I)
+        if (utils::isNonConstReferenceType(FD->getParamDecl(I)->getType()))
+          mark(CE->getArg(I));
+  // A child may be absent, an omitted part of the statement.
+  for (const Stmt* Child : S->children())
+    if (Child)
+      collectWrites(Child, Vars, Written);
+}
 
   bool DiffCollector::TraverseLambdaExpr(LambdaExpr* LE) {
     if (!m_ParentReq)
