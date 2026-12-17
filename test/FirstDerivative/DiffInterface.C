@@ -131,7 +131,7 @@ double fn_func_param(double x, int (*f)(double)) {
 }
 
 // CHECK: clad::ValueAndPushforward<double, double> fn_func_param_pushforward(double x, int (*f)(double), double _d_x) {
-// CHECK-NEXT:     int _d_n;
+// CHECK-NEXT:     int _d_n = 0;
 // CHECK-NEXT:     int n = f(x);
 // CHECK-NEXT:     return {x, _d_x};
 // CHECK-NEXT: }

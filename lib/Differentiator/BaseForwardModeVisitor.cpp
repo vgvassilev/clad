@@ -2334,6 +2334,9 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     initDx = new (m_Context) CXXNullPtrLiteralExpr(VDType, VD->getBeginLoc());
   }
+  // Without an initializer tangent, use zero rather than leave it undefined.
+  if (init && !ignoreInit && !initDx && VDType->isArithmeticType())
+    initDx = getZeroInit(VDType);
   VarDecl* VDDerived = nullptr;
   if (m_DiffReq.shouldHaveAdjointForw(VD) && (initDx || !isAlias))
     VDDerived =
