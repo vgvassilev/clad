@@ -2553,8 +2553,8 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   // ->
   // double _d_y = _d_x; double y = x;
   bool interleave = !DS->isSingleDecl() && HasInterDeclaratorDependency(DS);
-  for (const auto* It = DS->decl_begin(); It != DS->decl_end(); ++It) {
-    Decl* D = *It;
+  for (auto I = DS->decl_begin(), E = DS->decl_end(); I != E; ++I) {
+    Decl* D = *I;
     Decl* declClone = nullptr;
     Decl* declDiff = nullptr;
     if (auto VD = dyn_cast<VarDecl>(D)) {
@@ -2594,7 +2594,7 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
     } else {
       diagUnsupported(D);
     }
-    if (interleave && std::next(It) != DS->decl_end()) {
+    if (interleave && std::next(I) != E) {
       if (declDiff)
         addToCurrentBlock(BuildDeclStmt(declDiff));
       if (declClone)
