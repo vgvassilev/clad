@@ -385,22 +385,26 @@ include(AddClad)
 # there is no second copy to go stale. The documentation pages are rendered the
 # same way, by a target readthedocs runs before sphinx.
 #
-# A cross build cannot run a tool it built for the target, so it is given one
+# A cross build runs the clad-tblgen it builds only through an emulator, as
+# Emscripten's toolchain runs it with node. Without one it is given a tool
 # built for the host: configure utils/clad-tblgen on its own against a native
-# LLVM and pass the result as CLAD_TBLGEN. Without that there is nothing to
+# LLVM and pass the result as CLAD_TBLGEN. Without either there is nothing to
 # render with, which is a configure error rather than a header that silently
 # goes stale.
 if (CLAD_TBLGEN)
   set(CLAD_TBLGEN_EXE ${CLAD_TBLGEN})
   set(CLAD_TBLGEN_EXE_FOR_LIT ${CLAD_TBLGEN})
   add_custom_target(clad-tblgen-ready)
-elseif (CMAKE_CROSSCOMPILING)
+elseif (CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
   message(FATAL_ERROR
     "Cross-compiling clad needs a clad-tblgen built for the host: configure "
     "utils/clad-tblgen against a native LLVM and pass -DCLAD_TBLGEN=<path>.")
 else()
   add_subdirectory(utils/clad-tblgen)
-  set(CLAD_TBLGEN_EXE $<TARGET_FILE:clad-tblgen>)
+  # Named as a target, so that a cross build runs it through
+  # CMAKE_CROSSCOMPILING_EMULATOR, node for Emscripten: add_custom_command puts
+  # the emulator in front of a target it is given, not of a path.
+  set(CLAD_TBLGEN_EXE clad-tblgen)
   # lit's site config is written at configure time, so it cannot carry a
   # generator expression; name where the tool lands. An in-tree build follows
   # LLVM's runtime directory, a standalone one the value set further up.
