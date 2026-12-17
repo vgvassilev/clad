@@ -205,6 +205,7 @@ float f_fminf(float x){ return fminf(x,1.0f); }
 long double f_fminl(long double x){ return fminl(x,1.0L); }
 // x in (-inf,+inf)discontinuous at x == y
 template<typename T> T f_fdim(T x){ return std::fdim(x,(T)0.51); }
+template<typename T> T f_fdim_y(T y){ return std::fdim((T)2.1,y); }
 float f_fdimf(float x){ return fdimf(x,0.51f); }
 long double f_fdiml(long double x){ return fdiml(x,0.51L); }
 // x in (-inf,+inf)
@@ -313,6 +314,7 @@ int main() {
   CHECK_ALL(fmax);
   CHECK_ALL(fmin);
   CHECK_ALL(fdim);
+  CHECK_D(f_fdim_y<double>);
   CHECK_ALL(fma);
 
   // Exponential / Logarithmic
