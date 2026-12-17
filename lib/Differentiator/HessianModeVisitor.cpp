@@ -105,12 +105,17 @@ HessianModeVisitor::DeriveVectorProductFunctions() {
   // Planned and derived before this hessian (see
   // DiffRequest::DefersPlanning).
   DiffRequest pullbackReq = m_DiffReq.hessianReversePass(pushforwardFD);
-  size_t numAdjoints = pullbackReq.DVI.size();
   FunctionDecl* pullbackFD = m_Builder.FindDerivedFunction(pullbackReq);
-  // The wrapper builds the call by position, so anything but
-  // `(pushforward parameters..., _d_y, adjoints...)` is not ours to call.
-  if (!pullbackFD || pullbackFD->getNumParams() !=
-                         pushforwardFD->getNumParams() + 1 + numAdjoints)
+  if (!pullbackFD)
+    return {nullptr, nullptr}; // LCOV_EXCL_LINE
+
+  // Check the positional call against the same signature as any pullback.
+  llvm::SmallVector<const ValueDecl*, 8> outputs;
+  for (const DiffInputVarInfo& info : pullbackReq.DVI)
+    outputs.push_back(info.param);
+  QualType expected = utils::GetDerivativeType(m_Sema, pushforwardFD,
+                                               DiffMode::pullback, outputs);
+  if (!m_Context.hasSameType(pullbackFD->getType(), expected))
     return {nullptr, nullptr}; // LCOV_EXCL_LINE
   return {pushforwardFD, pullbackFD};
 }
@@ -128,7 +133,9 @@ DerivativeAndOverload HessianModeVisitor::BuildHessianFromVectorProducts(
   // `indexIntervalTable` is keyed by) and its place among the requested
   // parameters (which `IndependentArgsSize` is keyed by, in parameter order).
   llvm::SmallVector<int, 8> posInArgs(numParams, -1);
-  llvm::SmallVector<int, 8> posInRequested(numParams, -1);
+  // The pullback is of the pushforward. Its tangent inputs seed directions
+  // and keep their unselected slots, just like any other unused input.
+  llvm::SmallVector<int, 8> posInRequested(pushforwardFD->getNumParams(), -1);
   int requested = 0;
   for (unsigned i = 0; i != numParams; ++i) {
     const auto* it = std::find(args.begin(), args.end(), FD->getParamDecl(i));
@@ -275,15 +282,18 @@ DerivativeAndOverload HessianModeVisitor::BuildHessianFromVectorProducts(
       // stretch of the row that the per-direction scheme gives it, so the
       // pullback can accumulate straight into the matrix.
       size_t column = 0;
-      for (unsigned p = 0; p != numParams; ++p) {
-        if (posInRequested[p] < 0)
+      for (int pos : posInRequested) {
+        if (pos < 0) {
+          callArgs.push_back(utils::BuildDefaultConstructExpr(
+              m_Sema, utils::GetNoAdjointType(m_Sema)));
           continue;
+        }
         llvm::APInt offset(sizeTypeBits,
                            row * TotalIndependentArgsSize + column);
         Expr* offsetArg =
             IntegerLiteral::Create(m_Context, offset, sizeType, noLoc);
         callArgs.push_back(BuildOp(BO_Add, CloneNode(Result), offsetArg));
-        column += IndependentArgsSize[posInRequested[p]];
+        column += IndependentArgsSize[pos];
       }
       block.push_back(BuildCallExprToFunction(pullbackFD, callArgs));
 

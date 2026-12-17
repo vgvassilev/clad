@@ -184,9 +184,9 @@ double pass_addr_params(double* params, double const* xlArr) {
 // CHECK: scaled_pushforward(params, &xlArr[1], _d_params, (_d_xlArr ? &_d_xlArr[1] : nullptr));
 
 // The pullback has an adjoint for `params` alone, and both callers call it.
-// CHECK: void scaled_pushforward_pullback(double *params, const double *v, double *_d_params, const double *_d_v, clad::ValueAndPushforward<double, double> _d_y, double *_d_params0) {
-// CHECK: scaled_pushforward_pullback(params, xlArr + 1, _d_params, (_d_xlArr ? _d_xlArr + 1 : nullptr), _d_t0, _d_params0);
-// CHECK: scaled_pushforward_pullback(params, &xlArr[1], _d_params, (_d_xlArr ? &_d_xlArr[1] : nullptr), _d_t0, _d_params0);
+// CHECK: void scaled_pushforward_pullback(double *params, const double *v, double *_d_params, const double *_d_v, clad::ValueAndPushforward<double, double> _d_y, double *_d_params0, clad::no_adjoint, clad::no_adjoint, clad::no_adjoint) {
+// CHECK: scaled_pushforward_pullback(params, xlArr + 1, _d_params, (_d_xlArr ? _d_xlArr + 1 : nullptr), _d_t0, _d_params0, clad::no_adjoint(), clad::no_adjoint(), clad::no_adjoint());
+// CHECK: scaled_pushforward_pullback(params, &xlArr[1], _d_params, (_d_xlArr ? &_d_xlArr[1] : nullptr), _d_t0, _d_params0, clad::no_adjoint(), clad::no_adjoint(), clad::no_adjoint());
 
 int main() {
   double params[2] = {2., 3.};

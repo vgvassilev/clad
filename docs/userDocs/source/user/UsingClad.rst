@@ -673,6 +673,52 @@ attempting to automatically differentiate it:
    Clad provides custom derivatives for some mathematical functions from ``<cmath>`` by default.
 
 
+Partial pullbacks
+~~~~~~~~~~~~~~~~~
+
+Clad reserves one output position per input in a pullback. If an input
+has no adjoint, its position has the empty type ``clad::no_adjoint``.
+This lets C++ distinguish two overloads that compute different derivatives
+even when the requested outputs have the same type.
+
+An output can be absent when activity analysis finds that the input does
+not vary, when a pointer argument has no selected adjoint, or when a
+parameter is marked ``CLAD_NONDIFFERENTIABLE``. A Hessian computed by
+differentiating a pushforward also has slots for its tangent inputs.
+These hold markers because the tangents only seed the directions.
+A member pullback keeps its receiver adjoint. Lambda call operators use
+one local derivative with a fixed signature and have no marker slots.
+
+**Migrating a partial pullback.** An overload that used to omit the output
+for ``x`` entirely must now specify its position. For example, change
+
+.. code-block:: cpp
+
+   void product_pullback(const double& x, const double& y, double seed,
+                         double* dy);
+
+to
+
+.. code-block:: cpp
+
+   void product_pullback(const double& x, const double& y, double seed,
+                         clad::no_adjoint, double* dy);
+
+Direct calls to a generated pullback must supply the marker value in
+the same position, as in
+``product_pullback(x, y, seed, clad::no_adjoint(), &dy)``.
+Full signatures are unchanged. Clad prefers a matching partial overload.
+If only a full custom pullback is available and Clad can supply temporary
+storage for an unused output, it passes that storage to the full overload.
+
+In the example below, activity analysis finds that ``fixed`` has no adjoint.
+The two calls request opposite outputs of ``product``.
+
+.. literalinclude:: ../../../../test/Documentation/UsingClad/PartialPullbacks.cpp
+   :language: cpp
+   :start-after: docs-begin-partial-pullbacks
+   :end-before: docs-end-partial-pullbacks
+
 Numerical Differentiation Fallback
 ====================================
 
