@@ -1,5 +1,6 @@
-// RUN: %cladclang %s -I%S/../../include -oNonDifferentiable.out 2>&1 | %filecheck %s
+// RUN: %cladclang %s -I%S/../../include -oNonDifferentiable.out -Xclang -verify 2>&1 | %filecheck %s
 // RUN: ./NonDifferentiable.out | %filecheck_exec %s
+// expected-no-diagnostics
 
 #define non_differentiable __attribute__((annotate("another_attribute"), annotate("non_differentiable")))
 
@@ -86,6 +87,139 @@ double fn_non_diff_new(double i, double j) {
   return i * j;
 }
 
+namespace clad {
+int argumentCommaCalls = 0;
+double& operator,(array<double>&, double& rhs) {
+  ++argumentCommaCalls;
+  return rhs;
+}
+} // namespace clad
+
+double assignedArguments(double u, double v) {
+  double r = 0, s = 0;
+  fn_non_diff(r = u * v, s = u + v);
+  return r + s;
+}
+
+non_differentiable double opaqueArgument(double x) { return x; }
+
+double conditionalArguments(double u, bool enabled) {
+  double r = u;
+  opaqueArgument(enabled && (r = u * 3));
+  return r;
+}
+
+double compoundArguments(double u) {
+  double r = u;
+  opaqueArgument(r *= u);
+  return r;
+}
+
+double incrementedArguments(double u) {
+  double values[] = {u, u * u};
+  double* p = values;
+  int i = 0;
+  opaqueArgument(i++);
+  opaqueArgument(*p++);
+  return *p + i * u;
+}
+
+double cubedArgument(double u) {
+  double r = 0;
+  opaqueArgument(r = u * u * u);
+  return r;
+}
+
+double integerArgument(double u) {
+  int i = 0;
+  opaqueArgument(i = u);
+  return i * u;
+}
+
+double writesInHelper(double u) {
+  double r = 0;
+  opaqueArgument(r = u * u);
+  return r;
+}
+
+double callsHelper(double u) { return writesInHelper(u) * 2; }
+
+double elvisArgument(double u, double z) {
+  double r = 0;
+  opaqueArgument(z ?: (r = u * u));
+  return r;
+}
+
+double compoundPreludeArgument(double u) {
+  double r = u;
+  opaqueArgument(r *= u * u);
+  return r;
+}
+
+double stmtExprArgument(double u) {
+  double r = 0;
+  opaqueArgument(({ r = u * u; }));
+  return r;
+}
+
+double nestedOverwriteArgument(double u) {
+  double r = u;
+  opaqueArgument(r = (r = u * u, u));
+  return r;
+}
+
+double volatileCompoundArgument(double u) {
+  volatile double r = u;
+  opaqueArgument(r *= u);
+  return u;
+}
+
+double unsupportedRhsArgument(double u) {
+  double r = u;
+  opaqueArgument(r *= (u ?: 2.0));
+  opaqueArgument(r *= __builtin_choose_expr(true, u, 2.0));
+  opaqueArgument(r = ({ u * u; }));
+  opaqueArgument(r = 1. + __extension__(u));
+  opaqueArgument(r *= (double){1.0});
+  return r;
+}
+
+double nestedIncrementArgument(double u) {
+  double values[] = {u, u * u};
+  double* p = values + 1;
+  opaqueArgument(*++(p = values));
+  return *p;
+}
+
+double conditionalOperandArgument(double u, bool enabled) {
+  double r = u;
+  opaqueArgument(r = enabled ? u * u : 3 * u);
+  return r;
+}
+
+double argumentGlobal;
+struct ArgumentMember {
+  non_differentiable double member;
+  double value;
+};
+ArgumentMember argumentGlobalData{};
+ArgumentMember* argumentGlobalPointer = &argumentGlobalData;
+double unassignableArgument(double u) {
+  ArgumentMember data{0, u};
+  opaqueArgument(argumentGlobal = u * u);
+  opaqueArgument(data.member = u * u);
+  return data.value;
+}
+
+double unsupportedMemberArgument(double u, double ArgumentMember::* member) {
+  ArgumentMember data{0, u};
+  ArgumentMember* p = &data;
+  opaqueArgument(data.value = data.*member);
+  opaqueArgument(data.value = p->*member);
+  opaqueArgument(argumentGlobalPointer->value = u * u);
+  return u;
+}
+
 #define INIT_EXPR(classname)                                                   \
   classname expr_1(2, 3);                                                      \
   classname expr_2(3, 5);
@@ -131,6 +265,60 @@ int main() {
   TEST_FUNC(fn_non_diff_call, 3, 5) // CHECK-EXEC: 5.00
 
   TEST_FUNC(fn_non_diff_new, 3, 5) // CHECK-EXEC: 5.00
+
+  auto assigned = clad::differentiate(assignedArguments, "u");
+  printf("%.2f\n", assigned.execute(2, 3)); // CHECK-EXEC: 4.00
+  auto conditional = clad::differentiate(conditionalArguments, "u");
+  printf("%.2f\n", conditional.execute(2, false)); // CHECK-EXEC: 1.00
+  printf("%.2f\n", conditional.execute(2, true)); // CHECK-EXEC: 3.00
+  auto compound = clad::differentiate(compoundArguments, "u");
+  printf("%.2f\n", compound.execute(2)); // CHECK-EXEC: 4.00
+  auto incremented = clad::differentiate(incrementedArguments, "u");
+  printf("%.2f\n", incremented.execute(2)); // CHECK-EXEC: 5.00
+  auto assignedVector =
+      clad::differentiate<clad::opts::vector_mode>(assignedArguments);
+  double du = 0, dv = 0;
+  assignedVector.execute(2, 3, &du, &dv);
+  printf("%.2f %.2f %d\n", du, dv, clad::argumentCommaCalls); // CHECK-EXEC: 4.00 3.00 0
+  auto conditionalVector =
+      clad::differentiate<clad::opts::vector_mode>(conditionalArguments, "u");
+  du = 0;
+  conditionalVector.execute(2, false, &du);
+  printf("%.2f\n", du); // CHECK-EXEC: 1.00
+  du = 0;
+  conditionalVector.execute(2, true, &du);
+  printf("%.2f\n", du); // CHECK-EXEC: 3.00
+  auto cubed = clad::differentiate(cubedArgument, "u");
+  printf("%.2f\n", cubed.execute(2)); // CHECK-EXEC: 12.00
+  auto integer = clad::differentiate(integerArgument, "u");
+  printf("%.2f\n", integer.execute(2.5)); // CHECK-EXEC: 2.00
+  auto helper = clad::differentiate(callsHelper, "u");
+  printf("%.2f\n", helper.execute(3)); // CHECK-EXEC: 12.00
+  auto elvis = clad::differentiate(elvisArgument, "u");
+  printf("%.2f\n", elvis.execute(3, 0)); // CHECK-EXEC: 6.00
+  auto compoundPrelude =
+      clad::differentiate<clad::opts::vector_mode>(compoundPreludeArgument, "u");
+  (void)compoundPrelude;
+  auto stmtExpr = clad::differentiate(stmtExprArgument, "u");
+  (void)stmtExpr;
+  auto nestedOverwrite = clad::differentiate(nestedOverwriteArgument, "u");
+  printf("%.2f\n", nestedOverwrite.execute(3)); // CHECK-EXEC: 1.00
+  auto volatileCompound = clad::differentiate(volatileCompoundArgument, "u");
+  printf("%.2f\n", volatileCompound.execute(3)); // CHECK-EXEC: 1.00
+  auto unsupportedRhs = clad::differentiate(unsupportedRhsArgument, "u");
+  (void)unsupportedRhs;
+  auto nestedIncrement = clad::differentiate(nestedIncrementArgument, "u");
+  printf("%.2f\n", nestedIncrement.execute(2)); // CHECK-EXEC: 4.00
+  auto conditionalOperand =
+      clad::differentiate(conditionalOperandArgument, "u");
+  printf("%.2f\n", conditionalOperand.execute(2, true)); // CHECK-EXEC: 4.00
+  printf("%.2f\n", conditionalOperand.execute(2, false)); // CHECK-EXEC: 3.00
+  auto unassignable = clad::differentiate(unassignableArgument, "u");
+  printf("%.2f\n", unassignable.execute(2)); // CHECK-EXEC: 1.00
+  auto unsupportedMember =
+      clad::differentiate(unsupportedMemberArgument, "u");
+  (void)unsupportedMember.execute(2, &ArgumentMember::value);
+  printf("%.2f\n", argumentGlobalData.value); // CHECK-EXEC: 4.00
 
   // CHECK: double mem_fn_1_darg0(double i, double j) {
   // CHECK-NEXT:     double _d_i = 1;
@@ -243,5 +431,204 @@ int main() {
   // CHECK-NEXT:     double _d_j = 0;
   // CHECK-NEXT:     release(new (std::nothrow) int(1));
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
+  // CHECK-NEXT: }
+
+  // CHECK: double assignedArguments_darg0(double u, double v) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_v = 0;
+  // CHECK-NEXT:     double _d_r = 0, _d_s = 0;
+  // CHECK-NEXT:     double r = 0, s = 0;
+  // CHECK-NEXT:     fn_non_diff(((void)(_d_r = _d_u * v + u * _d_v) , (r = u * v)), ((void)(_d_s = _d_u + _d_v) , (s = u + v)));
+  // CHECK-NEXT:     return _d_r + _d_s;
+  // CHECK-NEXT: }
+
+  // CHECK: double conditionalArguments_darg0(double u, bool enabled) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     bool _d_enabled = 0;
+  // CHECK-NEXT:     double _d_r = _d_u;
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(enabled && (((void)(_d_r = _d_u * 3) , (r = u * 3))));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double compoundArguments_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_r = _d_u;
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(((void)(_d_r = _d_r * u + r * _d_u) , (r *= u)));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double incrementedArguments_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_values[2] = {_d_u, _d_u * u + u * _d_u};
+  // CHECK-NEXT:     double values[2] = {u, u * u};
+  // CHECK-NEXT:     double *_d_p = _d_values;
+  // CHECK-NEXT:     double *p = values;
+  // CHECK-NEXT:     int _d_i = 0;
+  // CHECK-NEXT:     int i = 0;
+  // CHECK-NEXT:     opaqueArgument(i++);
+  // CHECK-NEXT:     opaqueArgument(*((void)_d_p++ , p++));
+  // CHECK-NEXT:     return *_d_p + _d_i * u + i * _d_u;
+  // CHECK-NEXT: }
+
+  // CHECK: void assignedArguments_dvec(double u, double v, double *_d_u, double *_d_v) {
+  // CHECK-NEXT:     unsigned long indepVarCount = 2UL;
+  // CHECK-NEXT:     clad::array<double> _d_vector_u = clad::one_hot_vector<double>(indepVarCount, 0UL);
+  // CHECK-NEXT:     clad::array<double> _d_vector_v = clad::one_hot_vector<double>(indepVarCount, 1UL);
+  // CHECK-NEXT:     clad::array<double> _d_vector_r(clad::zero_vector<int>(indepVarCount)), _d_vector_s(clad::zero_vector<int>(indepVarCount));
+  // CHECK-NEXT:     double r = 0, s = 0;
+  // CHECK-NEXT:     fn_non_diff(((void)(_d_vector_r = _d_vector_u * v + u * _d_vector_v) , (r = u * v)), ((void)(_d_vector_s = _d_vector_u + _d_vector_v) , (s = u + v)));
+  // CHECK-NEXT:     {
+  // CHECK-NEXT:         clad::array<double> _d_vector_return(_d_vector_r + _d_vector_s);
+  // CHECK-NEXT:         *_d_u = _d_vector_return[0UL];
+  // CHECK-NEXT:         *_d_v = _d_vector_return[1UL];
+  // CHECK-NEXT:         return;
+  // CHECK-NEXT:     }
+  // CHECK-NEXT: }
+
+  // CHECK: void conditionalArguments_dvec_0(double u, bool enabled, double *_d_u) {
+  // CHECK-NEXT:     unsigned long indepVarCount = 1UL;
+  // CHECK-NEXT:     clad::array<double> _d_vector_u = clad::one_hot_vector<double>(indepVarCount, 0UL);
+  // CHECK-NEXT:     clad::array<bool> _d_vector_enabled = clad::zero_vector<bool>(indepVarCount);
+  // CHECK-NEXT:     clad::array<double> _d_vector_r(_d_vector_u);
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(enabled && (((void)(_d_vector_r = _d_vector_u * 3 + u * (clad::zero_vector<int>(indepVarCount))) , (r = u * 3))));
+  // CHECK-NEXT:     {
+  // CHECK-NEXT:         clad::array<double> _d_vector_return(_d_vector_r);
+  // CHECK-NEXT:         *_d_u = _d_vector_return[0UL];
+  // CHECK-NEXT:         return;
+  // CHECK-NEXT:     }
+  // CHECK-NEXT: }
+
+  // CHECK: double cubedArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_r = 0;
+  // CHECK-NEXT:     double r = 0;
+  // CHECK-NEXT:     opaqueArgument(((void)(_d_r = (_d_u * u + u * _d_u) * u + (u * u) * _d_u) , (r = u * u * u)));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double integerArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     int _d_i = 0;
+  // CHECK-NEXT:     int i = 0;
+  // CHECK-NEXT:     opaqueArgument(i = u);
+  // CHECK-NEXT:     return _d_i * u + i * _d_u;
+  // CHECK-NEXT: }
+
+  // CHECK: clad::ValueAndPushforward<double, double> writesInHelper_pushforward(double u, double _d_u) {
+  // CHECK-NEXT:     double _d_r = 0;
+  // CHECK-NEXT:     double r = 0;
+  // CHECK-NEXT:     opaqueArgument(((void)(_d_r = _d_u * u + u * _d_u) , (r = u * u)));
+  // CHECK-NEXT:     return {r, _d_r};
+  // CHECK-NEXT: }
+
+  // CHECK: double callsHelper_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = writesInHelper_pushforward(u, _d_u);
+  // CHECK-NEXT:     return _t0.pushforward * 2;
+  // CHECK-NEXT: }
+
+  // CHECK: double elvisArgument_darg0(double u, double z) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_z = 0;
+  // CHECK-NEXT:     double _d_r = 0;
+  // CHECK-NEXT:     double r = 0;
+  // CHECK-NEXT:     opaqueArgument(z ?: (((void)(_d_r = _d_u * u + u * _d_u) , (r = u * u))));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: void compoundPreludeArgument_dvec(double u, double *_d_u) {
+  // CHECK-NEXT:     unsigned long indepVarCount = 1UL;
+  // CHECK-NEXT:     clad::array<double> _d_vector_u = clad::one_hot_vector<double>(indepVarCount, 0UL);
+  // CHECK-NEXT:     clad::array<double> _d_vector_r(_d_vector_u);
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(r *= u * u);
+  // CHECK-NEXT:     {
+  // CHECK-NEXT:         clad::array<double> _d_vector_return(_d_vector_r);
+  // CHECK-NEXT:         *_d_u = _d_vector_return[0UL];
+  // CHECK-NEXT:         return;
+  // CHECK-NEXT:     }
+  // CHECK-NEXT: }
+
+  // CHECK: double stmtExprArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_r = 0;
+  // CHECK-NEXT:     double r = 0;
+  // CHECK-NEXT:     opaqueArgument(({
+  // CHECK-NEXT:         r = u * u;
+  // CHECK-NEXT:     }));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double nestedOverwriteArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_r = _d_u;
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(r = (r = u * u , u));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double volatileCompoundArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     volatile double _d_r = _d_u;
+  // CHECK-NEXT:     volatile double r = u;
+  // CHECK-NEXT:     opaqueArgument(r *= u);
+  // CHECK-NEXT:     return _d_u;
+  // CHECK-NEXT: }
+
+  // CHECK: double unsupportedRhsArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_r = _d_u;
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(r *= (u ?: 2.));
+  // CHECK-NEXT:     opaqueArgument(r *= __builtin_choose_expr(true, u, 2.));
+  // CHECK-NEXT:     opaqueArgument(r = ({
+  // CHECK-NEXT:         u * u;
+  // CHECK-NEXT:     }));
+  // CHECK-NEXT:     opaqueArgument(r = 1. + __extension__ (u));
+  // CHECK-NEXT:     opaqueArgument(r *= (double){1.});
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double nestedIncrementArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     double _d_values[2] = {_d_u, _d_u * u + u * _d_u};
+  // CHECK-NEXT:     double values[2] = {u, u * u};
+  // CHECK-NEXT:     double *_d_p = _d_values + 1;
+  // CHECK-NEXT:     double *p = values + 1;
+  // CHECK-NEXT:     opaqueArgument(*++(p = values));
+  // CHECK-NEXT:     return *_d_p;
+  // CHECK-NEXT: }
+
+  // CHECK: double conditionalOperandArgument_darg0(double u, bool enabled) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     bool _d_enabled = 0;
+  // CHECK-NEXT:     double _d_r = _d_u;
+  // CHECK-NEXT:     double r = u;
+  // CHECK-NEXT:     opaqueArgument(((void)(_d_r = enabled ? _d_u * u + u * _d_u : 3 * _d_u) , (r = enabled ? u * u : 3 * u)));
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double unassignableArgument_darg0(double u) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     ArgumentMember _d_data{0, _d_u};
+  // CHECK-NEXT:     ArgumentMember data{0, u};
+  // CHECK-NEXT:     opaqueArgument(argumentGlobal = u * u);
+  // CHECK-NEXT:     opaqueArgument(data.member = u * u);
+  // CHECK-NEXT:     return _d_data.value;
+  // CHECK-NEXT: }
+
+  // CHECK: double unsupportedMemberArgument_darg0(double u, double ArgumentMember::*member) {
+  // CHECK-NEXT:     double _d_u = 1;
+  // CHECK-NEXT:     ArgumentMember _d_data{0, _d_u};
+  // CHECK-NEXT:     ArgumentMember data{0, u};
+  // CHECK-NEXT:     ArgumentMember *_d_p = &_d_data;
+  // CHECK-NEXT:     ArgumentMember *p = &data;
+  // CHECK-NEXT:     opaqueArgument(data.value = data .* member);
+  // CHECK-NEXT:     opaqueArgument(data.value = p ->* member);
+  // CHECK-NEXT:     opaqueArgument(argumentGlobalPointer->value = u * u);
+  // CHECK-NEXT:     return _d_u;
   // CHECK-NEXT: }
 }

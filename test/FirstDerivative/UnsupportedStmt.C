@@ -20,8 +20,15 @@ double fn_indirect_call(double x, double y) {
   return 1;
 }
 
+double fn_compound_unsupported(double x) {
+  double r = x;
+  r *= (x ?: 2.0); // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+  return r;
+}
+
 int main() {
     clad::gradient(fn_StmtExpr);
     clad::differentiate(fn_StmtExpr, "x");
     clad::gradient<clad::opts::disable_tbr>(fn_indirect_call);
+    clad::differentiate(fn_compound_unsupported, "x");
 }
