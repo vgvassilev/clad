@@ -3173,8 +3173,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
         // A user's pullback takes every parameter: hand it a zero adjoint for
         // an argument passed by reference that has none.
-        if (!pullbackFD && hasDynamicNonDiffParams && asGrad &&
-            !getPullbackStateRef()) {
+        if (!pullbackFD && hasDynamicNonDiffParams && asGrad) {
           llvm::SmallVector<Expr*, 16> fullArgs;
           llvm::SmallVector<Stmt*, 4> zeros;
           for (Expr* arg : CallArgs)
@@ -3206,6 +3205,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             fullArgs.push_back(BuildOp(UO_AddrOf, BuildDeclRef(zero)));
           }
           if (complete) {
+            if (Expr* state = getPullbackStateRef())
+              fullArgs.push_back(CloneNode(state));
             DiffRequest fullRequest = pullbackRequest;
             fullRequest.DVI.clear();
             for (const ParmVarDecl* PVD : FD->parameters())

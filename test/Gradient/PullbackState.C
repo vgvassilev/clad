@@ -127,6 +127,32 @@ double f_tmpl(double x) {
 //CHECK-NEXT:     *_d_x += _d_v;
 //CHECK-NEXT: }
 
+// The full pullback still needs its trailing state when the caller has no
+// adjoint for k. The temporary for that output comes before the state.
+void scale_by(double* p, const double& k) { *p *= k; }
+
+namespace clad::custom_derivatives {
+void scale_by_reverse_forw(double* p, const double& k, double*, const double&,
+                           clad::pullback_state<double>& state) {
+  state.data = k;
+  *p *= k;
+}
+void scale_by_pullback(double* p, const double&, double* dp, double* dk,
+                       clad::pullback_state<double> state) {
+  *dk += *p * *dp;
+  *dp *= state.data;
+}
+} // namespace clad::custom_derivatives
+
+double scaled(double x) {
+  double k = 3;
+  scale_by(&x, k);
+  return x;
+}
+
+//CHECK: void scaled_grad(double x, double *_d_x)
+//CHECK: clad::custom_derivatives::scale_by_pullback(&x, k, _d_x, &_r{{[0-9]+}}, _state0);
+
 int main() {
   double dx = 0;
   INIT_GRADIENT(f);
@@ -144,4 +170,8 @@ int main() {
   dx = 0;
   INIT_GRADIENT(f_tmpl);
   TEST_GRADIENT(f_tmpl, /*numOfDerivativeArgs=*/1, 3, &dx); // CHECK-EXEC: 6.00
+
+  dx = 0;
+  clad::gradient<clad::opts::enable_va>(scaled).execute(2, &dx);
+  printf("scaled: %.0f\n", dx); // CHECK-EXEC: scaled: 3
 }
