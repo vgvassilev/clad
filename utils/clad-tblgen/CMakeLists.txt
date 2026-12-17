@@ -50,16 +50,9 @@ endif()
 set_target_properties(clad-tblgen PROPERTIES FOLDER "Clad tools")
 
 if(EMSCRIPTEN)
-  set(CLAD_SOURCE_DIR "${PROJECT_SOURCE_DIR}/lib/Differentiator")
-
-  configure_file(
-      pre.js
-      "${CMAKE_CURRENT_BINARY_DIR}/pre.js"
-      @ONLY
-  )
-
+  # Node runs it during the build, on files named by their host paths; pre.js
+  # makes those paths visible to it.
   target_link_options(clad-tblgen PRIVATE
-    "-sFORCE_FILESYSTEM=1"
-    "--pre-js" "${CMAKE_CURRENT_BINARY_DIR}/pre.js"
-  )
+    -sFORCE_FILESYSTEM=1 -lnodefs.js
+    --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/pre.js)
 endif()
