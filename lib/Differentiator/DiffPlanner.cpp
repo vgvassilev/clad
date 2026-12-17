@@ -1738,13 +1738,17 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   bool DiffRequest::hasAdjoint(const ParmVarDecl* PVD) const {
+    if (utils::hasNonDifferentiableAttribute(PVD))
+      return false;
     // A gradient of every parameter keeps no list of them.
     if (Mode == DiffMode::reverse && !Args)
       return true;
-    // A parameter passed by value has a local adjoint, unless activity
-    // analysis planned the pullback without it.
+    // Root gradients create local adjoints for reference parameters too.
+    // Pullbacks need those from the caller; value parameters can have local
+    // adjoints unless activity analysis planned the pullback without them.
     QualType T = PVD->getType();
-    if (!utils::isArrayOrPointerType(T) && !T->isReferenceType() &&
+    if (!utils::isArrayOrPointerType(T) &&
+        (Mode == DiffMode::reverse || !T->isReferenceType()) &&
         !(Mode == DiffMode::pullback && EnableVariedAnalysis))
       return true;
     return llvm::any_of(DVI, [PVD](const DiffInputVarInfo& dParam) {
