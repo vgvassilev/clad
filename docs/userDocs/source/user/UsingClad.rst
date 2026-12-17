@@ -630,11 +630,6 @@ Provided no definition was found, Clad will proceed to automatically derive the 
 :ref:`Pushforward and Pullback functions <PushforwardFunctions>` in Core
 Concepts describes what each one is and when Clad asks for it.
 
-.. note::
-
-   Currently, there is no way of specifying custom derivative function for 
-   member functions. This limitation will be removed soon.
-
 Example:
 
 - Suppose that you have a function ``my_pow(x, y)`` which computes ``x`` to 
