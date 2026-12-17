@@ -435,6 +435,137 @@ double memberIndex(double x) {
 //CHECK: at_reverse_forw(&s, 0
 //CHECK: at_reverse_forw(&r, 0
 
+double counterComparison(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (i < 3) * x + x * (i == 1);
+  return s;
+}
+
+//CHECK: void counterComparison_grad(double x, double *_d_x) {
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = 0;
+//CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+//CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+//CHECK-NEXT:         s += (i < 3) * x + x * (i == 1);
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+//CHECK-NEXT:         --i;
+//CHECK-NEXT:         *_d_x += (i < 3) * _d_s;
+//CHECK-NEXT:         *_d_x += _d_s * (i == 1);
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
+double counterLogicalOr(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (i < 1 || i == 2) * x;
+  return s;
+}
+
+//CHECK: void counterLogicalOr_grad(double x, double *_d_x) {
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = 0;
+//CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+//CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+//CHECK-NEXT:         s += (i < 1 || i == 2) * x;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+//CHECK-NEXT:         --i;
+//CHECK-NEXT:         *_d_x += (i < 1 || i == 2) * _d_s;
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
+double conditionWrite(double x) {
+  int k = 1;
+  double s = k * x * x;
+  if (++k > 1)
+    s += k * x * x;
+  return s;
+}
+
+//CHECK: void conditionWrite_grad(double x, double *_d_x) {
+//CHECK-NEXT:     bool _cond0;
+//CHECK-NEXT:     int _d_k = 0;
+//CHECK-NEXT:     int k = 1;
+//CHECK-NEXT:     double _d_s = 0.;
+//CHECK-NEXT:     double s = k * x * x;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _cond0 = ++k > 1;
+//CHECK-NEXT:         if (_cond0)
+//CHECK-NEXT:             s += k * x * x;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         if (_cond0) {
+//CHECK-NEXT:             _d_k += _d_s * x * x;
+//CHECK-NEXT:             *_d_x += k * _d_s * x;
+//CHECK-NEXT:             *_d_x += k * x * _d_s;
+//CHECK-NEXT:         }
+//CHECK-NEXT:         {
+//CHECK-NEXT:             --k;
+//CHECK-NEXT:         }
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_k += _d_s * x * x;
+//CHECK-NEXT:         *_d_x += k * _d_s * x;
+//CHECK-NEXT:         *_d_x += k * x * _d_s;
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
+double logicalOperandWrite(double x) {
+  int k = 1;
+  double y = k * x * x;
+  bool b = x > 3 && (k = 5);
+  k = 7;
+  return y * k + b;
+}
+
+//CHECK: void logicalOperandWrite_grad(double x, double *_d_x) {
+//CHECK-NEXT:     bool _cond0;
+//CHECK-NEXT:     double _d_cond0;
+//CHECK-NEXT:     _d_cond0 = 0.;
+//CHECK-NEXT:     bool _cond1;
+//CHECK-NEXT:     int _d_k = 0;
+//CHECK-NEXT:     int k = 1;
+//CHECK-NEXT:     double _d_y = 0.;
+//CHECK-NEXT:     double y = k * x * x;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _cond1 = x > 3;
+//CHECK-NEXT:         if (_cond1)
+//CHECK-NEXT:             _cond0 = (k = 5);
+//CHECK-NEXT:     }
+//CHECK-NEXT:     bool _d_b = false;
+//CHECK-NEXT:     bool b = _cond1 && _cond0;
+//CHECK-NEXT:     int _t0 = k;
+//CHECK-NEXT:     k = 7;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_y += 1 * k;
+//CHECK-NEXT:         _d_k += y * 1;
+//CHECK-NEXT:         _d_b += 1;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         k = _t0;
+//CHECK-NEXT:         _d_k = 0;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     if (_cond1) {
+//CHECK-NEXT:         _d_k += _d_cond0;
+//CHECK-NEXT:         _d_k = 0;
+//CHECK-NEXT:         _d_cond0 = 0.;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_k += _d_y * x * x;
+//CHECK-NEXT:         *_d_x += k * _d_y * x;
+//CHECK-NEXT:         *_d_x += k * x * _d_y;
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -463,4 +594,8 @@ int main() {
   TEST(pureAccessor, 2); // CHECK-EXEC: {9.00}
   TEST(pointerAccessor, 2); // CHECK-EXEC: {4.00}
   TEST(memberIndex, 2); // CHECK-EXEC: {2.00}
+  TEST(counterComparison, 2); // CHECK-EXEC: {4.00}
+  TEST(counterLogicalOr, 2); // CHECK-EXEC: {2.00}
+  TEST(conditionWrite, 2); // CHECK-EXEC: {12.00}
+  TEST(logicalOperandWrite, 2); // CHECK-EXEC: {28.00}
 }

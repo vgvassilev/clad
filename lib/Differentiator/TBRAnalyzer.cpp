@@ -581,10 +581,21 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     resetMode();
 
     TraverseStmt(R);
+  } else if (BinOp->isLogicalOp()) {
+    // The reverse sweep can evaluate `&&` and `||` again where they are a
+    // factor, so their operands are visited in the current mode. The right
+    // operand runs only on some paths, as a branch of `?:` does.
+    TraverseStmt(L);
+    std::unique_ptr<VarsData> rhsBranch =
+        traverseBranch([&] { TraverseStmt(R); });
+    merge(m_BlockData[m_CurBlockID].get(), rhsBranch.get());
+  } else {
+    // The reverse sweep evaluates the remaining operators (comparisons,
+    // bitwise, shifts, `%`) again where they are a factor, and a write in an
+    // operand has to be recorded wherever the operator appears.
+    TraverseStmt(L);
+    TraverseStmt(R);
   }
-  // else {
-  // FIXME: add logic/bitwise/comparison operators
-  // }
   return false;
 }
 
