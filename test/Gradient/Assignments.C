@@ -861,6 +861,29 @@ double f27(double x, double y) {
 //CHECK-NEXT:    }
 //CHECK-NEXT:}
 
+double f28(double x, double y) {
+  double t = 0;
+  return (t = x * y) ? t * y : y;
+}
+
+// CHECK: void f28_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:    double _d_t = 0.;
+// CHECK-NEXT:    double t = 0;
+// CHECK-NEXT:    bool _cond0 = (t = x * y);
+// CHECK-NEXT:    {
+// CHECK-NEXT:        if (_cond0) {
+// CHECK-NEXT:            _d_t += 1 * y;
+// CHECK-NEXT:            *_d_y += t * 1;
+// CHECK-NEXT:        } else
+// CHECK-NEXT:            *_d_y += 1;
+// CHECK-NEXT:        {
+// CHECK-NEXT:            *_d_x += _d_t * y;
+// CHECK-NEXT:            *_d_y += x * _d_t;
+// CHECK-NEXT:            _d_t = 0.;
+// CHECK-NEXT:        }
+// CHECK-NEXT:    }
+// CHECK-NEXT:}
+
 #define TEST(F, x, y)                                                          \
   {                                                                            \
     result[0] = 0;                                                             \
@@ -952,4 +975,6 @@ int main() {
 
   TEST(f26, 8, 2); // CHECK-EXEC: {0.50, -2.00}
   TEST(f27, 3, 4); // CHECK-EXEC: {5.00, 3.00}
+
+  TEST(f28, 2, 3); // CHECK-EXEC: {9.00, 12.00}
 }

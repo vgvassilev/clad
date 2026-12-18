@@ -652,8 +652,9 @@ double logicalOperandWrite(double x) {
 //CHECK-NEXT:             _cond0 = (k = 5);
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
+//CHECK-NEXT:     bool _cond2 = _cond1 && _cond0;
 //CHECK-NEXT:     bool _d_b = false;
-//CHECK-NEXT:     bool b = _cond1 && _cond0;
+//CHECK-NEXT:     bool b = _cond2;
 //CHECK-NEXT:     int _t1 = k;
 //CHECK-NEXT:     k = 7;
 //CHECK-NEXT:     {
