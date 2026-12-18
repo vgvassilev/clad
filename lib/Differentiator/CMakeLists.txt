@@ -46,6 +46,7 @@ llvm_add_library(cladDifferentiator
   BaseForwardModeVisitor.cpp
   BaseForwardModeVisitorLambda.cpp
   BaseForwardModeVisitorOpenMP.cpp
+  CladInvocationVisitor.cpp
   CladUtils.cpp
   ConstantFolder.cpp
   DerivativeBuilder.cpp
@@ -53,6 +54,7 @@ llvm_add_library(cladDifferentiator
   DerivedFnInfo.cpp
   DiffPlanner.cpp
   PerfAdvisor.cpp
+  DiffRequest.cpp
   ErrorEstimator.cpp
   DerivativePrinter.cpp
   GeneratedCode.cpp

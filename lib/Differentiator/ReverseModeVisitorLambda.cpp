@@ -39,6 +39,7 @@
 #include "clang/Sema/Sema.h"
 
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/SaveAndRestore.h"
 
 #include <cassert>
 #include <utility>
