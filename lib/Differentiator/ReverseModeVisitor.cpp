@@ -1123,6 +1123,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return StmtDiff(Forward, Reverse);
   }
 
+  // Whether \p Cond is an &&, whose value VisitBinaryOperator stores.
+  static bool isLogicalAnd(const Expr* Cond) {
+    const auto* BO = dyn_cast<BinaryOperator>(Cond->IgnoreParenImpCasts());
+    return BO && BO->getOpcode() == BO_LAnd;
+  }
+
   StmtDiff ReverseModeVisitor::VisitIfStmt(const clang::IfStmt* If) {
     // Control scope of the IfStmt. E.g., in if (double x = ...) {...}, x goes
     // to this scope.
@@ -1167,9 +1173,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass.
+    // An && condition was stored where it was lowered.
     Expr* condDiffStored =
-        GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
-                          /*force=*/false, m_DiffReq.hasEarlyReturns());
+        isLogicalAnd(If->getCond())
+            ? condDiff.getExpr()
+            : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
+                                /*force=*/false, m_DiffReq.hasEarlyReturns());
     // Convert cond to boolean condition.
     if (condDiffStored)
       condDiffStored =
@@ -1240,8 +1249,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
   StmtDiff ReverseModeVisitor::VisitConditionalOperator(
       const clang::ConditionalOperator* CO) {
-    StmtDiff condDiff = Visit(CO->getCond());
     beginBlock(direction::reverse);
+    // The reverse of the condition, such as the pop of a stored &&, runs
+    // after the reverse of the branches that read its value, in its own
+    // order, as in VisitIfStmt.
+    beginBlock(direction::reverse);
+    StmtDiff condDiff = Visit(CO->getCond());
+    CompoundStmt* condRev = endBlock(direction::reverse);
+    if (!condRev->body_empty()) {
+      std::reverse(condRev->body_begin(), condRev->body_end());
+      addToCurrentBlock(condRev, direction::reverse);
+    }
     addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass. Store it as bool -- a conditional operator's
@@ -1252,7 +1270,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // A condition on parameters the function never writes, such as a null
     // check of an adjoint pointer, is re-evaluated instead of stored.
     Expr* condStored =
-        m_DiffReq.readsOnlyUnwrittenParams(CO->getCond())
+        m_DiffReq.readsOnlyUnwrittenParams(CO->getCond()) ||
+                isLogicalAnd(CO->getCond())
             ? condDiff.getExpr()
             : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
                                 /*force=*/false, m_DiffReq.hasEarlyReturns());
@@ -4602,7 +4621,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                         direction::reverse);
       auto* condDiffStored = IfStmtDiff.getRevSweepAsExpr();
       // condVarRef is also used in assignExpr above; clone here so they differ.
-      return BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef));
+      // The reverse sweep restores condVar, and a loop assigns it again in
+      // each iteration, so the value read back has to be stored.
+      return GlobalStoreAndRef(
+          BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef)),
+          m_Context.BoolTy, "_cond", /*force=*/true);
     } else if (opCode == BO_Rem) {
       return BuildOp(opCode, Visit(L).getExpr(), Visit(R).getExpr());
     } else {
