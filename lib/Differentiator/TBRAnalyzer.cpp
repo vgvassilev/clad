@@ -883,5 +883,22 @@ bool TBRAnalyzer::TraverseInitListExpr(clang::InitListExpr* ILE) {
   resetMode();
   return false;
 }
+
+bool TBRAnalyzer::TraverseLambdaExpr(clang::LambdaExpr* LE) {
+  // The traversals here return false once they have handled a node, which
+  // stops the default traversal of a lambda after its first capture. Only an
+  // init-capture needs the others: its initializer runs where the lambda is
+  // created, and its reverse may read what that reads, as `[y = x * x]` does.
+  if (llvm::none_of(LE->captures(), [LE](const LambdaCapture& Cap) {
+        return LE->isInitCapture(&Cap);
+      }))
+    return RecursiveASTVisitor<TBRAnalyzer>::TraverseLambdaExpr(LE);
+  // What a lambda captures by copy is read where it is created; what it
+  // captures by reference is read where it is called (TraverseCallExpr).
+  for (auto [Cap, Init] : llvm::zip(LE->captures(), LE->capture_inits()))
+    if (Cap.capturesVariable() && Cap.getCaptureKind() == LCK_ByCopy && Init)
+      TraverseStmt(Init);
+  return false;
+}
 // NOLINTEND(cppcoreguidelines-pro-type-union-access)
 } // end namespace clad

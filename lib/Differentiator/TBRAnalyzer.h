@@ -141,6 +141,7 @@ public:
   bool TraverseDeclRefExpr(clang::DeclRefExpr* DRE);
   bool TraverseDeclStmt(clang::DeclStmt* DS);
   bool TraverseInitListExpr(clang::InitListExpr* ILE);
+  bool TraverseLambdaExpr(clang::LambdaExpr* LE);
   bool TraverseMemberExpr(clang::MemberExpr* ME);
   bool TraverseReturnStmt(clang::ReturnStmt* RS);
   bool TraverseUnaryOperator(clang::UnaryOperator* UnOp);

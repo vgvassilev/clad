@@ -692,6 +692,176 @@ double skipsIndex(double x) {
 // CHECK: void skipsIndex_grad(double x, double *_d_x) {
 // CHECK: clad::push(_t{{[0-9]+}}, i);
 
+// An init-capture is snapshotted where the lambda is created, from its
+// initializer, which is differentiated there. The copy of the lambda is
+// initialized from the snapshot, so the initializer runs once.
+double initCapture(double x) {
+  auto g = [y = x * 2](double t) { return y * t; };
+  return g(x);
+}
+
+// CHECK: void initCapture_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_t = 0.;
+// CHECK-NEXT:     double _t0 = x * 2;
+// CHECK-NEXT:     auto g = [y = _t0](double t) {
+// CHECK-NEXT:         return y * t;
+// CHECK-NEXT:     };
+// CHECK-NEXT:     auto _d_g = [](double t, double _d_y, double *_d_t0, double y, double *_d_y0) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             *_d_y0 += _d_y * t;
+// CHECK-NEXT:             *_d_t0 += y * _d_y;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     };
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         _d_g(x, 1, &_r0, _t0, &_d_t);
+// CHECK-NEXT:         *_d_x += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_t * 2;
+// CHECK-NEXT: }
+
+// A pointer captured by copy shares its adjoint with the variable: the
+// pullback takes it as it takes that of a pointer parameter, not by address.
+double pointerCapture(double* p) {
+  auto g = [p](double t) { return p[0] * t; };
+  return g(p[1]);
+}
+
+// CHECK: void pointerCapture_grad(double *p, double *_d_p) {
+// CHECK-NEXT:     double *_d_t = nullptr;
+// CHECK-NEXT:     double *_t0 = p;
+// CHECK-NEXT:     _d_t = _d_p;
+// CHECK-NEXT:     auto g = [p](double t) {
+// CHECK-NEXT:         return p[0] * t;
+// CHECK-NEXT:     };
+// CHECK-NEXT:     auto _d_g = [](double t, double _d_y, double *_d_t0, double *p0, double *_d_p0) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_p0[0] += _d_y * t;
+// CHECK-NEXT:             *_d_t0 += p0[0] * _d_y;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     };
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         _d_g(p[1], 1, &_r0, _t0, _d_t);
+// CHECK-NEXT:         _d_p[1] += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+// A class captured by copy feeds its adjoint back through the pullback of its
+// copy constructor.
+struct Point2 {
+  double a, b;
+};
+
+double classCapture(double x) {
+  Point2 s{x, 2.};
+  auto g = [s](double t) { return s.a * t; };
+  return g(x);
+}
+
+// CHECK: void classCapture_grad(double x, double *_d_x) {
+// CHECK-NEXT:     Point2 _d_t = {0., 0.};
+// CHECK-NEXT:     Point2 _d_s = {0., 0.};
+// CHECK-NEXT:     Point2 s{x, 2.};
+// CHECK-NEXT:     Point2 _t0 = s;
+// CHECK-NEXT:     auto g = [s](double t) {
+// CHECK-NEXT:         return s.a * t;
+// CHECK-NEXT:     };
+// CHECK-NEXT:     auto _d_g = [](double t, double _d_y, double *_d_t0, Point2 s0, Point2 *_d_s0) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             (*_d_s0).a += _d_y * t;
+// CHECK-NEXT:             *_d_t0 += s0.a * _d_y;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     };
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         _d_g(x, 1, &_r0, _t0, &_d_t);
+// CHECK-NEXT:         *_d_x += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     constructor_pullback(s, &_d_t, &_d_s);
+// CHECK-NEXT:     *_d_x += _d_s.a;
+// CHECK-NEXT: }
+
+// An array captured by copy is copied, and its adjoint fed back, element by
+// element. The pullback takes it, and its adjoint, as pointers to their first
+// elements.
+double arrayCapture(double x) {
+  double arr[2] = {x, 3.};
+  auto g = [arr](double t) { return arr[0] * t; };
+  return g(x);
+}
+
+// CHECK: void arrayCapture_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_t[2] = {0};
+// CHECK-NEXT:     double _d_arr[2] = {0};
+// CHECK-NEXT:     double arr[2] = {x, 3.};
+// CHECK-NEXT:     double _t0[2];
+// CHECK-NEXT:     clad::move(arr, _t0);
+// CHECK-NEXT:     auto g = [arr](double t) {
+// CHECK-NEXT:         return arr[0] * t;
+// CHECK-NEXT:     };
+// CHECK-NEXT:     auto _d_g = [](double t, double _d_y, double *_d_t0, double arr0[2], double *_d_arr0) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_arr0[0] += _d_y * t;
+// CHECK-NEXT:             *_d_t0 += arr0[0] * _d_y;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     };
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r0 = 0.;
+// CHECK-NEXT:         _d_g(x, 1, &_r0, _t0, _d_t);
+// CHECK-NEXT:         *_d_x += _r0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     for (unsigned int i = 0; i < 2; ++i)
+// CHECK-NEXT:         _d_arr[i] += _d_t[i];
+// CHECK-NEXT:     *_d_x += _d_arr[0];
+// CHECK-NEXT: }
+
+// Every capture is taken where the lambda is created, and the variables it
+// was taken from change after. The init-capture comes after other captures:
+// TBR still sees that its initializer reads y, so y is stored before it
+// changes and restored for the pullback of the initializer.
+double capturesOverwritten(double x) {
+  Point2 s{x, 2.};
+  double arr[2] = {x, 3.};
+  double y = x;
+  auto g = [s, arr, w = y * y](double t) { return s.a * arr[0] * t + w; };
+  s.a = 5 * x;
+  arr[0] = 7 * x;
+  y = 11 * x;
+  return g(x) + s.a + arr[0] + y;
+}
+
+// CHECK: void capturesOverwritten_grad(double x, double *_d_x) {
+// CHECK: double [[W:_t[0-9]+]] = y * y;
+// CHECK: double [[Y:_t[0-9]+]] = y;
+// CHECK-NEXT: y = 11 * x;
+// CHECK: y = [[Y]];
+
+// A pointer to const keeps its const in the copy, not in its adjoint.
+double constPointerCapture(double x, const double* a) {
+  auto g = [a, q = a + 1](double t) { return a[0] * q[0] * t * t; };
+  return g(x);
+}
+
+// CHECK: void constPointerCapture_grad(double x, const double *a, double *_d_x, double *_d_a) {
+// CHECK: const double *_t0 = a;
+// CHECK: auto _d_g = [](double t, double _d_y, double *_d_t1, const double *a0, double *_d_a0, const double *q, double *_d_q) {
+
+// A class without a default constructor starts the adjoint of its copy from
+// the copy.
+struct Twice {
+  double a;
+  Twice(double v) : a(2 * v) {}
+};
+
+double noDefaultCtorCapture(double x) {
+  auto g = [p = Twice(x)](double t) { return p.a * t; };
+  return g(x);
+}
+
+// CHECK: void noDefaultCtorCapture_grad(double x, double *_d_x) {
+// CHECK: Twice _d_t(clad::zero_like(_t1));
+
 int main() {
   auto df1 = clad::gradient(f1);
   double di = 0, dj = 0;
@@ -855,4 +1025,40 @@ int main() {
   di = 0;
   clad::gradient(skipsIndex).execute(3, &di);
   printf("%.2f\n", di);                       // CHECK-EXEC: 24.00
+
+  // 2x^2: 4x
+  di = 0;
+  clad::gradient(initCapture).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 12.00
+
+  // p[0] p[1]
+  double p[2] = {2, 5}, dp[2] = {};
+  clad::gradient(pointerCapture).execute(p, dp);
+  printf("%.2f %.2f\n", dp[0], dp[1]);        // CHECK-EXEC: 5.00 2.00
+
+  // x^2: 2x
+  di = 0;
+  clad::gradient(classCapture).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 6.00
+
+  // x^2: 2x
+  di = 0;
+  clad::gradient(arrayCapture).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 6.00
+
+  // x^3 + x^2 + 23x: 3x^2 + 2x + 23
+  di = 0;
+  clad::gradient(capturesOverwritten).execute(2, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 39.00
+
+  // a[0] a[1] x^2
+  double a[2] = {2, 5}, da[2] = {};
+  di = 0;
+  clad::gradient(constPointerCapture).execute(3, a, &di, da);
+  printf("%.2f %.2f %.2f\n", di, da[0], da[1]); // CHECK-EXEC: 60.00 45.00 18.00
+
+  // 2x^2: 4x
+  di = 0;
+  clad::gradient(noDefaultCtorCapture).execute(3, &di);
+  printf("%.2f\n", di);                       // CHECK-EXEC: 12.00
 }
