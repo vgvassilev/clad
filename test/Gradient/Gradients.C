@@ -1064,6 +1064,27 @@ double fn_cond_add_assign(double i, double j) {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 
+double fn_cond_factor(double x) { return (x > 0 && x < 1) * x * x; }
+
+// CHECK: void fn_cond_factor_grad(double x, double *_d_x) {
+// CHECK-NEXT:    bool _cond0;
+// CHECK-NEXT:    double _d_cond0;
+// CHECK-NEXT:    _d_cond0 = 0.;
+// CHECK-NEXT:    bool _cond1;
+// CHECK-NEXT:    {
+// CHECK-NEXT:        _cond1 = x > 0;
+// CHECK-NEXT:        if (_cond1)
+// CHECK-NEXT:            _cond0 = x < 1;
+// CHECK-NEXT:    }
+// CHECK-NEXT:    bool _cond2 = _cond1 && _cond0;
+// CHECK-NEXT:    {
+// CHECK-NEXT:        if (_cond1)
+// CHECK-NEXT:            _d_cond0 = 0.;
+// CHECK-NEXT:        *_d_x += _cond2 * 1 * x;
+// CHECK-NEXT:        *_d_x += _cond2 * x * 1;
+// CHECK-NEXT:    }
+// CHECK-NEXT:}
+
 double f_mult3(double i, double j) {
   i = (i + j) * (i < 10 ? i : j);
   return i;
@@ -1349,6 +1370,10 @@ int main() {
 
   INIT_GRADIENT(fn_cond_add_assign);
   TEST_GRADIENT(fn_cond_add_assign, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {80.00, 48.00}
+
+  INIT_GRADIENT(fn_cond_factor);
+  TEST_GRADIENT(fn_cond_factor, /*numOfDerivativeArgs=*/1, 0.5, &dx); // CHECK-EXEC: 1.00
+  TEST_GRADIENT(fn_cond_factor, /*numOfDerivativeArgs=*/1, -0.5, &dx); // CHECK-EXEC: 0.00
 
   INIT_GRADIENT(f_mult3);
   TEST_GRADIENT(f_mult3, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {11.00, 3.00}

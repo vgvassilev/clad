@@ -95,6 +95,8 @@ namespace clad {
     llvm::DenseMap<const clang::ReturnStmt*, int> m_ReturnIds;
     llvm::SmallPtrSet<const clang::CompoundStmt*, 4> m_ReturnGuardedBlocks;
     clang::VarDecl* m_ReturnedAt = nullptr;
+    /// The references GlobalStoreAndRef returned, which need no second store.
+    llvm::SmallPtrSet<const clang::Expr*, 4> m_StoredRefs;
     /// The globals the reverse sweep puts back around the calls it replays.
     llvm::SetVector<const clang::VarDecl*> m_ReplayedGlobals;
     /// Storing expressions to delete/free memory in the reverse pass.
