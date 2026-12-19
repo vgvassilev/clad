@@ -883,6 +883,11 @@ namespace clad {
       /// The body of the loop this handles, or null for a switch.
       const clang::Stmt* m_LoopBody = nullptr;
 
+      /// The statement DifferentiateSingleStmt was differentiating when this
+      /// handler was pushed. An enclosing loop's return entry goes before its
+      /// reverse.
+      const clang::Stmt* m_SingleStmt = nullptr;
+
       BreakContStmtHandler(ReverseModeVisitor& RMV, bool forSwitchStmt = false)
           : m_RMV(RMV), m_IsInvokedBySwitchStmt(forSwitchStmt) {}
 
@@ -917,12 +922,18 @@ namespace clad {
     };
     // Keeps track of active control flow switch statements.
     llvm::SmallVector<BreakContStmtHandler, 4> m_BreakContStmtHandlers;
+    /// The statement DifferentiateSingleStmt is differentiating.
+    const clang::Stmt* m_CurrentSingleStmt = nullptr;
+    /// Return entries for an enclosing loop, keyed by the statement whose
+    /// reverse they must precede.
+    llvm::DenseMap<const clang::Stmt*, Stmts> m_EnclosingLoopCases;
 
     BreakContStmtHandler* GetActiveBreakContStmtHandler() {
       return &m_BreakContStmtHandlers.back();
     }
     BreakContStmtHandler* PushBreakContStmtHandler(bool forSwitchStmt = false) {
       m_BreakContStmtHandlers.emplace_back(*this, forSwitchStmt);
+      m_BreakContStmtHandlers.back().m_SingleStmt = m_CurrentSingleStmt;
       return &m_BreakContStmtHandlers.back();
     }
     void PopBreakContStmtHandler() {
