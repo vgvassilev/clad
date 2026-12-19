@@ -173,16 +173,22 @@ DerivativeAndOverload JacobianModeVisitor::Derive() {
 
   size_t numParamsOriginalFn = m_DiffReq->getNumParams();
   for (size_t i = 0; i < numParamsOriginalFn; ++i) {
+    ParmVarDecl* param = params[i];
+    bool is_indep =
+        m_DiffReq.DVI.size() > independentVarIndex &&
+        m_DiffReq.DVI[independentVarIndex].param == m_DiffReq->getParamDecl(i);
+    if (!utils::IsDifferentiableType(param->getType())) {
+      if (is_indep)
+        ++independentVarIndex;
+      continue;
+    }
     bool is_array =
         utils::isArrayOrPointerType(m_DiffReq->getParamDecl(i)->getType());
-    ParmVarDecl* param = params[i];
     QualType dParamType = clad::utils::GetValueType(param->getType());
     // Desugaring the type is necessary to pass it to other templates
     dParamType = dParamType.getDesugaredType(m_Context);
     Expr* dVectorParam = nullptr;
-    if (m_DiffReq.DVI.size() > independentVarIndex &&
-        m_DiffReq.DVI[independentVarIndex].param ==
-            m_DiffReq->getParamDecl(i)) {
+    if (is_indep) {
       Expr* offsetExpr = offsetTracker.buildOffset();
 
       if (is_array) {
