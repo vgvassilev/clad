@@ -103,6 +103,202 @@ double loopReturnAndContinue(double x) {
 // CHECK-LABEL: void loopReturnAndContinue_grad(double x, double *_d_x) {
 // CHECK: clad::tape<unsigned {{int|long|long long}}>
 
+double loopSwitchReturn(double x, int mode) {
+  double s = 1;
+  for (int i = 0; i < 3; ++i) {
+    s *= x;
+    if (i == 2)
+      break;
+    switch (i + mode) {
+    case 1:
+      return s * x;
+    default:
+      s += x;
+      break;
+    }
+    s *= x;
+  }
+  return s;
+}
+
+// CHECK-LABEL: void loopSwitchReturn_grad_0(double x, int mode, double *_d_x) {
+// CHECK-NEXT:    int _d_mode = 0;
+// CHECK-NEXT:    int _returnedAt0 = 2;
+// CHECK-NEXT:    int _d_i = 0;
+// CHECK-NEXT:    int i = 0;
+// CHECK-NEXT:    clad::tape<double> _t1 = {};
+// CHECK-NEXT:    clad::tape<bool> _cond0 = {};
+// CHECK-NEXT:    clad::tape<unsigned {{int|long|long long}}> _t2 = {};
+// CHECK-NEXT:    clad::tape<int> _cond1 = {};
+// CHECK-NEXT:    clad::tape<double> _t3 = {};
+// CHECK-NEXT:    double _d_s = 0.;
+// CHECK-NEXT:    double s = 1;
+// CHECK-NEXT:    unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:    clad::forward_sweep([&] {
+// CHECK-NEXT:        for (i = 0; i < 3; ++i) {
+// CHECK-NEXT:            _t0++;
+// CHECK-NEXT:            clad::push(_t1, s);
+// CHECK-NEXT:            s *= x;
+// CHECK-NEXT:            {
+// CHECK-NEXT:                clad::push(_cond0, i == 2);
+// CHECK-NEXT:                if (clad::back(_cond0)) {
+// CHECK-NEXT:                    clad::push(_t2, {{1U|1UL|1ULL}});
+// CHECK-NEXT:                    break;
+// CHECK-NEXT:                }
+// CHECK-NEXT:            }
+// CHECK-NEXT:            {
+// CHECK-NEXT:                clad::push(_cond1, i + mode);
+// CHECK-NEXT:                switch (clad::back(_cond1)) {
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                      case 1:
+// CHECK-NEXT:                        clad::push(_t2, {{2U|2UL|2ULL}});
+// CHECK-NEXT:                        _returnedAt0 = 1;
+// CHECK-NEXT:                        return;
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                      default:
+// CHECK-NEXT:                        s += x;
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                        break;
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                }
+// CHECK-NEXT:            }
+// CHECK-NEXT:            clad::push(_t3, s);
+// CHECK-NEXT:            s *= x;
+// CHECK-NEXT:            clad::push(_t2, {{3U|3UL|3ULL}});
+// CHECK-NEXT:        }
+// CHECK-NEXT:        _d_s += 1;
+// CHECK-NEXT:    });
+// CHECK-NEXT:    for (unsigned {{int|long|long long}} _numRevIterations0 = _t0; _t0; _t0--)
+// CHECK-NEXT:        switch (clad::pop(_t2)) {
+// CHECK-NEXT:          case {{3U|3UL|3ULL}}:
+// CHECK-NEXT:            ;
+// CHECK-NEXT:            if (1 < _returnedAt0)
+// CHECK-NEXT:                if (!clad::back(_cond0)) {
+// CHECK-NEXT:                    s = clad::pop(_t3);
+// CHECK-NEXT:                    double _r_d1 = _d_s;
+// CHECK-NEXT:                    _d_s = 0.;
+// CHECK-NEXT:                    _d_s += _r_d1 * x;
+// CHECK-NEXT:                    *_d_x += s * _r_d1;
+// CHECK-NEXT:                }
+// CHECK-NEXT:            if (!clad::back(_cond0)) {
+// CHECK-NEXT:              case {{2U|2UL|2ULL}}:
+// CHECK-NEXT:                ;
+// CHECK-NEXT:                switch (clad::back(_cond1)) {
+// CHECK-NEXT:                  default:
+// CHECK-NEXT:                    ;
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                        *_d_x += _d_s;
+// CHECK-NEXT:                        if (clad::back(_cond1) != 1)
+// CHECK-NEXT:                            break;
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                        {
+// CHECK-NEXT:                          case 1:
+// CHECK-NEXT:                            ;
+// CHECK-NEXT:                            {
+// CHECK-NEXT:                                _d_s += 1 * x;
+// CHECK-NEXT:                                *_d_x += s * 1;
+// CHECK-NEXT:                            }
+// CHECK-NEXT:                            _returnedAt0 = 2;
+// CHECK-NEXT:                        }
+// CHECK-NEXT:                        if (1 == clad::back(_cond1))
+// CHECK-NEXT:                            break;
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                }
+// CHECK-NEXT:                clad::pop(_cond1);
+// CHECK-NEXT:            }
+// CHECK-NEXT:            {
+// CHECK-NEXT:                if (clad::back(_cond0))
+// CHECK-NEXT:                  case {{1U|1UL|1ULL}}:
+// CHECK-NEXT:                    ;
+// CHECK-NEXT:                clad::pop(_cond0);
+// CHECK-NEXT:            }
+// CHECK-NEXT:            {
+// CHECK-NEXT:                s = clad::pop(_t1);
+// CHECK-NEXT:                double _r_d0 = _d_s;
+// CHECK-NEXT:                _d_s = 0.;
+// CHECK-NEXT:                _d_s += _r_d0 * x;
+// CHECK-NEXT:                *_d_x += s * _r_d0;
+// CHECK-NEXT:            }
+// CHECK-NEXT:        }
+// CHECK-NEXT: }
+
+double nestedLoopSwitchReturn(double x, int mode) {
+  double s = 1;
+  for (int i = 0; i < 3; ++i) {
+    s *= x;
+    if (i == 2)
+      break;
+    for (int j = 0; j < 3; ++j) {
+      if (j == 2)
+        break;
+      [[likely]] switch (i + j + mode) {
+      case 1:
+        return s * x;
+      default:
+        s += x;
+        break;
+      }
+      s *= x;
+    }
+    s += x;
+  }
+  return s;
+}
+
+// CHECK-LABEL: void nestedLoopSwitchReturn_grad_0(double x, int mode, double *_d_x) {
+// CHECK: switch (clad::pop(_t2)) {
+// CHECK: case {{2U|2UL|2ULL}}:
+// CHECK-NEXT: ;
+// CHECK-NEXT: for (unsigned {{int|long|long long}} _numRevIterations0 = clad::back(_t3); clad::back(_t3); clad::back(_t3)--)
+// CHECK-NEXT: switch (clad::pop(_t4)) {
+
+double nestedSwitchTwoReturns(double x, int mode) {
+  double s = 1;
+  for (int i = 0; i < 3; ++i) {
+    s *= x;
+    if (i == 2)
+      break;
+    switch (i + mode) {
+    case 1:
+      switch (mode) {
+      case 0:
+        return s * x;
+      case 1:
+        return s + x;
+      default:
+        break;
+      }
+      break;
+    default:
+      s += x;
+      break;
+    }
+    s *= x;
+  }
+  return s;
+}
+
+double pointerAfterSwitchReturn(double x, int mode) {
+  double a[] = {x, x * x};
+  double s = 0;
+  for (int i = 0; i < 3; ++i) {
+    if (i == 2)
+      break;
+    switch (i + mode) {
+    case 1:
+      return s + x;
+    default:
+      break;
+    }
+    double* q = a + i;
+    s += *q * x;
+  }
+  return s;
+}
+
 // Two early exits: statements after both ifs run only when neither fired.
 double twoEarlyThenMore(double x, double y) {
   double s = 0;
@@ -390,6 +586,40 @@ int main() {
   INIT_GRADIENT(loopReturnAndContinue);
   // i = 1, 3, 5 add x; i > 5 returns. d = {3}.
   TEST_GRADIENT(loopReturnAndContinue, /*numOfDerivativeArgs=*/1, 1, &dx); // CHECK-EXEC: {3.00}
+
+  INIT_GRADIENT(loopSwitchReturn, "x");
+  dx = 0;
+  TEST_GRADIENT(loopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 0, &dx); // CHECK-EXEC: {64.00}
+  dx = 0;
+  TEST_GRADIENT(loopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 1, &dx); // CHECK-EXEC: {4.00}
+  dx = 0;
+  TEST_GRADIENT(loopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 2, &dx); // CHECK-EXEC: {172.00}
+
+  INIT_GRADIENT(nestedLoopSwitchReturn, "x");
+  dx = 0;
+  TEST_GRADIENT(nestedLoopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 0, &dx); // CHECK-EXEC: {24.00}
+  dx = 0;
+  TEST_GRADIENT(nestedLoopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 1, &dx); // CHECK-EXEC: {4.00}
+  dx = 0;
+  TEST_GRADIENT(nestedLoopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, -1, &dx); // CHECK-EXEC: {508.00}
+  dx = 0;
+  TEST_GRADIENT(nestedLoopSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 2, &dx); // CHECK-EXEC: {1216.00}
+
+  INIT_GRADIENT(nestedSwitchTwoReturns, "x");
+  dx = 0;
+  TEST_GRADIENT(nestedSwitchTwoReturns, /*numOfDerivativeArgs=*/1, 2, 0, &dx); // CHECK-EXEC: {64.00}
+  dx = 0;
+  TEST_GRADIENT(nestedSwitchTwoReturns, /*numOfDerivativeArgs=*/1, 2, 1, &dx); // CHECK-EXEC: {2.00}
+  dx = 0;
+  TEST_GRADIENT(nestedSwitchTwoReturns, /*numOfDerivativeArgs=*/1, 2, 2, &dx); // CHECK-EXEC: {172.00}
+
+  INIT_GRADIENT(pointerAfterSwitchReturn, "x");
+  dx = 0;
+  TEST_GRADIENT(pointerAfterSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 0, &dx); // CHECK-EXEC: {5.00}
+  dx = 0;
+  TEST_GRADIENT(pointerAfterSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 1, &dx); // CHECK-EXEC: {1.00}
+  dx = 0;
+  TEST_GRADIENT(pointerAfterSwitchReturn, /*numOfDerivativeArgs=*/1, 2, 2, &dx); // CHECK-EXEC: {16.00}
 
   dx = dy = 0;
   INIT_GRADIENT(twoEarlyThenMore);

@@ -806,14 +806,14 @@ namespace clad {
     /// increment statement, if any.
     ///\param[in] isForLoop should be true if we are differentiating a `for`
     /// loop body; otherwise false.
-    ///\param[in] loopLoc the location of the loop being differentiated.
+    ///\param[in] LoopStmt the loop being differentiated.
     ///\returns {forward pass statements, reverse pass statements} for the loop
     /// body.
-    StmtDiff DifferentiateLoopBody(
-        const clang::Stmt* body, LoopCounter& loopCounter,
-        clang::Stmt* condVarDifff = nullptr,
-        clang::Stmt* forLoopIncDiff = nullptr, bool isForLoop = false,
-        clang::SourceLocation loopLoc = clang::SourceLocation());
+    StmtDiff DifferentiateLoopBody(const clang::Stmt* body,
+                                   LoopCounter& loopCounter,
+                                   clang::Stmt* condVarDifff,
+                                   clang::Stmt* forLoopIncDiff, bool isForLoop,
+                                   const clang::Stmt* LoopStmt);
 
     StmtDiff DifferentiateCanonicalLoop(const clang::ForStmt* S);
 
@@ -831,7 +831,7 @@ namespace clad {
     /// Loop usage:
     ///
     /// ```cpp
-    /// auto activeBreakContStmtHandler = PushBreakContStmtHandler();
+    /// auto activeBreakContStmtHandler = PushBreakContStmtHandler(LoopStmt);
     /// activeBreakContHandler->BeginCFSwitchStmtScope();
     /// ....
     /// Differentiate loop body, and save results in StmtDiff BodyDiff
@@ -851,7 +851,7 @@ namespace clad {
       /// statement was hit in which iteration.
       /// \note `m_ControlFlowTape` is only initialized if the body contains
       /// `continue` or `break` statement.
-      std::unique_ptr<CladTapeResult> m_ControlFlowTape;
+      std::unique_ptr<CladTapeResult> m_ControlFlowTape{};
 
       /// Each `break` and `continue` statement is assigned a unique number,
       /// starting from 1, that is used as the case label corresponding to that `break`/`continue`
@@ -883,8 +883,15 @@ namespace clad {
       /// The body of the loop this handles, or null for a switch.
       const clang::Stmt* m_LoopBody = nullptr;
 
-      BreakContStmtHandler(ReverseModeVisitor& RMV, bool forSwitchStmt = false)
-          : m_RMV(RMV), m_IsInvokedBySwitchStmt(forSwitchStmt) {}
+      /// The source construct whose reverse sweep follows an enclosing loop's
+      /// deferred return entry.
+      const clang::Stmt* m_ControlStmt;
+
+      BreakContStmtHandler(ReverseModeVisitor& RMV,
+                           const clang::Stmt* ControlStmt)
+          : m_RMV(RMV),
+            m_IsInvokedBySwitchStmt(llvm::isa<clang::SwitchStmt>(ControlStmt)),
+            m_ControlStmt(ControlStmt) {}
 
       /// Begins control flow switch statement scope.
       /// Control flow switch statement is used to refer to the
@@ -917,12 +924,16 @@ namespace clad {
     };
     // Keeps track of active control flow switch statements.
     llvm::SmallVector<BreakContStmtHandler, 4> m_BreakContStmtHandlers;
+    // Return entries for an enclosing loop, keyed by the nested statement they
+    // must precede in the reverse sweep.
+    llvm::DenseMap<const clang::Stmt*, Stmts> m_EnclosingLoopCases;
 
     BreakContStmtHandler* GetActiveBreakContStmtHandler() {
       return &m_BreakContStmtHandlers.back();
     }
-    BreakContStmtHandler* PushBreakContStmtHandler(bool forSwitchStmt = false) {
-      m_BreakContStmtHandlers.emplace_back(*this, forSwitchStmt);
+    BreakContStmtHandler*
+    PushBreakContStmtHandler(const clang::Stmt* ControlStmt) {
+      m_BreakContStmtHandlers.emplace_back(*this, ControlStmt);
       return &m_BreakContStmtHandlers.back();
     }
     void PopBreakContStmtHandler() {
