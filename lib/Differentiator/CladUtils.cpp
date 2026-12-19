@@ -2207,8 +2207,11 @@ namespace clad {
           // will be a clad array.
           resType = GetCladArrayOfType(S, valueType);
 
-          // Add const qualifier if the parameter is const.
-          if (Type.getNonReferenceType().isConstQualified())
+          // Add const qualifier if the parameter is const (only in
+          // vector_pushforward mode, where the derivative parameter is an input
+          // rather than an output buffer populated by the Jacobian).
+          if (Mode == DiffMode::vector_pushforward &&
+              Type.getNonReferenceType().isConstQualified())
             resType.addConst();
 
           // Add reference qualifier if the parameter is a reference.
