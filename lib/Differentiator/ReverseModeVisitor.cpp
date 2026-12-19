@@ -1232,8 +1232,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
   StmtDiff ReverseModeVisitor::VisitConditionalOperator(
       const clang::ConditionalOperator* CO) {
-    StmtDiff condDiff = Visit(CO->getCond());
     beginBlock(direction::reverse);
+    // The reverse of the condition, such as the pop of a stored &&, runs
+    // after the reverse of the branches that read its value, in its own
+    // order, as in VisitIfStmt.
+    beginBlock(direction::reverse);
+    StmtDiff condDiff = Visit(CO->getCond());
+    CompoundStmt* condRev = endBlock(direction::reverse);
+    if (!condRev->body_empty()) {
+      std::reverse(condRev->body_begin(), condRev->body_end());
+      addToCurrentBlock(condRev, direction::reverse);
+    }
     addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass. Store it as bool -- a conditional operator's
@@ -4531,7 +4540,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                         direction::reverse);
       auto* condDiffStored = IfStmtDiff.getRevSweepAsExpr();
       // condVarRef is also used in assignExpr above; clone here so they differ.
-      return BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef));
+      // The reverse sweep restores condVar, and a loop assigns it again in
+      // each iteration, so the value read back has to be stored.
+      return GlobalStoreAndRef(
+          BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef)),
+          m_Context.BoolTy, "_cond", /*force=*/true);
     } else if (opCode == BO_Rem) {
       return BuildOp(opCode, Visit(L).getExpr(), Visit(R).getExpr());
     } else {
@@ -5534,7 +5547,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                                               bool force, bool zeroInit) {
     assert(E && "must be provided, otherwise use DelayedGlobalStoreAndRef");
     assert(!isa<ArrayType>(Type) && "Array types cannot be stored.");
-    if (!force && !UsefulToStoreGlobal(E))
+    if (!force &&
+        (!UsefulToStoreGlobal(E) || m_StoredRefs.count(E->IgnoreParens())))
       return E;
     bool isValueAndAdjoint =
         Type->getAsCXXRecordDecl() &&
@@ -5554,7 +5568,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       addToCurrentBlock(CladTape.Push, direction::forward);
       addToCurrentBlock(CladTape.Pop, direction::reverse);
 
-      return CladTape.Last();
+      Expr* Last = CladTape.Last();
+      m_StoredRefs.insert(Last);
+      return Last;
     }
 
     VarDecl* VD = BuildGlobalVarDecl(Type, prefix);
@@ -5590,6 +5606,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       addToCurrentBlock(Set, direction::forward);
     }
 
+    m_StoredRefs.insert(Ref);
     return Ref;
   }
 

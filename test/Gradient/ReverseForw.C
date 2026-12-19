@@ -137,14 +137,16 @@ void scale(double* C, double alpha, double beta) {
 //CHECK-NEXT:     _d_cond0 = 0.;
 //CHECK-NEXT:     bool _cond1;
 //CHECK-NEXT:     bool _cond2;
+//CHECK-NEXT:     bool _cond3;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         {
 //CHECK-NEXT:             _cond1 = beta != 0.;
 //CHECK-NEXT:             if (_cond1)
 //CHECK-NEXT:                 _cond0 = C != nullptr;
 //CHECK-NEXT:         }
-//CHECK-NEXT:         _cond2 = alpha != 0. || (_cond1 && _cond0);
-//CHECK-NEXT:         if (_cond2) {
+//CHECK-NEXT:         _cond2 = _cond1 && _cond0;
+//CHECK-NEXT:         _cond3 = alpha != 0. || _cond2;
+//CHECK-NEXT:         if (_cond3) {
 //CHECK-NEXT:             _tracker0.store(C[0]);
 //CHECK-NEXT:             C[0] *= alpha * beta;
 //CHECK-NEXT:         }
