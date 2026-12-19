@@ -311,6 +311,39 @@ double fnVec7(double x, double y) {
 // CHECK-NEXT:          return _d_res + _t4.pushforward + _t5.pushforward - _t7.pushforward + _t8.pushforward + _t9.pushforward + _t10.pushforward - _t12.pushforward;
 // CHECK-NEXT:      }
 
+double fnVec8(double x) {
+  std::vector<double> v{x, x * x, 3};
+  double res = 0;
+  for (double e : v) {
+    res += e * x;
+  }
+  return res;
+} // = x^2 + x^3 + 3x
+
+// The element is read again on every iteration.
+// CHECK:      double fnVec8_darg0(double x) {
+// CHECK-NEXT:          double _d_x = 1;
+// CHECK-NEXT:          std::vector<double> _d_v{{.*}}_d_x, _d_x * x + x * _d_x, 0{{.*}};
+// CHECK-NEXT:          std::vector<double> v{{.*}}x, x * x, 3{{.*}};
+// CHECK-NEXT:          double _d_res = 0;
+// CHECK-NEXT:          double res = 0;
+// CHECK-NEXT:          std::vector<double> &_d___range1 = _d_v;
+// CHECK-NEXT:          std::vector<double> &__range1 = v;
+// CHECK-NEXT:          {{.*}}ValueAndPushforward<{{.*}}> _t0 = {{.*}}begin_pushforward(&__range1, &_d___range1);
+// CHECK-NEXT:          {{.*}} _d___begin1 = _t0.pushforward;
+// CHECK-NEXT:          {{.*}} __begin1 = _t0.value;
+// CHECK-NEXT:          {{.*}}ValueAndPushforward<{{.*}}> _t1 = {{.*}}end_pushforward(&__range1, &_d___range1);
+// CHECK-NEXT:          {{.*}} __end1 = _t1.value;
+// CHECK-NEXT:          for (; __begin1 != __end1; ++{{ ?}}_d___begin1 , ++{{ ?}}__begin1) {
+// CHECK-NEXT:              {{.*}}ValueAndPushforward<{{.*}}> _t2 = {{.*}}operator_star_pushforward(&__begin1, &_d___begin1);
+// CHECK-NEXT:              double _d_e = _t2.pushforward;
+// CHECK-NEXT:              double e = _t2.value;
+// CHECK-NEXT:              _d_res += _d_e * x + e * _d_x;
+// CHECK-NEXT:              res += e * x;
+// CHECK-NEXT:          }
+// CHECK-NEXT:          return _d_res;
+// CHECK-NEXT:      }
+
 double fnArr1(double x) {
   std::array<double, 3> a;
   a.fill(x);
@@ -377,6 +410,38 @@ double fnArr2(double x) {
 //CHECK-NEXT:         return (_t0.pushforward * _t3 + _t2 * _t1.pushforward) * _t6 + _t5 * _t4.pushforward;
 //CHECK-NEXT:     }
 
+double fnArr3(double x) {
+  std::array<double, 3> a{x, x * x, 3};
+  double res = 0;
+  for (const double& e : a) {
+    res += e * x;
+  }
+  return res;
+} // = x^2 + x^3 + 3x
+
+// The begin() and end() calls come after the declaration of __range1.
+//CHECK:     double fnArr3_darg0(double x) {
+//CHECK-NEXT:         double _d_x = 1;
+//CHECK-NEXT:         std::array<double, 3> _d_a{{[{][{]_d_x, _d_x \* x \+ x \* _d_x, 0[}][}]}};
+//CHECK-NEXT:         std::array<double, 3> a{{[{][{]x, x \* x, 3[}][}]}};
+//CHECK-NEXT:         double _d_res = 0;
+//CHECK-NEXT:         double res = 0;
+//CHECK-NEXT:         std::array<double, 3> &_d___range1 = _d_a;
+//CHECK-NEXT:         std::array<double, 3> &__range1 = a;
+//CHECK-NEXT:         {{.*}}ValueAndPushforward<{{.*}}> _t0 = {{.*}}begin_pushforward(&__range1, &_d___range1);
+//CHECK-NEXT:         {{.*}} _d___begin1 = _t0.pushforward;
+//CHECK-NEXT:         {{.*}} __begin1 = _t0.value;
+//CHECK-NEXT:         {{.*}}ValueAndPushforward<{{.*}}> _t1 = {{.*}}end_pushforward(&__range1, &_d___range1);
+//CHECK-NEXT:         {{.*}} __end1 = _t1.value;
+//CHECK-NEXT:         for (; __begin1 != __end1; ++_d___begin1 , ++__begin1) {
+//CHECK-NEXT:             const double &_d_e = *_d___begin1;
+//CHECK-NEXT:             const double &e = *__begin1;
+//CHECK-NEXT:             _d_res += _d_e * x + e * _d_x;
+//CHECK-NEXT:             res += e * x;
+//CHECK-NEXT:         }
+//CHECK-NEXT:         return _d_res;
+//CHECK-NEXT:     }
+
 auto pack(double x) {
     return std::make_tuple(x, 2*x, 3*x);
 }
@@ -413,8 +478,10 @@ int main() {
     INIT_DIFFERENTIATE(fnVec5, "x");
     INIT_DIFFERENTIATE(fnVec6, "x");
     INIT_DIFFERENTIATE(fnVec7, "x");
+    INIT_DIFFERENTIATE(fnVec8, "x");
     INIT_DIFFERENTIATE(fnArr1, "x");
     INIT_DIFFERENTIATE(fnArr2, "x");
+    INIT_DIFFERENTIATE(fnArr3, "x");
     INIT_DIFFERENTIATE(fnTuple1, "x");
 
     TEST_DIFFERENTIATE(fnVec1, 3, 5); // CHECK-EXEC: {10.00}
@@ -424,7 +491,9 @@ int main() {
     TEST_DIFFERENTIATE(fnVec5, 3, 4); // CHECK-EXEC: {11.00}
     TEST_DIFFERENTIATE(fnVec6, 3, 4); // CHECK-EXEC: {10.00}
     TEST_DIFFERENTIATE(fnVec7, 3, 4); // CHECK-EXEC: {3.00}
+    TEST_DIFFERENTIATE(fnVec8, 3); // CHECK-EXEC: {36.00}
     TEST_DIFFERENTIATE(fnArr1, 3); // CHECK-EXEC: {3.00}
     TEST_DIFFERENTIATE(fnArr2, 3); // CHECK-EXEC: {108.00}
+    TEST_DIFFERENTIATE(fnArr3, 3); // CHECK-EXEC: {36.00}
     TEST_DIFFERENTIATE(fnTuple1, 3, 4); // CHECK-EXEC: {2.00}
 }
