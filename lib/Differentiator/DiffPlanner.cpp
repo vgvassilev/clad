@@ -2996,15 +2996,26 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       forwPassRequest.EnableLoopAnalysis = request.EnableLoopAnalysis;
     }
 
+    bool needsReverseForwBody = false;
     if (hasNoMemoryInputForPointerOrRefReturn) {
       const auto* calledMethod = dyn_cast<CXXMethodDecl>(FD);
       bool isRefReturningInstanceCall =
           request.Mode == DiffMode::pullback && calledMethod &&
           calledMethod->isInstance() &&
           utils::isNonConstReferenceType(request->getReturnType());
+      bool isPtrReturningInstanceCall =
+          request.Mode == DiffMode::pullback && calledMethod &&
+          calledMethod->isInstance() &&
+          request->getReturnType()->isPointerType();
       bool hasCustomReverseForw = false;
-      if (isRefReturningInstanceCall)
+      if (isRefReturningInstanceCall || isPtrReturningInstanceCall)
         hasCustomReverseForw = LookupCustomDerivativeDecl(forwPassRequest);
+
+      // A pointer-returning const method still gets a reverse_forw via
+      // returnsAdjoint(), so traverse its body to schedule nested callees while
+      // keeping it nonDiff for pullback generation.
+      needsReverseForwBody = !nonDiff && isPtrReturningInstanceCall &&
+                             !hasCustomPullback && !hasCustomReverseForw;
 
       // A reverse_forw still needs a matching pullback. Preserve the existing
       // forward-only contract only when a custom reverse_forw has no custom
@@ -3023,7 +3034,8 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // and would fail on callees clad cannot differentiate but Enzyme can. The
     // request itself is still scheduled below.
     if (!request.use_enzyme &&
-        (!(hasCustomPullback || nonDiff) || requestTBR)) {
+        (!(hasCustomPullback || nonDiff) || requestTBR ||
+         needsReverseForwBody)) {
       clang::CFG::BuildOptions Options;
       std::unique_ptr<AnalysisDeclContext> AnalysisDC =
           std::make_unique<AnalysisDeclContext>(
@@ -3058,8 +3070,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
       //  Recurse into call graph. With a custom derivative the body is walked
       // for TBR alone and never differentiated.
-      llvm::SaveAndRestore<bool> SavedReplaced(m_BodyIsReplaced,
-                                               hasCustomPullback || nonDiff);
+      llvm::SaveAndRestore<bool> SavedReplaced(
+          m_BodyIsReplaced,
+          hasCustomPullback || (nonDiff && !needsReverseForwBody));
       TraverseFunctionDeclOnce(request);
 
       if (requestTBR) {
