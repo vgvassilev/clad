@@ -100,7 +100,7 @@ struct SumOfCubesArr {
 // The pullback of the free function's pushforward bounds the CHECK-NOT
 // above; it calls cube_pushforward on both parameters, as it serves every
 // direction.
-// CHECK: void sumOfCubes_pushforward_pullback(const double x, const double y, const double _d_x, const double _d_y, clad::ValueAndPushforward<double, double> _d_y0, double *_d_x0, double *_d_y1) {
+// CHECK: void sumOfCubes_pushforward_pullback(const double x, const double y, const double _d_x, const double _d_y, clad::ValueAndPushforward<double, double> _d_y0, double *_d_x0, double *_d_y1, clad::no_adjoint, clad::no_adjoint) {
 
 // A free function's hessian is assembled from hessian-vector products, whose
 // direction is a run-time argument, so there is nothing to fold there. The
@@ -112,10 +112,10 @@ struct SumOfCubesArr {
 // CHECK-NEXT:     double _d_x(0.);
 // CHECK-NEXT:     double _d_y0(0.);
 // CHECK-NEXT:     _d_x = 1.;
-// CHECK-NEXT:     sumOfCubes_pushforward_pullback(x, y, _d_x, _d_y0, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}});
+// CHECK-NEXT:     sumOfCubes_pushforward_pullback(x, y, _d_x, _d_y0, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}}, clad::no_adjoint(), clad::no_adjoint());
 // CHECK-NEXT:     _d_x = 0.;
 // CHECK-NEXT:     _d_y0 = 1.;
-// CHECK-NEXT:     sumOfCubes_pushforward_pullback(x, y, _d_x, _d_y0, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}});
+// CHECK-NEXT:     sumOfCubes_pushforward_pullback(x, y, _d_x, _d_y0, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}}, clad::no_adjoint(), clad::no_adjoint());
 // CHECK-NEXT:     _d_y0 = 0.;
 // CHECK-NEXT: }
 

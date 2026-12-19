@@ -551,8 +551,8 @@ void matmul_forward_pullback(float* out, const float* inp, const float* weight,
 }
 void encoder_forward_pullback(float* out, const int* inp, float* wte,
                               float* wpe, int B, int T, int C, float* dout,
-                              float* dwte, float* dwpe, int* dB, int* dT,
-                              int* dC) {
+                              clad::no_adjoint, float* dwte, float* dwpe,
+                              int* dB, int* dT, int* dC) {
   encoder_backward(dwte, dwpe, dout, inp, B, T, C);
 }
 void layernorm_forward_pullback(float* out, float* mean, float* rstd,
@@ -583,8 +583,9 @@ void softmax_forward_pullback(float* probs, float* logits, int B, int T, int V,
 }
 void crossentropy_forward_pullback(float* losses, float* probs,
                                    const int* targets, int B, int T, int Vp,
-                                   float* dlosses, float* dprobs, int* dB,
-                                   int* dT, int* dVp) {
+                                   float* dlosses, float* dprobs,
+                                   clad::no_adjoint, int* dB, int* dT,
+                                   int* dVp) {
   crossentropy_backward(dprobs, dlosses, probs, targets, B, T, Vp);
 }
 void gelu_forward_pullback(float* out, const float* inp, int N, float* dout,

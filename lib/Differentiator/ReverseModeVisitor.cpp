@@ -3120,6 +3120,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       for (Expr* arg : CallArgDx)
         if (arg)
           pullbackCallArgs.push_back(arg);
+        else if (asGrad && !isLambdaCallOperator(FD))
+          pullbackCallArgs.push_back(utils::BuildDefaultConstructExpr(
+              m_Sema, utils::GetNoAdjointType(m_Sema)));
 
       // Thread the reverse_forw's pullback_state into the pullback as its
       // trailing by-value argument. The carrier is filled in the forward sweep
@@ -3158,20 +3161,24 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
               m_DiffReq.Function);
       if (!m_DiffReq.CallContext || hasDynamicNonDiffParams || unplannedBody ||
           FD->getNameAsString() == "cudaMemcpy") {
-        pullbackFD = nullptr;
-        // Try to find it in builtin derivatives.
-        std::string customPullback = pullbackRequest.ComputeDerivativeName();
-        llvm::SmallVector<Expr*, 16> taggedArgs =
-            withTemplateTags(pullbackCallArgs);
-        OverloadedDerivedFn =
-            m_Builder.BuildCallToCustomDerivativeOrNumericalDiff(
-                customPullback, taggedArgs, getCurrentScope(), CE,
-                /*forCustomDerv=*/true, /*namespaceShouldExist=*/true,
-                CUDAExecConfig);
-        if (auto* foundCE = cast_or_null<CallExpr>(OverloadedDerivedFn))
-          pullbackFD = foundCE->getDirectCallee();
+        // Use the overload planned for this subset, including user overrides.
+        pullbackFD = hasDynamicNonDiffParams
+                         ? FindDerivedFunction(pullbackRequest)
+                         : nullptr;
+        if (!pullbackFD) {
+          std::string customPullback = pullbackRequest.ComputeDerivativeName();
+          llvm::SmallVector<Expr*, 16> taggedArgs =
+              withTemplateTags(pullbackCallArgs);
+          OverloadedDerivedFn =
+              m_Builder.BuildCallToCustomDerivativeOrNumericalDiff(
+                  customPullback, taggedArgs, getCurrentScope(), CE,
+                  /*forCustomDerv=*/true, /*namespaceShouldExist=*/true,
+                  CUDAExecConfig);
+          if (auto* foundCE = cast_or_null<CallExpr>(OverloadedDerivedFn))
+            pullbackFD = foundCE->getDirectCallee();
+        }
 
-        // A user's pullback takes every parameter: hand it a zero adjoint for
+        // For a full custom pullback, supply a zero adjoint for
         // an argument passed by reference that has none.
         if (!pullbackFD && hasDynamicNonDiffParams && asGrad) {
           llvm::SmallVector<Expr*, 16> fullArgs;
@@ -3235,8 +3242,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           }
         }
 
-        // Else the planner planned it.
-        if (!pullbackFD)
+        if (!pullbackFD && !hasDynamicNonDiffParams)
           pullbackFD = FindDerivedFunction(pullbackRequest);
       }
 
@@ -7182,6 +7188,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     const auto* FnType = cast<FunctionProtoType>(m_Derivative->getType());
     if (LE)
       FnType = cast<FunctionProtoType>(GetLambdaDerivativeType(LE));
+    // Each lambda has one local pullback. GetLambdaDerivativeType includes
+    // all parameter adjoints, so there are no subset overloads to collide.
+    const bool useNoAdjoint = !LE && m_DiffReq.Mode == DiffMode::pullback;
 
     // The derivative's type starts with its template tags, which are added
     // to params last.
@@ -7190,7 +7199,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
          i < s - HasThis - HasRet; ++i) {
       const ParmVarDecl* oPVD = FD->getParamDecl(i);
 
-      if (clad::utils::hasNonDifferentiableAttribute(oPVD))
+      bool nonDiff = clad::utils::hasNonDifferentiableAttribute(oPVD);
+      if (nonDiff && !useNoAdjoint)
         continue;
       // FIXME: We can't use std::find(DVI.begin(), DVI.end()) because the
       // operator== considers params and intervals as different entities and
@@ -7206,7 +7216,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
       const ParmVarDecl* PVD = params[i];
       if (!LE && !IsSelected) {
-        m_NonIndepParams.push_back(PVD);
+        if (!nonDiff)
+          m_NonIndepParams.push_back(PVD);
+        if (useNoAdjoint)
+          params.push_back(utils::BuildParmVarDecl(
+              m_Sema, m_Derivative, /*II=*/nullptr, FnType->getParamType(p++)));
         continue;
       }
       llvm::StringRef Name = PVD->getName();

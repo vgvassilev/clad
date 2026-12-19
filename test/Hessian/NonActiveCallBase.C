@@ -27,7 +27,7 @@ double func(double *p) { return helper(p[0]) * p[1]; }
 
 // CHECK: void helper_pushforward_pullback(double x, double _d_x, clad::ValueAndPushforward<double, double> _d_y, double *_d_x0, double *_d_d_x) {
 // CHECK: Functor _d_base = {};
-// CHECK: operator_call_pushforward_pullback(&gFunc, x, &_d_base, _d_x, _d_t0, &_r0, &_d_d_base, &_r1);
+// CHECK: operator_call_pushforward_pullback(&gFunc, x, &_d_base, _d_x, _d_t0, clad::no_adjoint(), &_r0, &_d_d_base, &_r1);
 
 // The same shape reached through a cast address, as JIT-generated wrappers
 // produce when referring to an object living in the host process.

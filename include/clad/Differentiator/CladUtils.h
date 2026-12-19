@@ -585,6 +585,7 @@ clang::Sema::SemaDiagnosticBuilder diag(
                                                clang::QualType Type);
 
     clang::QualType GetRestoreTrackerType(clang::Sema& S);
+    clang::QualType GetNoAdjointType(clang::Sema& S);
 
     void SetSwitchCaseSubStmt(clang::SwitchCase* SC, clang::Stmt* subStmt);
 
