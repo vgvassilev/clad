@@ -4517,7 +4517,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                              m_Context.DoubleTy, m_Context, /*val=*/0)),
                  m_Globals);
       Expr* condVarRef = BuildDeclRef(condVar);
-      Expr* assignExpr = BuildOp(BO_Assign, condVarRef, Clone(R));
+      // R itself, not a clone: TBR keys what it records on the original nodes,
+      // and a write in R has to find its record.
+      Expr* assignExpr = BuildOp(BO_Assign, condVarRef, R);
       m_Variables.emplace(condVar, AdjointInfo{derivedCondVar});
       auto* IfStmt = clad_compat::IfStmt_Create(
           /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
