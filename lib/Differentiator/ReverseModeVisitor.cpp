@@ -3805,8 +3805,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         }
         if (Expr* add_assign = BuildDiffIncrement(resAdjoint)) {
           Stmts& block = getCurrentBlock(direction::reverse);
-          it = std::begin(block) + insertionPoint;
-          block.insert(it, add_assign);
           QualType retTy = FD->getReturnType();
           bool pullbackTookSeed =
               !(utils::isNonConstReferenceType(retTy) ||
@@ -3825,9 +3823,16 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
               auto* pullbackIt = std::find(std::begin(*pullbackBlock),
                                            std::end(*pullbackBlock),
                                            cast<Stmt>(OverloadedDerivedFn));
-              if (pullbackIt != std::end(*pullbackBlock))
+              if (pullbackIt != std::end(*pullbackBlock)) {
                 pullbackBlock->erase(pullbackIt);
+                OverloadedDerivedFn = nullptr;
+              }
             }
+          }
+          // The pullback already adds the seed to the returned adjoint.
+          if (!OverloadedDerivedFn || !pullbackTookSeed) {
+            it = std::begin(block) + insertionPoint;
+            block.insert(it, add_assign);
           }
         }
         return StmtDiff(resValue, resAdjoint);
