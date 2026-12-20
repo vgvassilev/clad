@@ -1204,9 +1204,8 @@ static const clang::ParsedAttrInfoRegistry::Add<NoopDerivativeAttrInfo>
 #include "ClangBackendPlugin.h"
 
 #define BACKEND_PLUGIN_NAME "CladBackendPlugin"
-// FIXME: Add a proper versioning that's based on CLANG_VERSION_STRING and
-// a similar approach for clad (see Version.cpp and VERSION).
-#define BACKEND_PLUGIN_VERSION "FIXME"
+#define BACKEND_PLUGIN_VERSION                                                 \
+  CLAD_VERSION_STRING " [for clang " CLANG_VERSION_STRING "]"
 extern "C" ::llvm::PassPluginLibraryInfo LLVM_ATTRIBUTE_WEAK
 llvmGetPassPluginInfo() {
   return {LLVM_PLUGIN_API_VERSION, BACKEND_PLUGIN_NAME, BACKEND_PLUGIN_VERSION,
