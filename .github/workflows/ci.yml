@@ -507,7 +507,7 @@ jobs:
     # rather than a second full one.
     - name: Revert functional hunks for the baseline
       if: ${{ runner.os != 'windows' && github.event_name == 'pull_request' }}
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: revert
     # Clad is built twice on a pull request -- once with the functional hunks
@@ -564,12 +564,13 @@ jobs:
         cmake --build . -- -j${{ env.ncpus }}
     - name: Check the touched tests against the baseline
       if: ${{ !cancelled() && runner.os != 'windows' && env.observes_check == '1' }}
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: check
         platform: ${{ matrix.name }}
         build-dir: obj
         rebuild-command: cmake --build obj -- -j${{ env.ncpus }}
+        lit-obj-root-key: clad_obj_root
     - name: Report the compiler cache
       if: ${{ !cancelled() && runner.os != 'windows' }}
       # Reports whether the build succeeded or failed, so a job that broke
@@ -1124,7 +1125,6 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-    - uses: actions/checkout@v7
     - uses: actions/download-artifact@v8
       with:
         pattern: observes-change-*
@@ -1132,7 +1132,7 @@ jobs:
         merge-multiple: false
       continue-on-error: true
     - name: Decide
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: verdict
         verdict-dir: verdicts
