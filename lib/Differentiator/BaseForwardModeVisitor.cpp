@@ -497,6 +497,8 @@ StmtDiff BaseForwardModeVisitor::VisitStmt(const Stmt* S) {
 
 StmtDiff BaseForwardModeVisitor::VisitAttributedStmt(const AttributedStmt* S) {
   const Stmt* SubStmt = utils::SkipLikelihoodHints(S);
+  if (SubStmt == S && utils::IsFallThroughStmt(S))
+    return StmtDiff(Clone(S)); // [[fallthrough]]; has no derivative.
   return SubStmt == S ? VisitStmt(S) : Visit(SubStmt);
 }
 
