@@ -1055,6 +1055,19 @@ namespace clad {
     /// differentiated several calls down, with no parameter of its own to
     /// carry this; set only while that one statement is being visited.
     const clang::VarDecl* m_UnsavedLoopIndex = nullptr;
+
+    /// The condition variable of the `for` or `while` loop being visited, while that
+    /// declaration is differentiated. It runs ahead of the loop body, so the
+    /// loop's `m_LoopBlock` does not exist yet; whatever it must undo is
+    /// reversed together with the condition instead.
+    const clang::VarDecl* m_LoopCondVar = nullptr;
+
+    /// Appends to the forward evaluation of a loop's condition variable
+    /// the statements its declaration needed to run alongside it, so that
+    /// they run on every evaluation of the condition rather than once ahead of
+    /// the loop. The result still has the value of the variable.
+    clang::Expr* JoinCondVarSetup(clang::Expr* Cond, clang::CompoundStmt* Setup,
+                                  const clang::VarDecl* CondVar);
   };
 } // end namespace clad
 
