@@ -1480,6 +1480,13 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         !isa<DecompositionDecl>(VD) && !VD->getType()->isReferenceType() &&
         !VD->getType()->getAsCXXRecordDecl())
       return false;
+   if (EnableUsefulAnalysis && VD->hasLocalStorage() &&
+    !isa<ParmVarDecl>(VD) && !isa<DecompositionDecl>(VD) &&
+    !VD->getType()->isReferenceType() &&
+    !VD->getType()->getAsCXXRecordDecl() &&
+    m_UsefulRunInfo.UsefulDecls.find(VD) ==
+        m_UsefulRunInfo.UsefulDecls.end())
+  return false; 
     if (!EnableVariedAnalysis)
       return true;
     return getVariedDecls().find(VD) != getVariedDecls().end();
