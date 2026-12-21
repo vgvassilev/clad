@@ -99,6 +99,18 @@ void VariedAnalyzer::TraverseAllStmtInsideBlock(const CFGBlock& block) {
   }
 }
 void VariedAnalyzer::AnalyzeCFGBlock(const CFGBlock& block) {
+  // A block whose only predecessor is a non-empty block is reached only from
+  // that block (empty blocks are skipped over below), so it gets all of its
+  // incoming state through m_Prev and is never the target of merge(). When a
+  // loop queues it again, what the previous pass stored in it would shadow the
+  // updated state of its predecessors: a variable it writes would keep reading
+  // as not varied. Start each pass over such a block from an empty VarsData.
+  if (block.pred_size() == 1) {
+    const CFGBlock* pred = *block.pred_begin();
+    if (pred && !pred->empty())
+      getCurBlockVarsData().clear();
+  }
+
   // Visit all the statements inside the block.
   TraverseAllStmtInsideBlock(block);
 
