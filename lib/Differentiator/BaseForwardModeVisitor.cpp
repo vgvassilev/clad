@@ -971,6 +971,27 @@ StmtDiff BaseForwardModeVisitor::VisitInitListExpr(const InitListExpr* ILE) {
   }
 
   Expr* clonedILE = BuildInitList(clonedExprs);
+  // A pointer without a tangent (e.g. a const pointer parameter) derives to no
+  // expression at all. If no element has one, the list has no tangent either,
+  // and neither does what it initializes; uses of that derive to zero. (An
+  // empty list keeps its empty tangent.)
+  if (!derivedExprs.empty() &&
+      llvm::all_of(derivedExprs, [](const Expr* E) { return E == nullptr; }))
+    return StmtDiff(clonedILE, nullptr);
+  // A tangent list with holes would need a null tangent per missing element,
+  // and every read through one a guard; reads are only guarded for pointer
+  // variables, so refuse the mixed case rather than emit a crashing derivative.
+  for (unsigned i = 0, e = ILE->getNumInits(); i < e; i++) {
+    if (!derivedExprs[i] && ILE->getInit(i)->getType()->isPointerType()) {
+      diag(DiagnosticsEngine::Error, ILE->getInit(i)->getBeginLoc(),
+           "forward-mode differentiation of an initializer list that mixes "
+           "pointers with and without a tangent is not supported yet");
+      return {};
+    }
+  }
+  for (unsigned i = 0, e = ILE->getNumInits(); i < e; i++)
+    if (!derivedExprs[i])
+      derivedExprs[i] = getZeroInit(ILE->getInit(i)->getType());
   Expr* derivedILE = BuildInitList(derivedExprs);
   return StmtDiff(clonedILE, derivedILE);
 }
@@ -1000,7 +1021,10 @@ BaseForwardModeVisitor::VisitArraySubscriptExpr(const ArraySubscriptExpr* ASE) {
     return V;
   };
 
-  Expr* zero = getZeroInit(ExprTy);
+  // The tangent of a pointer element that has none is a null pointer, not a
+  // zero of its pointee type; a dereference of it derives to zero below.
+  Expr* zero =
+      getZeroInit(ASE->getType()->isPointerType() ? ASE->getType() : ExprTy);
   ValueDecl* VD = nullptr;
   // Derived variables for member variables are also created when we are
   // differentiating a call operator.
@@ -1999,7 +2023,13 @@ StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
         utils::GetValueType(UnOp->getSubExpr()->getType()->getPointeeType());
     Expr* zero =
         ConstantFolder::synthesizeLiteral(literalTy, m_Context, /*val=*/0);
-    if (Expr* dx = diff.getExpr_dx()) {
+    Expr* dx = diff.getExpr_dx();
+    // A null tangent, e.g. that of a pointer element without one, reads zero.
+    if (dx && (isa<CXXNullPtrLiteralExpr>(dx->IgnoreParenImpCasts()) ||
+               dx->isNullPointerConstant(m_Context,
+                                         Expr::NPC_ValueDependentIsNotNull)))
+      return StmtDiff(op, zero);
+    if (dx) {
       // The guard tests the tangent and reads through it. A tangent that steps
       // a pointer (`_d_q++`) would take that step once per occurrence, so give
       // the two occurrences a single evaluation to share.
@@ -2336,9 +2366,12 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
   // yields a null tangent that later gets dereferenced, or a reference bound
   // to a temporary; leave them without a tangent and let uses derive to zero,
   // as reverse mode does in ReverseModeVisitor::DifferentiateVarDecl.
-  bool isAlias =
-      VDType->isLValueReferenceType() ||
-      (VDType->isPointerType() && VDType->getPointeeType().isConstQualified());
+  // The same goes for an array initialized by a list none of whose elements
+  // has a tangent, e.g. `const double* ptrs[1] = {a};`.
+  bool isAlias = VDType->isLValueReferenceType() ||
+                 (VDType->isPointerType() &&
+                  VDType->getPointeeType().isConstQualified()) ||
+                 (VDType->isArrayType() && init && !initDx);
   if (VDType->isPointerType() && !initDx && !isAlias) {
     // initialize with nullptr.
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
