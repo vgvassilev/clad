@@ -13,10 +13,8 @@ DerivedFnInfo::DerivedFnInfo(const DiffRequest& request,
       m_CUDAGlobalArgsIndexes(request.CUDAGlobalArgsIndexes),
       m_UsesEnzyme(request.use_enzyme),
       m_DeclarationOnly(request.DeclarationOnly),
+      m_AnalysisMask(request.analysisMask()),
       m_FallbacksSeeded(request.FallbacksSeeded) {
-#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
-  m_Enable##Id##Analysis = request.Enable##Id##Analysis;
-#include "clad/Differentiator/Analyses.def"
 #define CLAD_FALLBACK(Id, Opt, Flag, Default, FirstBit, Desc)                  \
   m_Enable##Id##Fallback = request.Enable##Id##Fallback;
 #include "clad/Differentiator/Analyses.def"
@@ -29,15 +27,7 @@ bool DerivedFnInfo::SatisfiesRequest(const DiffRequest& request) const {
         request.CUDAGlobalArgsIndexes == m_CUDAGlobalArgsIndexes))
     return false;
 
-  if (m_DeclarationOnly)
-    return true;
-
-#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
-  if (request.Enable##Id##Analysis != m_Enable##Id##Analysis)                  \
-    return false;
-#include "clad/Differentiator/Analyses.def"
-
-  return true;
+  return m_DeclarationOnly || request.analysisMask() == m_AnalysisMask;
 }
 
 const char* DerivedFnInfo::DisagreeingFallback(const DiffRequest& request,
@@ -64,14 +54,6 @@ bool DerivedFnInfo::RepresentsSameDerivative(const DerivedFnInfo& lhs,
         lhs.m_CUDAGlobalArgsIndexes == rhs.m_CUDAGlobalArgsIndexes))
     return false;
 
-  if (lhs.m_DeclarationOnly)
-    return true;
-
-#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
-  if (lhs.m_Enable##Id##Analysis != rhs.m_Enable##Id##Analysis)                \
-    return false;
-#include "clad/Differentiator/Analyses.def"
-
-  return true;
+  return lhs.m_DeclarationOnly || lhs.m_AnalysisMask == rhs.m_AnalysisMask;
 }
 } // namespace clad

@@ -479,8 +479,9 @@ public:
   /// function, but the user asked for the analyses once, for the whole
   /// differentiation.
   void inheritAnalysesFrom(const DiffRequest& Other) {
+    unsigned Mask = Other.analysisMask();
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
-  Enable##Id##Analysis = Other.Enable##Id##Analysis;
+  Enable##Id##Analysis = Mask & (1U << FirstBit);
 #include "clad/Differentiator/Analyses.def"
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
   Remark##Id##Analysis = Other.Remark##Id##Analysis;
@@ -633,14 +634,9 @@ public:
 #include "clad/Differentiator/Analyses.def"
     return true;
   }
-  /// Whether \p Other runs the same analyses.
-  bool runsSameAnalyses(const DiffRequest& Other) const {
-#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)               \
-  if (Enable##Id##Analysis != Other.Enable##Id##Analysis)                      \
-    return false;
-#include "clad/Differentiator/Analyses.def"
-    return true;
-  }
+  // A callback may disable analyses locally after the caller chose this key.
+  std::optional<unsigned> RequestedAnalyses;
+  unsigned analysisMask() const;
 
   /// Allow comparing DiffRequests.
   bool operator==(const DiffRequest& other) const {
@@ -654,8 +650,9 @@ public:
            CurrentDerivativeOrder == other.CurrentDerivativeOrder &&
            RequestedDerivativeOrder == other.RequestedDerivativeOrder &&
            Args == other.Args && Mode == other.Mode &&
-           runsSameAnalyses(other) && takesSameFallbacks(other) &&
-           DVI == other.DVI && use_enzyme == other.use_enzyme &&
+           analysisMask() == other.analysisMask() &&
+           takesSameFallbacks(other) && DVI == other.DVI &&
+           use_enzyme == other.use_enzyme &&
            DeclarationOnly == other.DeclarationOnly && Global == other.Global &&
            DefersPlanning == other.DefersPlanning &&
            CUDAGlobalArgsIndexes == other.CUDAGlobalArgsIndexes;

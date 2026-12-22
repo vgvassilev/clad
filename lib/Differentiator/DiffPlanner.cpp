@@ -476,6 +476,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // its own. The loop analysis sees what the body writes, as it sees what
     // any statement in a loop writes, and so stays as it was. The function
     // does without the other analyses.
+    m_ParentReq->RequestedAnalyses = m_ParentReq->analysisMask();
     bool TBR = m_ParentReq->EnableTBRAnalysis;
     bool Loop = m_ParentReq->EnableLoopAnalysis;
 #define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
@@ -1601,18 +1602,23 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return analyzer.isVariedE(E);
   }
 
+  unsigned DiffRequest::analysisMask() const {
+    if (RequestedAnalyses)
+      return *RequestedAnalyses;
+    unsigned Mask = 0;
+#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
+    if (Enable##Id##Analysis)                                                  \
+      Mask |= 1U << FirstBit;
+#include "clad/Differentiator/Analyses.def"
+    return Mask;
+  }
+
   std::string DiffRequest::ComputeDerivativeName() const {
     auto withAnalysisSuffix = [this](std::string name) {
       if (!DisambiguateAnalysisName)
         return name;
 
-      unsigned analysisMask = 0;
-#define CLAD_ANALYSIS(Id, Name, Legacy, Default, FirstBit, Desc)             \
-    if (Enable##Id##Analysis)                                                  \
-      analysisMask |= 1U << FirstBit;
-#include "clad/Differentiator/Analyses.def"
-
-      return name + "_analysis_" + std::to_string(analysisMask);
+      return name + "_analysis_" + std::to_string(analysisMask());
     };
 
     if (Mode != DiffMode::forward && Mode != DiffMode::reverse &&
