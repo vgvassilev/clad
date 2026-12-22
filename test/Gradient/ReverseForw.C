@@ -275,6 +275,27 @@ double f6(double x, int flag) {
 //CHECK-NEXT:     *_d_x += _d_r;
 //CHECK-NEXT: }
 
+// The right operand's derivative needs the value before mul2 is undone.
+double f7(double x) {
+  double a = x;
+  return *mul2(&a) * x;
+}
+
+double f8(double x) {
+  double a = x;
+  return *mul2(&a) / x;
+}
+
+double f9(double x) {
+  double a = x;
+  return x * *mul2(&a);
+}
+
+double f10(double x) {
+  double a = x;
+  return (*mul2(&a) + 1) * x;
+}
+
 int main() {
   double dx = 0;
   INIT_GRADIENT(f1);
@@ -301,4 +322,20 @@ int main() {
   TEST_GRADIENT(f6, /*numOfDerivativeArgs=*/1, 1, 1, &dx); // CHECK-EXEC: 3.00
   dx = 0;
   TEST_GRADIENT(f6, /*numOfDerivativeArgs=*/1, 1, 0, &dx); // CHECK-EXEC: 1.00
+
+  dx = 0;
+  INIT_GRADIENT(f7);
+  TEST_GRADIENT(f7, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 8.00
+
+  dx = 0;
+  INIT_GRADIENT(f8);
+  TEST_GRADIENT(f8, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 0.00
+
+  dx = 0;
+  INIT_GRADIENT(f9);
+  TEST_GRADIENT(f9, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 8.00
+
+  dx = 0;
+  INIT_GRADIENT(f10);
+  TEST_GRADIENT(f10, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 9.00
 }

@@ -4084,6 +4084,16 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     bool isPointerOp =
         L->getType()->isPointerType() || R->getType()->isPointerType();
 
+    // A reverse_forw result can point into storage restored before the
+    // right operand's derivative reads the left operand.
+    auto canRecomputeLHS = [&](const Expr* visited) {
+      return utils::ShouldRecompute(visited, m_Context) &&
+             !utils::namesVar(visited, [](const VarDecl* VD) {
+               const auto* RD = VD->getType()->getAsCXXRecordDecl();
+               return RD && RD->getName() == "ValueAndAdjoint";
+             });
+    };
+
     if (opCode == BO_Add) {
       // xi = xl + xr; dxi/dxl = dxi/dxr = 1, so df/dxl and df/dxr each +=
       // df/dxi. Both operands claim the same seed: the first to pull takes it,
@@ -4142,7 +4152,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // in the reverse sweep and in RMV::VisitBinaryOperator
       // the order is not reversed.
       beginBlock(direction::reverse);
-      if (diffR && !utils::ShouldRecompute(LStored.getExpr(), m_Context))
+      if (diffR && !canRecomputeLHS(LStored.getExpr()))
         LStored = GlobalStoreAndRef(LStored.getExpr(), /*prefix=*/"_t",
                                     /*force=*/true);
       Stmt* LPop = endBlock(direction::reverse);
@@ -4186,7 +4196,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       bool diffR =
           !R->EvaluateAsConstantExpr(dummy, m_Context) || RDelayed.needsUpdate;
       beginBlock(direction::reverse);
-      if (diffR && !utils::ShouldRecompute(LStored.getExpr(), m_Context))
+      if (diffR && !canRecomputeLHS(LStored.getExpr()))
         LStored = GlobalStoreAndRef(LStored.getExpr(), /*prefix=*/"_t",
                                     /*force=*/true);
       Stmt* LPop = endBlock(direction::reverse);
@@ -5821,7 +5831,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   ReverseModeVisitor::DelayedGlobalStoreAndRef(Expr* E, llvm::StringRef prefix,
                                                bool forceStore, bool isNeeded) {
     assert(E && "must be provided");
-    if (!utils::UsefulToStore(E)) {
+    // Visiting a dereference such as *f() here would evaluate f twice.
+    if (!utils::UsefulToStore(E) && !E->HasSideEffects(m_Context)) {
       StmtDiff Ediff = Visit(E);
       return DelayedStoreResult{*this, Ediff,
                                 /*Declaration=*/nullptr,
