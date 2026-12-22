@@ -2298,12 +2298,13 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // returns ValueAndPushforward<const T&, const T&>. With two reference
     // members that struct is neither default-constructible nor assignable,
     // which breaks differentiating the generated code again at higher
-    // orders (issue #1872), so the min/max builtins return
-    // ValueAndPushforward<T, T> instead. Accept them by retrying the lookup
-    // with the expectation relaxed the same way. Retrying only after the
-    // exact match fails keeps genuinely reference-returning pushforwards
-    // (e.g. the STL builtins for operator[], at, front, back) matching as
-    // before.
+    // orders (issue #1872), so the min/max/clamp builtins return
+    // ValueAndPushforward<T, dT> instead. Accept them by retrying the lookup
+    // with the expectation relaxed the same way. The value and the tangent are
+    // relaxed separately: in vector mode the tangent is a
+    // `const clad::array<T>&`. Retrying only after the exact match fails keeps
+    // genuinely reference-returning pushforwards (e.g. the STL builtins for
+    // operator[], at, front, back) matching as before.
     if (const auto* FPT = dTy->getAs<FunctionProtoType>()) {
       auto* CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
           FPT->getReturnType()->getAsCXXRecordDecl());
@@ -2313,13 +2314,15 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         const auto& tArgs = CTSD->getTemplateArgs();
         QualType valueTy = tArgs[0].getAsType();
         QualType pushforwardTy = tArgs[1].getAsType();
-        if (valueTy->isLValueReferenceType() &&
-            valueTy.getNonReferenceType().isConstQualified() &&
-            C.hasSameType(valueTy, pushforwardTy)) {
-          QualType relaxedTy =
-              valueTy.getNonReferenceType().getUnqualifiedType();
-          QualType relaxedRetTy =
-              utils::InstantiateTemplate(S, VPDecl, {relaxedTy, relaxedTy});
+        auto isConstRef = [](QualType T) {
+          return T->isLValueReferenceType() &&
+                 T.getNonReferenceType().isConstQualified();
+        };
+        if (isConstRef(valueTy) && isConstRef(pushforwardTy)) {
+          QualType relaxedRetTy = utils::InstantiateTemplate(
+              S, VPDecl,
+              {valueTy.getNonReferenceType().getUnqualifiedType(),
+               pushforwardTy.getNonReferenceType().getUnqualifiedType()});
           QualType relaxedDTy = C.getFunctionType(
               relaxedRetTy, FPT->getParamTypes(), FPT->getExtProtoInfo());
           TemplateSpecCandidateSet RelaxedCandidates(
