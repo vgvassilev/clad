@@ -369,6 +369,11 @@ ReverseModeForwPassVisitor::VisitReturnStmt(const clang::ReturnStmt* RS) {
                                             returnDiff.getExpr_dx()};
   if (!returnArgs[1])
     return {nullptr, nullptr};
+  if (const auto* CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+          m_Derivative->getReturnType()->getAsCXXRecordDecl()))
+    if (CTSD->getTemplateArgs().size() >= 2)
+      returnArgs[1] = castAwayAdjointConst(
+          returnArgs[1], CTSD->getTemplateArgs()[1].getAsType());
   // An rvalue reference is initialized by an xvalue, the adjoint as the value.
   if (m_DiffReq->getReturnType()->isRValueReferenceType())
     for (Expr*& Arg : returnArgs)
