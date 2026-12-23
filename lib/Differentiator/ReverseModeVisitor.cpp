@@ -2508,7 +2508,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       result.updateRevSweep(CloneNode(argDiff.getExpr_dx()));
     else
       result.updateRevSweep(BuildZeroAdjoint(
-          argDiff.getExpr(), arg->getType(), [this, &argDiff](Expr* value) {
+          argDiff.getExpr(), utils::getNonConstType(arg->getType(), m_Sema),
+          [this, &argDiff](Expr* value) {
             // Both sweeps can need the primal. Store glvalues by address to
             // preserve identity, and let GlobalStoreAndRef handle loop tapes.
             if (value->isGLValue()) {
@@ -2551,7 +2552,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       argDiff.updateStmt(moveCall);
     }
     if (argDiff.getExpr_dx() && arg->isXValue() &&
-        argDiff.getExpr_dx()->isLValue()) {
+        paramTy->isRValueReferenceType() && argDiff.getExpr_dx()->isLValue()) {
       llvm::SmallVector<Expr*, 1> moveArg = {argDiff.getExpr_dx()};
       Expr* moveCall = GetFunctionCall("move", "std", moveArg);
       result.updateRevSweep(moveCall);
@@ -2599,28 +2600,32 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return false;
   }
 
-  /// \p Adjoint, cast to \p ParamTy where it differs from it only in being
-  /// const: a pointer to a const object passed for a pointer to it, or a const
-  /// object for a reference to it.
-  static Expr* castAwayAdjointConst(Sema& S, Expr* Adjoint, QualType ParamTy) {
-    ASTContext& C = S.getASTContext();
-    QualType ArgTy = Adjoint->getType();
-    QualType Want;
-    QualType Have;
-    if (ParamTy->isPointerType() && ArgTy->isPointerType()) {
-      Want = ParamTy->getPointeeType();
-      Have = ArgTy->getPointeeType();
-    } else if (ParamTy->isLValueReferenceType() && Adjoint->isLValue()) {
-      Want = ParamTy.getNonReferenceType();
-      Have = ArgTy;
+  void
+  ReverseModeVisitor::bindLValueAdjointArgs(const FunctionDecl* FD,
+                                            std::size_t FirstArg,
+                                            llvm::MutableArrayRef<Expr*> Args) {
+    const auto* MD = dyn_cast<CXXMethodDecl>(FD);
+    std::size_t ParamOffset = (MD && MD->isInstance()) ? 1 : 0;
+    for (std::size_t I = std::max(FirstArg, ParamOffset);
+         I < Args.size() && (I - ParamOffset) < FD->getNumParams(); ++I) {
+      QualType ParamTy = FD->getParamDecl(I - ParamOffset)->getType();
+      if (Args[I] && ParamTy->isLValueReferenceType() &&
+          !ParamTy.getNonReferenceType().isConstQualified() &&
+          !ParamTy.getNonReferenceType()->isDependentType() &&
+          !Args[I]->isLValue()) {
+        QualType RefeeTy =
+            utils::getNonConstType(ParamTy.getNonReferenceType(), m_Sema);
+        Args[I] = StoreAndRef(Args[I], RefeeTy, direction::forward, "_r",
+                              /*forceDeclCreation=*/true);
+      } else if (Args[I] && ParamTy->isPointerType() &&
+                 !ParamTy->getPointeeType().isConstQualified() &&
+                 isa<StringLiteral>(Args[I]->IgnoreImpCasts())) {
+        QualType ArrTy = utils::getNonConstType(
+            Args[I]->IgnoreImpCasts()->getType(), m_Sema);
+        Args[I] = StoreAndRef(getZeroInit(ArrTy), ArrTy, direction::forward,
+                              "_r", /*forceDeclCreation=*/true);
+      }
     }
-    if (Want.isNull() || Want.isConstQualified() || !Have.isConstQualified() ||
-        !C.hasSameUnqualifiedType(Want, Have))
-      return Adjoint;
-    ExprResult Cast = S.BuildCXXNamedCast(noLoc, tok::TokenKind::kw_const_cast,
-                                          C.getTrivialTypeSourceInfo(ParamTy),
-                                          Adjoint, noLoc, noLoc);
-    return Cast.isUsable() ? Cast.get() : Adjoint;
   }
 
   StmtDiff ReverseModeVisitor::VisitCallExpr(const CallExpr* CE) {
@@ -3144,7 +3149,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       if (!(utils::isNonConstReferenceType(returnType) ||
             returnType->isPointerType() || returnType->isVoidType())) {
         if (Expr* pullback = dfdx())
-          pullbackCallArgs.push_back(pullback);
+          pullbackCallArgs.push_back(CloneNode(pullback));
         else
           pullbackCallArgs.push_back(getZeroInit(returnType));
       }
@@ -3639,19 +3644,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       std::size_t FirstAdjointArg = forwCallArgs.size();
       forwCallArgs.insert(forwCallArgs.end(), revForwAdjointArgs.begin(),
                           revForwAdjointArgs.end());
-      // FIXME: A reverse_forw takes as writable the adjoint of the object or
-      // parameter it returns a reference into, but the reverse_forw calling it
-      // may hold that adjoint as const: it copies the constness of its own
-      // parameter. An adjoint is clad's writable storage, so cast the const
-      // away until reverse_forw signatures agree on it.
-      for (std::size_t I = FirstAdjointArg,
-                       E = std::min<std::size_t>(
-                           FirstAdjointArg + revForwAdjointArgs.size(),
-                           calleeFnForwPassFD->getNumParams());
-           I < E; ++I)
-        forwCallArgs[I] = castAwayAdjointConst(
-            m_Sema, forwCallArgs[I],
-            calleeFnForwPassFD->getParamDecl(I)->getType());
+      bindLValueAdjointArgs(calleeFnForwPassFD, FirstAdjointArg, forwCallArgs);
       // Pass the same _state carrier the pullback receives, so the reverse_forw
       // fills it in the forward sweep. It precedes any restore_tracker, which
       // remains the trailing argument.
@@ -7034,6 +7027,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           reverseForwAdjointArgs.begin(),
           utils::GetCladTagExpr(m_Sema,
                                 clad_compat::getRecordType(m_Context, RD)));
+      bindLValueAdjointArgs(constrForw, 1 + clonedPrimalArgs.size(),
+                            reverseForwAdjointArgs);
       Expr* customReverseForwFnCall =
           BuildCallExprToFunction(constrForw, reverseForwAdjointArgs);
       if (RD->isAggregate()) {

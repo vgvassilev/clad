@@ -724,6 +724,12 @@ namespace clad {
         bool isCUDAKernel = false,
         llvm::SmallVectorImpl<clang::Stmt*>* PostCallStmts = nullptr);
 
+    /// Materializes non-lvalue adjoints and string literals before forwarding
+    /// to writable reference or pointer parameters of a reverse_forw call.
+    void bindLValueAdjointArgs(const clang::FunctionDecl* FD,
+                               std::size_t FirstArg,
+                               llvm::MutableArrayRef<clang::Expr*> Args);
+
     /// Allows to easily create and manage a counter for counting the number of
     /// executed iterations of a loop.
     ///

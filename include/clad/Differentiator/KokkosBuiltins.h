@@ -116,7 +116,7 @@ constructor_reverse_forw(
     clad::Tag<::Kokkos::View<DataType, ViewParams...>>, const char (&name)[N],
     const size_t idx0, const size_t idx1, const size_t idx2, const size_t idx3,
     const size_t idx4, const size_t idx5, const size_t idx6, const size_t idx7,
-    const char (&d_name)[N], const size_t /*d_idx0*/, const size_t /*d_idx1*/,
+    char (&d_name)[N], const size_t /*d_idx0*/, const size_t /*d_idx1*/,
     const size_t /*d_idx2*/, const size_t /*d_idx3*/, const size_t /*d_idx4*/,
     const size_t /*d_idx5*/, const size_t /*d_idx6*/, const size_t /*d_idx7*/) {
   return {::Kokkos::View<DataType, ViewParams...>(name, idx0, idx1, idx2, idx3,
@@ -215,8 +215,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&,
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
-                           Idx i0,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           Idx i0, ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx /*d_i0*/) {
   return {(*v)(i0), (*d_v)(i0)};
 }
@@ -234,7 +233,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/) {
   return {(*v)(i0, i1), (*d_v)(i0, i1)};
 }
@@ -253,7 +252,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/) {
   return {(*v)(i0, i1, i2), (*d_v)(i0, i1, i2)};
 }
@@ -273,7 +272,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2, Idx3 i3,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/,
                            Idx3 /*d_i3*/) {
   return {(*v)(i0, i1, i2, i3), (*d_v)(i0, i1, i2, i3)};
@@ -295,7 +294,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2, Idx3 i3, Idx4 i4,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/,
                            Idx3 /*d_i3*/, Idx4 /*d_i4*/) {
   return {(*v)(i0, i1, i2, i3, i4), (*d_v)(i0, i1, i2, i3, i4)};
@@ -319,7 +318,7 @@ clad::ValueAndAdjoint<
     typename ::Kokkos::View<DataType, ViewParams...>::reference_type&>
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2, Idx3 i3, Idx4 i4, Idx5 i5,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/,
                            Idx3 /*d_i3*/, Idx4 /*d_i4*/, Idx5 /*d_i5*/) {
   return {(*v)(i0, i1, i2, i3, i4, i5), (*d_v)(i0, i1, i2, i3, i4, i5)};
@@ -345,7 +344,7 @@ clad::ValueAndAdjoint<
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2, Idx3 i3, Idx4 i4, Idx5 i5,
                            Idx6 i6,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/,
                            Idx3 /*d_i3*/, Idx4 /*d_i4*/, Idx5 /*d_i5*/,
                            Idx6 /*d_i6*/) {
@@ -374,7 +373,7 @@ clad::ValueAndAdjoint<
 operator_call_reverse_forw(const ::Kokkos::View<DataType, ViewParams...>* v,
                            Idx0 i0, Idx1 i1, Idx2 i2, Idx3 i3, Idx4 i4, Idx5 i5,
                            Idx6 i6, Idx7 i7,
-                           const ::Kokkos::View<DataType, ViewParams...>* d_v,
+                           ::Kokkos::View<DataType, ViewParams...>* d_v,
                            Idx0 /*d_i0*/, Idx1 /*d_i1*/, Idx2 /*d_i2*/,
                            Idx3 /*d_i3*/, Idx4 /*d_i4*/, Idx5 /*d_i5*/,
                            Idx6 /*d_i6*/, Idx7 /*d_i7*/) {
@@ -571,7 +570,7 @@ void resize_reverse_forw(
     const I& arg, View& v, const ::std::size_t n0, const ::std::size_t n1,
     const ::std::size_t n2, const ::std::size_t n3, const ::std::size_t n4,
     const ::std::size_t n5, const ::std::size_t n6, const ::std::size_t n7,
-    const dI& /*d_arg*/, View& d_v, const ::std::size_t /*d_n*/,
+    dI& /*d_arg*/, View& d_v, const ::std::size_t /*d_n*/,
     const ::std::size_t /*d_n*/, const ::std::size_t /*d_n*/,
     const ::std::size_t /*d_n*/, const ::std::size_t /*d_n*/,
     const ::std::size_t /*d_n*/, const ::std::size_t /*d_n*/,

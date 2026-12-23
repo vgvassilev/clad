@@ -775,7 +775,7 @@ template <typename T, ::std::size_t N>
 void fill_reverse_forw(::std::array<T, N>* a,
                        const typename ::std::array<T, N>::value_type& u,
                        ::std::array<T, N>* d_a,
-                       const typename ::std::array<T, N>::value_type& d_u) {
+                       typename ::std::array<T, N>::value_type& d_u) {
   a->fill(u);
   d_a->fill(0);
 }
@@ -865,14 +865,14 @@ CLAD_ELIDABLE_REVERSE_FORW
         const ::std::enable_if_t<helpers::is_std_smart_ptr<T>::value ||
                                      helpers::is_iterator<T>::value,
                                  T>* u,
-        const T* d_u);
+        T* d_u);
 
 // iterator custom derivatives
 template <
     typename It,
     typename ::clad::custom_derivatives::helpers::is_iterator<It>::type = 1>
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<It, It>
-constructor_reverse_forw(clad::Tag<It>, const It& it, const It& d_it);
+constructor_reverse_forw(clad::Tag<It>, const It& it, It& d_it);
 
 template <
     typename It,
@@ -912,7 +912,7 @@ CLAD_ELIDABLE_REVERSE_FORW
     clad::ValueAndAdjoint<::std::shared_ptr<T>, ::std::shared_ptr<T>>
     constructor_reverse_forw(clad::Tag<::std::shared_ptr<T>>,
                              const ::std::shared_ptr<T>& p,
-                             const ::std::shared_ptr<T>& d_p);
+                             ::std::shared_ptr<T>& d_p);
 
 template <typename T>
 CLAD_NOOP_DERIVATIVE void
@@ -931,10 +931,10 @@ CLAD_NOOP_DERIVATIVE void constructor_pullback(const ::std::shared_ptr<T>& p,
                                                U*) noexcept;
 
 // std::weak_ptr<T> custom derivatives...
-template <typename T, typename U>
+template <typename T, typename U, typename dU>
 CLAD_ELIDABLE_REVERSE_FORW
     clad::ValueAndAdjoint<::std::weak_ptr<T>, ::std::weak_ptr<T>>
-    constructor_reverse_forw(clad::Tag<::std::weak_ptr<T>>, U p, U d_p);
+    constructor_reverse_forw(clad::Tag<::std::weak_ptr<T>>, U p, dU d_p);
 template <typename T, typename U>
 CLAD_NOOP_DERIVATIVE void constructor_pullback(U&& p, ::std::weak_ptr<T>* dthis,
                                                U* dp) noexcept;
@@ -947,7 +947,7 @@ template <typename T>
 CLAD_ELIDABLE_REVERSE_FORW
     clad::ValueAndAdjoint<::std::shared_ptr<T>, ::std::shared_ptr<T>>
     lock_reverse_forw(const ::std::weak_ptr<T>* p,
-                      const ::std::weak_ptr<T>* dp) noexcept;
+                      ::std::weak_ptr<T>* dp) noexcept;
 
 template <typename T>
 CLAD_NOOP_DERIVATIVE void lock_pullback(const ::std::weak_ptr<T>* p,
@@ -955,12 +955,12 @@ CLAD_NOOP_DERIVATIVE void lock_pullback(const ::std::weak_ptr<T>* p,
                                         ::std::weak_ptr<T>* dp) noexcept;
 
 // std::reference_wrapper custom derivatives
-template <typename T, typename U>
+template <typename T, typename U, typename dU>
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<::std::reference_wrapper<T>,
                                                  ::std::reference_wrapper<T>>
 constructor_reverse_forw(
     clad::ConstructorReverseForwTag<::std::reference_wrapper<T>>, U&& p,
-    U&& d_p);
+    dU&& d_p);
 
 template <typename T, typename U>
 CLAD_NOOP_DERIVATIVE void
@@ -971,7 +971,7 @@ template <typename T>
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<T&, T&>
 conversion_operator_reverse_forw(clad::Tag<T&>,
                                  const ::std::reference_wrapper<T>* x,
-                                 const ::std::reference_wrapper<T>* dx);
+                                 ::std::reference_wrapper<T>* dx);
 } // namespace class_functions
 
 namespace std {

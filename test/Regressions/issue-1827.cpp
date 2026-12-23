@@ -22,7 +22,7 @@ namespace clad {
 namespace custom_derivatives {
 namespace class_functions {
 clad::ValueAndAdjoint<double&, double&>
-at_reverse_forw(const ::IndexedRef* x, int i, const ::IndexedRef* d_x,
+at_reverse_forw(const ::IndexedRef* x, int i, ::IndexedRef* d_x,
                 int /*d_i*/) {
   return {x->at(i), d_x->at(i)};
 }

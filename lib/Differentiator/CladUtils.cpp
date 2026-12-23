@@ -2235,6 +2235,15 @@ namespace clad {
         return C.getPointerType(valueType);
       }
 
+      if (Mode == DiffMode::reverse_mode_forward_pass) {
+        QualType NonConst = getNonConstType(Type.getNonReferenceType(), S);
+        if (Type->isLValueReferenceType())
+          return C.getLValueReferenceType(NonConst);
+        if (Type->isRValueReferenceType())
+          return C.getRValueReferenceType(NonConst);
+        return NonConst;
+      }
+
       return Type;
     }
 
@@ -2347,12 +2356,6 @@ namespace clad {
       // a reverse_forw returns may refer into a const parameter or object; its
       // adjoint refers into the adjoint of that parameter or object, which it
       // must be able to write through, as a pullback does through its pointer.
-      QualType Referee = oRetTy.getNonReferenceType();
-      bool AdjointRefersIntoArg = mode == DiffMode::reverse_mode_forward_pass &&
-                                  oRetTy->isReferenceType() &&
-                                  Referee.isConstQualified() &&
-                                  holdsFloatingData(Referee);
-
       QualType thisTy;
       if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
         const CXXRecordDecl* RD = MD->getParent();
@@ -2360,9 +2363,6 @@ namespace clad {
             !isa<CXXConstructorDecl>(MD)) {
           thisTy = MD->getThisType();
           QualType dthisTy = utils::GetParameterDerivativeType(S, mode, thisTy);
-          if (AdjointRefersIntoArg)
-            dthisTy =
-                C.getPointerType(getNonConstType(dthisTy->getPointeeType(), S));
           FnTypes.push_back(dthisTy);
           if (MD->isConst()) {
             QualType constObjTy = C.getConstType(thisTy->getPointeeType());
@@ -2399,14 +2399,6 @@ namespace clad {
         } else if (mode == DiffMode::reverse_mode_forward_pass ||
                    utils::IsDifferentiableType(PVDTy)) {
           QualType dPVDTy = utils::GetParameterDerivativeType(S, mode, PVDTy);
-          if (AdjointRefersIntoArg && dPVDTy->isReferenceType() &&
-              dPVDTy.getNonReferenceType().isConstQualified()) {
-            QualType NonConst = dPVDTy.getNonReferenceType();
-            NonConst.removeLocalConst();
-            dPVDTy = dPVDTy->isLValueReferenceType()
-                         ? C.getLValueReferenceType(NonConst)
-                         : C.getRValueReferenceType(NonConst);
-          }
           FnTypes.push_back(dPVDTy);
         }
       }
