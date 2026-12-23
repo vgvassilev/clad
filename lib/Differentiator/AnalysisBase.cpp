@@ -150,7 +150,8 @@ void AnalysisBase::getDependencySet(const clang::Expr* E,
     // without calling the base skips only this node's children.
     bool TraverseDeclRefExpr(DeclRefExpr* DRE) {
       if (auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
-        vars.insert(VD);
+        if (!utils::isCUDABuiltinVariable(DRE, m_Context))
+          vars.insert(VD);
       return true;
     }
     bool TraverseArraySubscriptExpr(ArraySubscriptExpr* ASE) {
