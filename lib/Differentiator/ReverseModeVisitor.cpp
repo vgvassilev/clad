@@ -1607,6 +1607,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return CL;
   }
 
+  Expr* ReverseModeVisitor::JoinCondVarSetup(Expr* Cond, CompoundStmt* Setup,
+                                             const VarDecl* CondVar) {
+    if (!Setup || Setup->body_empty())
+      return Cond;
+    // The statements run once per evaluation of the condition, after the
+    // variable is assigned, and the comma expression yields the variable, as
+    // the condition does.
+    auto Clone = m_DeclReplacements.find(CondVar);
+    if (Clone == m_DeclReplacements.end())
+      return Cond;
+    Expr* Joined = Cond;
+    for (Stmt* S : Setup->body())
+      Joined = BuildOp(BO_Comma, Joined, cast<Expr>(S));
+    return BuildOp(BO_Comma, Joined, BuildDeclRef(Clone->second));
+  }
+
   StmtDiff ReverseModeVisitor::VisitForStmt(const ForStmt* FS) {
     beginBlock(direction::reverse);
     const LoopFacts& CLF = m_DiffReq.getLoopFacts(FS);
@@ -1652,9 +1668,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         Loop.Index = Clone->second;
     }
     StmtDiff condVarRes;
+    CompoundStmt* condVarSetup = nullptr;
     VarDecl* condVarClone = nullptr;
     if (FS->getConditionVariable()) {
+      llvm::SaveAndRestore<const VarDecl*> SaveCondVar(
+          m_LoopCondVar, FS->getConditionVariable());
+      beginBlock(direction::forward);
       condVarRes = DifferentiateSingleStmt(FS->getConditionVariableDeclStmt());
+      condVarSetup = endBlock(direction::forward);
       if (isa<DeclStmt>(condVarRes.getStmt())) {
         Decl* decl = cast<DeclStmt>(condVarRes.getStmt())->getSingleDecl();
         condVarClone = cast<VarDecl>(decl);
@@ -1734,7 +1755,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     /// e.g. for condition `int x = y`,
     /// condVarRes.getExpr() will represent `x = y`
     if (condVarRes.getExpr() != nullptr && isa<Expr>(condVarRes.getExpr()))
-      forwardCond = cast<Expr>(condVarRes.getExpr());
+      forwardCond = JoinCondVarSetup(cast<Expr>(condVarRes.getExpr()),
+                                     condVarSetup, FS->getConditionVariable());
 
     Stmt* breakStmt =
         clad_compat::ActOnBreakStmt(m_Sema, noLoc, getCurrentScope()).get();
@@ -4918,7 +4940,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         StmtDiff pushPop = StoreAndRestore(derivedVDE);
         if (!keepLocal)
           addToCurrentBlock(pushPop.getStmt(), direction::forward);
-        m_LoopBlock.back().push_back(pushPop.getStmt_dx());
+        // A condition variable is declared before the body's reverse block
+        // exists. Its adjoint is read by the body, so it is put back after
+        // the body's reverse, as the condition's own reverse.
+        if (VD == m_LoopCondVar)
+          addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
+        else
+          m_LoopBlock.back().push_back(pushPop.getStmt_dx());
       }
     }
 
@@ -5977,8 +6005,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Expr* condClone = (WS->getCond() ? Clone(WS->getCond()) : nullptr);
     const VarDecl* condVarDecl = WS->getConditionVariable();
     StmtDiff condVarRes;
-    if (condVarDecl)
+    CompoundStmt* condVarSetup = nullptr;
+    if (condVarDecl) {
+      llvm::SaveAndRestore<const VarDecl*> SaveCondVar(m_LoopCondVar,
+                                                       condVarDecl);
+      beginBlock(direction::forward);
       condVarRes = DifferentiateSingleStmt(WS->getConditionVariableDeclStmt());
+      condVarSetup = endBlock(direction::forward);
+    }
 
     // compute condition result object for the forward pass `while`
     // statement.
@@ -5991,7 +6025,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           condResult = m_Sema.ActOnConditionVariable(
               condVarClone, noLoc, Sema::ConditionKind::Boolean);
         } else {
-          condVarRes.updateStmt(BuildParens(condVarRes.getExpr()));
+          condVarRes.updateStmt(BuildParens(JoinCondVarSetup(
+              cast<Expr>(condVarRes.getExpr()), condVarSetup, condVarDecl)));
           condResult = m_Sema.ActOnCondition(getCurrentScope(), noLoc,
                                              cast<Expr>(condVarRes.getStmt()),
                                              Sema::ConditionKind::Boolean);
