@@ -4102,6 +4102,24 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return StmtDiff(op, ResultRef, valueForRevPass);
   }
 
+  /// Whether \p E is an element access that steps its index, such as `a[i++]`,
+  /// and has no other side effect.
+  static bool stepsSubscriptIndex(const Expr* E, const ASTContext& C) {
+    bool steps = false;
+    E = E->IgnoreParens();
+    while (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+      const Expr* Idx = ASE->getIdx()->IgnoreParenImpCasts();
+      const auto* UO = dyn_cast<UnaryOperator>(Idx);
+      if (UO && UO->isIncrementDecrementOp() &&
+          isa<DeclRefExpr>(UO->getSubExpr()->IgnoreParens()))
+        steps = true;
+      else if (Idx->HasSideEffects(C))
+        return false;
+      E = ASE->getBase()->IgnoreParenImpCasts();
+    }
+    return steps && !E->HasSideEffects(C);
+  }
+
   StmtDiff
   ReverseModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
     auto opCode = BinOp->getOpcode();
@@ -4254,9 +4272,30 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       beginBlock(direction::reverse);
       Ldiff = Visit(L, dfdx());
 
+      // The reverse of `a[i++] = x` reads `_d_a[i]` with the index the write
+      // used, so the step of the index is undone before anything else.
+      bool stepsIndex = !isPointerOp && !isInsideOMPBlock &&
+                        stepsSubscriptIndex(L, m_Context);
+      Expr* LRev = nullptr;
+      if (stepsIndex) {
+        LRev = Ldiff.getRevSweepAsExpr();
+        Stmts IndexBlock = EndBlockWithoutCreatingCS(direction::reverse);
+        for (Stmt* S : IndexBlock)
+          addToCurrentBlock(S, direction::reverse);
+        beginBlock(direction::reverse);
+        // Name the element where it is read besides being written, so that the
+        // index is stepped once.
+        if (opCode != BO_Assign || m_DiffReq.shouldBeRecorded(L)) {
+          Expr* E = Ldiff.getExpr();
+          Ldiff.updateStmt(StoreAndRef(
+              E, m_Context.getLValueReferenceType(E->getType()),
+              direction::forward, "_ref", /*forceDeclCreation=*/true));
+        }
+      }
+
       // Re-evaluate the element access in the reverse pass, as for an array
       // subscript, instead of storing its address.
-      if (L->HasSideEffects(m_Context) &&
+      if (!stepsIndex && L->HasSideEffects(m_Context) &&
           !(utils::isPureElementAccess(L, m_Context) &&
             utils::isPureElementAccess(Ldiff.getExpr(), m_Context))) {
         Expr* E = Ldiff.getExpr();
@@ -4293,11 +4332,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       Stmts Lblock = EndBlockWithoutCreatingCS(direction::reverse);
 
       Expr* LCloned = Ldiff.getExpr();
+      // The left side as the reverse sweep reads it.
+      if (!LRev)
+        LRev = LCloned;
       // For x, ResultRef is _d_x, for x[i] its _d_x[i], for reference exprs
       // like (x = y) it propagates recursively, so _d_x is also returned.
       ResultRef = Ldiff.getExpr_dx();
       // If assigned expr is dependent, first update its derivative;
-      if (dfdx() && !Lblock.empty()) {
+      if (!stepsIndex && dfdx() && !Lblock.empty()) {
         addToCurrentBlock(*Lblock.begin(), direction::reverse);
         Lblock.erase(Lblock.begin());
       }
@@ -4374,16 +4416,29 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // the store/restore must not share it.
         Expr* storeE =
             (isInsideLoop() && callLValue) ? Clone(L) : CloneNode(LCloned);
-        StmtDiff pushPop = StoreAndRestore(storeE);
-        addToCurrentBlock(pushPop.getStmt(), direction::forward);
-        addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
-        if (isInsideOMPBlock) {
-          // The push/pop already went into the loop body above; the OpenMP
-          // residual sweep emits them once more after the loop, so it needs
-          // its own nodes -- reusing these objects would place one statement
-          // under two parents.
-          addToBlock(CloneNode(pushPop.getStmt()), m_OMPBlocks);
-          addToBlock(CloneNode(pushPop.getStmt_dx()), m_OMPReverseBlocks);
+        if (stepsIndex &&
+            m_DiffReq.Mode != DiffMode::reverse_mode_forward_pass) {
+          // The name of the element is local to the forward sweep: restore the
+          // element through the index, before the stored value is popped.
+          beginBlock(direction::reverse);
+          Expr* stored = GlobalStoreAndRef(storeE, "_t", /*force=*/true);
+          Stmts Pop = EndBlockWithoutCreatingCS(direction::reverse);
+          addToCurrentBlock(BuildOp(BO_Assign, CloneNode(LRev), stored),
+                            direction::reverse);
+          for (Stmt* S : Pop)
+            addToCurrentBlock(S, direction::reverse);
+        } else {
+          StmtDiff pushPop = StoreAndRestore(storeE);
+          addToCurrentBlock(pushPop.getStmt(), direction::forward);
+          addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
+          if (isInsideOMPBlock) {
+            // The push/pop already went into the loop body above; the OpenMP
+            // residual sweep emits them once more after the loop, so it needs
+            // its own nodes -- reusing these objects would place one statement
+            // under two parents.
+            addToBlock(CloneNode(pushPop.getStmt()), m_OMPBlocks);
+            addToBlock(CloneNode(pushPop.getStmt_dx()), m_OMPReverseBlocks);
+          }
         }
       }
 
@@ -4468,7 +4523,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // LCloned is reused below as the LHS of the primal compound assignment
         // (via Ldiff); clone it here so the reverse-derivative product does not
         // share the node with it.
-        Expr* dr = BuildOp(BO_Mul, CloneNode(LCloned), oldValue);
+        Expr* dr = BuildOp(BO_Mul, CloneNode(LRev), oldValue);
         Rdiff = Visit(R, dr);
         Stmts RBlock = EndBlockWithoutCreatingCS(direction::reverse);
         // Rdiff.getRevSweepAsExpr() aliases the forward expr returned below;
@@ -4510,9 +4565,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         Expr* RxR = BuildParens(
             BuildOp(BO_Mul, CloneNode(RStored), CloneNode(RStored)));
         // Clone LCloned (reused as the primal compound-assignment LHS below).
-        Expr* dr = BuildOp(
-            BO_Mul, CloneNode(oldValue),
-            BuildOp(UO_Minus, BuildOp(BO_Div, CloneNode(LCloned), RxR)));
+        Expr* dr =
+            BuildOp(BO_Mul, CloneNode(oldValue),
+                    BuildOp(UO_Minus, BuildOp(BO_Div, CloneNode(LRev), RxR)));
         dr = StoreAndRef(dr, direction::reverse);
         Rdiff = Visit(R, dr);
         RDelayed.Finalize(Rdiff.getExpr());
