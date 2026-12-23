@@ -25,6 +25,7 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
+#include "clang/AST/Stmt.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/LLVM.h"
@@ -43,6 +44,7 @@
 #include "clang/Sema/Template.h"
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Constants.h"
@@ -509,7 +511,7 @@ StmtDiff BaseForwardModeVisitor::VisitCompoundStmt(const CompoundStmt* CS) {
     addToCurrentBlock(SDiff.getStmt());
   }
   CompoundStmt* Result = endBlock();
-  // Differentation of CompundStmt produces another CompoundStmt with both
+  // Differentiation of CompoundStmt produces another CompoundStmt with both
   // original and derived statements, i.e. Stmt() is Result and Stmt_dx() is
   // null.
   return StmtDiff(Result);
@@ -2370,6 +2372,31 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
   return DeclDiff<VarDecl>(VDClone, VDDerived);
 }
 
+static bool referencesAnyDecl(const Stmt* S,
+                              const llvm::SmallPtrSetImpl<const Decl*>& Decls) {
+  if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
+    if (Decls.contains(DRE->getDecl()))
+      return true;
+  for (const Stmt* Child : S->children())
+    if (Child && referencesAnyDecl(Child, Decls))
+      return true;
+  return false;
+}
+
+static bool HasInterDeclaratorDependency(const DeclStmt* DS) {
+  llvm::SmallPtrSet<const Decl*, 4> PriorDecls;
+  for (const Decl* D : DS->decls()) {
+    if (const auto* VD = dyn_cast<VarDecl>(D)) {
+      if (const Expr* Init = VD->getInit()) {
+        if (referencesAnyDecl(Init, PriorDecls))
+          return true;
+      }
+    }
+    PriorDecls.insert(D);
+  }
+  return false;
+}
+
 StmtDiff BaseForwardModeVisitor::VisitDeclStmt(const DeclStmt* DS) {
   if (const auto* DD = dyn_cast_or_null<DecompositionDecl>(
           DS->isSingleDecl() ? DS->getSingleDecl() : nullptr)) {
@@ -2525,7 +2552,11 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   // double y = x;
   // ->
   // double _d_y = _d_x; double y = x;
-  for (auto D : DS->decls()) {
+  bool interleave = !DS->isSingleDecl() && HasInterDeclaratorDependency(DS);
+  for (auto I = DS->decl_begin(), E = DS->decl_end(); I != E; ++I) {
+    Decl* D = *I;
+    Decl* declClone = nullptr;
+    Decl* declDiff = nullptr;
     if (auto VD = dyn_cast<VarDecl>(D)) {
       DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
       // Check if decl's name is the same as before. The name may be changed
@@ -2549,20 +2580,30 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
       // Recorded whether or not the name changed, as reverse mode does: a
       // lambda capturing the variable finds its clone here.
       m_DeclReplacements[VD] = VDDiff.getDecl();
-      decls.push_back(VDDiff.getDecl());
-      if (VDDiff.getDecl_dx())
-        declsDiff.push_back(VDDiff.getDecl_dx());
+      declClone = VDDiff.getDecl();
+      declDiff = VDDiff.getDecl_dx();
     } else if (const auto* TND = dyn_cast<TypedefNameDecl>(D)) {
       // An alias carries no value and so no derivative, but the statements
       // after it go on naming the type by it.
-      decls.push_back(BuildTypedefNameDecl(TND));
+      declClone = BuildTypedefNameDecl(TND);
     } else if (isa<UsingDirectiveDecl>(D) || isa<UsingDecl>(D)) {
       // Keep it, so the derivative read back as source finds the same names.
-      decls.push_back(BuildUsing(D));
+      declClone = BuildUsing(D);
     } else if (isa<StaticAssertDecl>(D)) {
       // Checked when the primal was compiled, and nothing to differentiate.
     } else {
       diagUnsupported(D);
+    }
+    if (interleave && std::next(I) != E) {
+      if (declDiff)
+        addToCurrentBlock(BuildDeclStmt(declDiff));
+      if (declClone)
+        addToCurrentBlock(BuildDeclStmt(declClone));
+    } else {
+      if (declClone)
+        decls.push_back(declClone);
+      if (declDiff)
+        declsDiff.push_back(declDiff);
     }
   }
 
