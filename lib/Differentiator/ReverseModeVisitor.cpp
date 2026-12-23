@@ -2925,8 +2925,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     QualType returnType = FD->getReturnType();
     // FIXME: Decide this in the diff planner
     // A callee allocating into a record argument must shape its adjoint too.
-    bool needsForwPass = utils::returnsAdjoint(returnType) ||
-                         utils::allocatesIntoRecordParam(FD);
+    bool needsForwPass =
+        utils::needsReverseForw(FD) || utils::allocatesIntoRecordParam(FD);
     // Nothing reads the result of a call made for what it writes, such as a
     // memcpy, so nothing needs the adjoint a reverse_forw would return with
     // it either.
@@ -3547,7 +3547,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // reverse_forw returns; where nothing reads that, its records are all it
     // gives.
     bool onlyForRecords = !utils::allocatesIntoRecordParam(FD) &&
-                          (!utils::returnsAdjoint(returnType) || resultUnused);
+                          (!utils::needsReverseForw(FD) || resultUnused);
     if ((usingRestoreTracker || (nonReplaying && !m_RestoreTracker)) &&
         !recordsAreDead && !restoresNothing &&
         (hasStoredParams || needsForwPass) && onlyForRecords &&
