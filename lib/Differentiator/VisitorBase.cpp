@@ -806,6 +806,24 @@ namespace clad {
         /*CanOverflow=*/false, FPOptionsOverride());
   }
 
+  StmtDiff VisitorBase::DifferentiateAddressOfCall(const CallExpr* CE,
+                                                   StmtDiff ArgDiff) {
+    llvm::SmallVector<Expr*, 1> Args{ArgDiff.getExpr()};
+    // The callee as named, without the conversion to a function pointer: a
+    // builtin is checked by its own rules, not by its nominal type.
+    Expr* Callee = Clone(CE->getCallee()->IgnoreImpCasts());
+    Expr* Call =
+        m_Sema.ActOnCallExpr(getCurrentScope(), Callee, noLoc, Args, noLoc)
+            .get();
+    // A derivative that is no object, such as a synthesized zero, has no
+    // address.
+    Expr* Dx = ArgDiff.getExpr_dx();
+    if (!Dx || !Dx->isGLValue())
+      return StmtDiff(Call);
+    llvm::SmallVector<Expr*, 1> DxArgs{Dx};
+    return {Call, GetFunctionCall("clad_addressof", "", DxArgs)};
+  }
+
   Expr* VisitorBase::ResolveUnaryMinus(Expr* E, SourceLocation OpLoc) {
     if (auto* UO = llvm::dyn_cast<clang::UnaryOperator>(E)) {
       if (UO->getOpcode() == clang::UO_Minus)

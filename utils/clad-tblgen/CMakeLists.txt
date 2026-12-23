@@ -48,3 +48,11 @@ else()
   add_llvm_executable(clad-tblgen TableGen.cpp)
 endif()
 set_target_properties(clad-tblgen PROPERTIES FOLDER "Clad tools")
+
+if(EMSCRIPTEN)
+  # Node runs it during the build, on files named by their host paths; pre.js
+  # makes those paths visible to it.
+  target_link_options(clad-tblgen PRIVATE
+    -sFORCE_FILESYSTEM=1 -lnodefs.js
+    --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/pre.js)
+endif()

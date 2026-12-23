@@ -689,20 +689,30 @@ StmtDiff
 BaseForwardModeVisitor::VisitCXXForRangeStmt(const CXXForRangeStmt* FRS) {
   ScopeRAII rangeScope(*this, Scope::DeclScope | Scope::ControlScope |
                                   Scope::BreakScope | Scope::ContinueScope);
-  // Visiting for range-based ststement produces __range1, __begin1 and __end1
-  // variables, so for(auto i: a){
+  // Visiting a range-based for statement visits its optional init-statement,
+  // then produces __range1, __begin1 and __end1 variables, so
+  // for(auto n = 3; auto i: a){
   //      ...
   //}
   //
   // is equivalent to
   //
-  // auto&& __range1 = a
+  // auto n = 3;
+  // auto&& __range1 = a;
   // auto __begin1 = __range1;
   // auto __end1 = __range1 + OUL
   // for(;__begin != __end1; ++__begin){
   //  auto i = *__begin1;
   //        ...
   //}
+  const Stmt* Init = FRS->getInit();
+  if (Init) {
+    beginBlock();
+    StmtDiff VisitInit = Visit(Init);
+    addToCurrentBlock(VisitInit.getStmt_dx());
+    addToCurrentBlock(VisitInit.getStmt());
+  }
+
   const Stmt* RangeDecl = FRS->getRangeStmt();
   const Stmt* BeginDecl = FRS->getBeginStmt();
   const Stmt* EndDecl = FRS->getEndStmt();
@@ -748,7 +758,10 @@ BaseForwardModeVisitor::VisitCXXForRangeStmt(const CXXForRangeStmt* FRS) {
   Stmt* forStmtDiff = new (m_Context)
       ForStmt(m_Context, nullptr, cond, /*condVar=*/nullptr, Inc, bodyResult,
               FRS->getForLoc(), FRS->getBeginLoc(), FRS->getEndLoc());
-  return StmtDiff(forStmtDiff);
+  if (!Init)
+    return StmtDiff(forStmtDiff);
+  addToCurrentBlock(forStmtDiff);
+  return StmtDiff(endBlock());
 }
 
 StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
@@ -862,7 +875,11 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
     StmtDiff bodyVisited = Visit(body);
     for (Stmt* S : bodyVisited.getBothStmts())
       addToCurrentBlock(S);
-    bodyResult = utils::unwrapIfSingleStmt(endBlock());
+    CompoundStmt* BodyBlock = endBlock();
+    // The body of `for (...);` adds nothing, and the loop still needs one.
+    bodyResult = utils::unwrapIfSingleStmt(BodyBlock);
+    if (!bodyResult)
+      bodyResult = BodyBlock;
   }
 
   Stmt* forStmtDiff = new (m_Context)
@@ -1264,6 +1281,12 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
   // differentiate or clone them.
   if (utils::isNoOpDestructorCall(CE))
     return {};
+  if (utils::isAddressOfCall(CE)) {
+    StmtDiff Diff = DifferentiateAddressOfCall(CE, Visit(CE->getArg(0)));
+    if (!Diff.getExpr_dx())
+      Diff.updateStmtDx(getZeroInit(CE->getType()));
+    return Diff;
+  }
   if (const LambdaExpr* LE = utils::GetCallbackLambda(CE))
     return DifferentiateCallbackCall(CE, LE);
   const FunctionDecl* FD = CE->getDirectCallee();
@@ -2334,6 +2357,9 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     initDx = new (m_Context) CXXNullPtrLiteralExpr(VDType, VD->getBeginLoc());
   }
+  // Without an initializer tangent, use zero rather than leave it undefined.
+  if (init && !ignoreInit && !initDx && VDType->isArithmeticType())
+    initDx = getZeroInit(VDType);
   VarDecl* VDDerived = nullptr;
   if (m_DiffReq.shouldHaveAdjointForw(VD) && (initDx || !isAlias))
     VDDerived =

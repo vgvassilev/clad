@@ -291,8 +291,11 @@ void TBRAnalyzer::VisitCFGBlock(const CFGBlock& block) {
         // We have to set it's loop pass counter to 0 (it might be 3
         // from the previous outer loop pass).
         m_BlockPassCounter[succ->getBlockID()] = 0;
-        // Remove VarsData left after the previous pass.
-        varsData->clear();
+        // Remove VarsData left after the previous pass. A do-while's back
+        // edge also goes to a lower ID but must keep the previous
+        // iteration's data, like the back edges of other loops.
+        if (!isa_and_nonnull<DoStmt>(block.getLoopTarget()))
+          varsData->clear();
       }
     }
 
@@ -581,10 +584,26 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
     resetMode();
 
     TraverseStmt(R);
+  } else {
+    // The operands of the remaining operators (logical, comparisons, bitwise,
+    // shifts, `%`) are read in the current mode. A branch condition sets no
+    // mode, and there only a write in an operand has to be recorded.
+    const ASTContext& C = m_AnalysisDC->getASTContext();
+    bool used = m_ModeStack.back() != 0;
+    if (used || L->HasSideEffects(C))
+      TraverseStmt(L);
+    if (used || R->HasSideEffects(C)) {
+      // The right operand of `&&` and `||` runs only on some paths, as a
+      // branch of `?:` does.
+      if (BinOp->isLogicalOp()) {
+        std::unique_ptr<VarsData> rhsBranch =
+            traverseBranch([&] { TraverseStmt(R); });
+        merge(m_BlockData[m_CurBlockID].get(), rhsBranch.get());
+      } else {
+        TraverseStmt(R);
+      }
+    }
   }
-  // else {
-  // FIXME: add logic/bitwise/comparison operators
-  // }
   return false;
 }
 

@@ -161,14 +161,9 @@ jobs:
           - { name: ubu24-clang20-runtime23, os: ubuntu-24.04, compiler: clang-20, clang-runtime: '23', use-recipe: 'true' }
           - { name: ubu24-clang22-runtime23-asan, os: ubuntu-24.04, compiler: clang-22, clang-runtime: '23', flavor: asan, extra_cmake_options: '-DLLVM_USE_SANITIZER=Address' }
           # --- MACOS: Last 5 Runtimes (19-23) ---
-          # macOS ARM (standard) throughout, with one runtime on Intel for
-          # x86 sanity. brew has llvm@19 through llvm@22 but no llvm@23, so
-          # that row takes the published llvm-release cell instead. On Intel,
-          # where Homebrew has no bottles left to upgrade to, setup-llvm uses
-          # what the image carries rather than install: llvm@20 on
-          # macos-26-intel, the newest of them.
+          # macOS ARM (standard) throughout brew has llvm@19 through llvm@22 but no llvm@23, so
+          # that row takes the published llvm-release cell instead.
           - { name: osx-arm-runtime19, os: macos-26, compiler: clang, clang-runtime: '19' }
-          - { name: osx-intel-runtime20, os: macos-26-intel, compiler: clang, clang-runtime: '20' }
           - { name: osx-arm-runtime21, os: macos-26, compiler: clang, clang-runtime: '21' }
           - { name: osx-arm-runtime22, os: macos-26, compiler: clang, clang-runtime: '22' }
           - { name: osx-arm-runtime23, os: macos-26, compiler: clang, clang-runtime: '23', use-recipe: 'true' }
@@ -190,6 +185,9 @@ jobs:
             clang-runtime: '20'
             extra_cmake_options: '-DCLAD_ENABLE_BENCHMARKS=On -DCLAD_ENABLE_ENZYME_BACKEND=On'
             extra_packages: "libomp-20-dev libopenblas-dev"
+            # Google Benchmark v1.10.0's tools/requirements.txt pins numpy==2.5.4,
+            # which requires Python >= 3.12.
+            python_version: '3.12'
             benchmark: true
 
           - name: ubu22-clang14-runtime14-cuda
@@ -258,7 +256,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: 3.11
+        python-version: ${{ matrix.python_version || '3.11' }}
     - name: Setup default Build Type on *nux
       if: ${{ (matrix.debug_build != true) && (runner.os != 'windows') }}
       run: |
@@ -509,7 +507,7 @@ jobs:
     # rather than a second full one.
     - name: Revert functional hunks for the baseline
       if: ${{ runner.os != 'windows' && github.event_name == 'pull_request' }}
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: revert
     # Clad is built twice on a pull request -- once with the functional hunks
@@ -566,12 +564,13 @@ jobs:
         cmake --build . -- -j${{ env.ncpus }}
     - name: Check the touched tests against the baseline
       if: ${{ !cancelled() && runner.os != 'windows' && env.observes_check == '1' }}
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: check
         platform: ${{ matrix.name }}
         build-dir: obj
         rebuild-command: cmake --build obj -- -j${{ env.ncpus }}
+        lit-obj-root-key: clad_obj_root
     - name: Report the compiler cache
       if: ${{ !cancelled() && runner.os != 'windows' }}
       # Reports whether the build succeeded or failed, so a job that broke
@@ -1126,7 +1125,6 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-    - uses: actions/checkout@v7
     - uses: actions/download-artifact@v8
       with:
         pattern: observes-change-*
@@ -1134,7 +1132,7 @@ jobs:
         merge-multiple: false
       continue-on-error: true
     - name: Decide
-      uses: ./.github/actions/observes-change
+      uses: compiler-research/ci-workflows/actions/observes-change@main
       with:
         mode: verdict
         verdict-dir: verdicts
@@ -1183,20 +1181,6 @@ jobs:
         os: ubuntu-24.04
         arch: x86_64
 
-    # The tables clad compiles are rendered by clad-tblgen, which a build for
-    # wasm cannot run. Build one for the host first: it reads a table and
-    # writes text, so it needs only a native LLVM's TableGen and Support and
-    # nothing from clang, and utils/clad-tblgen configures on its own for
-    # exactly this.
-    - name: Build clad-tblgen for the host
-      run: |
-        export NATIVE_LLVM_BUILD_DIR="$(pwd)/install/native_build"
-        echo "Rendering the tables with $NATIVE_LLVM"
-        cmake -S "$GITHUB_WORKSPACE/utils/clad-tblgen" -B tblgen-native \
-          -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$NATIVE_LLVM/lib/cmake/llvm"
-        cmake --build tblgen-native -j$(nproc)
-        echo "CLAD_TBLGEN=$(pwd)/tblgen-native/clad-tblgen" >> $GITHUB_ENV
-
     - name: Build Clad for wasm
       run: |
         LLVM_BUILD_DIR="$(pwd)/install/build"
@@ -1206,7 +1190,6 @@ jobs:
           -DClang_DIR=$LLVM_BUILD_DIR/lib/cmake/clang \
           -DLLD_DIR=$LLVM_BUILD_DIR/lib/cmake/lld \
           -DCLAD_BUILD_STATIC_ONLY=ON \
-          -DCLAD_TBLGEN="$CLAD_TBLGEN" \
           -DLLVM_ENABLE_WERROR=On \
           $GITHUB_WORKSPACE
         emmake make -j$(nproc)

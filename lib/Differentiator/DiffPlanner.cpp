@@ -1472,6 +1472,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return found != m_ActivityRunInfo.VariedS.end();
   }
   bool DiffRequest::shouldHaveAdjoint(const clang::VarDecl* VD) const {
+    // Nothing can write the adjoint of a local the function never names, not
+    // even through an alias, which would have to name it. Its adjoint stays
+    // zero, and propagating it through the initializer only risks 0 * NaN
+    // where the initializer's derivative is not finite (see #1108).
+    if (!VD->isReferenced() && VD->hasLocalStorage() && !isa<ParmVarDecl>(VD) &&
+        !isa<DecompositionDecl>(VD) && !VD->getType()->isReferenceType() &&
+        !VD->getType()->getAsCXXRecordDecl())
+      return false;
     if (!EnableVariedAnalysis)
       return true;
     return getVariedDecls().find(VD) != getVariedDecls().end();
@@ -1738,13 +1746,17 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   bool DiffRequest::hasAdjoint(const ParmVarDecl* PVD) const {
+    if (utils::hasNonDifferentiableAttribute(PVD))
+      return false;
     // A gradient of every parameter keeps no list of them.
     if (Mode == DiffMode::reverse && !Args)
       return true;
-    // A parameter passed by value has a local adjoint, unless activity
-    // analysis planned the pullback without it.
+    // Root gradients create local adjoints for reference parameters too.
+    // Pullbacks need those from the caller; value parameters can have local
+    // adjoints unless activity analysis planned the pullback without them.
     QualType T = PVD->getType();
-    if (!utils::isArrayOrPointerType(T) && !T->isReferenceType() &&
+    if (!utils::isArrayOrPointerType(T) &&
+        (Mode == DiffMode::reverse || !T->isReferenceType()) &&
         !(Mode == DiffMode::pullback && EnableVariedAnalysis))
       return true;
     return llvm::any_of(DVI, [PVD](const DiffInputVarInfo& dParam) {
@@ -2598,7 +2610,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     DiffRequest request;
 
     FunctionDecl* FD = E->getDirectCallee();
-    if (!FD || utils::isNoOpDestructorCall(E))
+    // Taking an address needs no derivative of its own: it is differentiated
+    // as `&` is.
+    if (!FD || utils::isNoOpDestructorCall(E) || utils::isAddressOfCall(E))
       return true;
 
     bool nonDiff = false;

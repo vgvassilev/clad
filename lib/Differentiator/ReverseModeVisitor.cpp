@@ -1349,17 +1349,21 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
   StmtDiff
   ReverseModeVisitor::VisitCXXForRangeStmt(const CXXForRangeStmt* FRS) {
+    beginBlock(direction::reverse);
+    LoopCounter loopCounter(*this);
+    ScopeRAII rangeScope(*this, Scope::DeclScope | Scope::ControlScope |
+                                    Scope::BreakScope | Scope::ContinueScope);
+
+    const Stmt* Init = FRS->getInit();
+    StmtDiff VisitInit = Init ? DifferentiateSingleStmt(Init) : StmtDiff{};
+    addToCurrentBlock(VisitInit.getStmt());
+
     const auto* RangeDecl = cast<VarDecl>(FRS->getRangeStmt()->getSingleDecl());
     const auto* BeginDecl = cast<VarDecl>(FRS->getBeginStmt()->getSingleDecl());
     DeclDiff<VarDecl> VisitRange =
         DifferentiateVarDecl(RangeDecl, /*keepLocal=*/true);
     DeclDiff<VarDecl> VisitBegin =
         DifferentiateVarDecl(BeginDecl, /*keepLocal=*/true);
-
-    beginBlock(direction::reverse);
-    LoopCounter loopCounter(*this);
-    ScopeRAII rangeScope(*this, Scope::DeclScope | Scope::ControlScope |
-                                    Scope::BreakScope | Scope::ContinueScope);
 
     llvm::SaveAndRestore<Expr*> SaveCurrentBreakFlagExpr(
         m_CurrentBreakFlagExpr);
@@ -1503,6 +1507,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                 /*CondVar=*/nullptr, counterDecrement, Reverse,
                 FRS->getForLoc(), FRS->getBeginLoc(), FRS->getEndLoc());
     // The reverse block runs bottom-up: the restore follows the loop.
+    addToCurrentBlock(VisitInit.getStmt_dx(), direction::reverse);
     addToCurrentBlock(restoreEnd, direction::reverse);
     addToCurrentBlock(Reverse, direction::reverse);
     Reverse = endBlock(direction::reverse);
@@ -1683,6 +1688,18 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     }
 
     const Stmt* body = FS->getBody();
+    VarDecl* completed = nullptr;
+    if ((condDiff.getStmt_dx() || incDiff.getStmt_dx()) &&
+        m_DiffReq.hasEarlyReturns()) {
+      llvm::SmallVector<const ReturnStmt*, 4> returns;
+      collectReturns(body, returns);
+      if (!returns.empty()) {
+        completed = BuildGlobalVarDecl(m_Context.BoolTy, "_loopCompleted",
+                                       getZeroInit(m_Context.BoolTy));
+        addToBlock(BuildDeclStmt(completed), m_Globals);
+        m_CurrentBreakFlagExpr = BuildDeclRef(completed);
+      }
+    }
     StmtDiff BodyDiff;
     {
       // Only this loop's own facts apply inside it: an inner loop the analysis
@@ -1756,6 +1773,20 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Expr*
         CounterCondition = loopCounter.getCounterConditionResult().get().second;
     Expr* CounterDecrement = loopCounter.getCounterDecrement();
+
+    if (completed) {
+      auto setCompleted = [&](bool value) {
+        return BuildOp(BO_Assign, BuildDeclRef(completed),
+                       ConstantFolder::synthesizeLiteral(m_Context.BoolTy,
+                                                         m_Context, value));
+      };
+      Forward =
+          MakeCompoundStmt({setCompleted(false), Forward, setCompleted(true)});
+      // A return can skip the increment and condition only on the first
+      // reverse iteration of the last invocation of this loop.
+      CounterDecrement =
+          BuildOp(BO_Comma, CounterDecrement, setCompleted(true));
+    }
 
     if (condDiff.getStmt_dx()) {
       /// This part adds the reverse pass of loop condition stmt in the body
@@ -2600,6 +2631,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // differentiate or clone them.
     if (utils::isNoOpDestructorCall(CE))
       return {};
+    if (utils::isAddressOfCall(CE))
+      return DifferentiateAddressOfCall(CE, Visit(CE->getArg(0)));
     const FunctionDecl* FD = CE->getDirectCallee();
     if (!FD) {
       diagUnsupportedIndirectCalls(CE);
@@ -3173,8 +3206,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
         // A user's pullback takes every parameter: hand it a zero adjoint for
         // an argument passed by reference that has none.
-        if (!pullbackFD && hasDynamicNonDiffParams && asGrad &&
-            !getPullbackStateRef()) {
+        if (!pullbackFD && hasDynamicNonDiffParams && asGrad) {
           llvm::SmallVector<Expr*, 16> fullArgs;
           llvm::SmallVector<Stmt*, 4> zeros;
           for (Expr* arg : CallArgs)
@@ -3206,6 +3238,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             fullArgs.push_back(BuildOp(UO_AddrOf, BuildDeclRef(zero)));
           }
           if (complete) {
+            if (Expr* state = getPullbackStateRef())
+              fullArgs.push_back(CloneNode(state));
             DiffRequest fullRequest = pullbackRequest;
             fullRequest.DVI.clear();
             for (const ParmVarDecl* PVD : FD->parameters())
@@ -3596,15 +3630,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         (((hasStoredParams || writesThroughValueArg) && !recordsAreDead &&
           !callerRestoresWrites) ||
          needsForwPass || !pullbackStateType.isNull() || inReverseForw)) {
-      InsertTemplateTagArgs(FD, CallArgs,
+      llvm::SmallVector<Expr*, 16> forwCallArgs(CallArgs.begin(),
+                                                CallArgs.end());
+      InsertTemplateTagArgs(FD, forwCallArgs,
                             (bool)MD && MD->isInstance() &&
                                 !isLambdaCallOperator(MD));
       if (const auto* CD = dyn_cast<CXXConversionDecl>(FD))
-        CallArgs.push_back(
+        forwCallArgs.push_back(
             utils::GetCladTagExpr(m_Sema, CD->getConversionType()));
-      std::size_t FirstAdjointArg = CallArgs.size();
-      CallArgs.insert(CallArgs.end(), revForwAdjointArgs.begin(),
-                      revForwAdjointArgs.end());
+      std::size_t FirstAdjointArg = forwCallArgs.size();
+      forwCallArgs.insert(forwCallArgs.end(), revForwAdjointArgs.begin(),
+                          revForwAdjointArgs.end());
       // FIXME: A reverse_forw takes as writable the adjoint of the object or
       // parameter it returns a reference into, but the reverse_forw calling it
       // may hold that adjoint as const: it copies the constness of its own
@@ -3615,14 +3651,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                            FirstAdjointArg + revForwAdjointArgs.size(),
                            calleeFnForwPassFD->getNumParams());
            I < E; ++I)
-        CallArgs[I] = castAwayAdjointConst(
-            CallArgs[I],
+        forwCallArgs[I] = castAwayAdjointConst(
+            forwCallArgs[I],
             calleeFnForwPassFD->getParamDecl(I)->getType());
       // Pass the same _state carrier the pullback receives, so the reverse_forw
       // fills it in the forward sweep. It precedes any restore_tracker, which
       // remains the trailing argument.
       if (Expr* st = getPullbackStateRef())
-        CallArgs.push_back(CloneNode(st));
+        forwCallArgs.push_back(CloneNode(st));
       // Build the restore_tracker parameter
       // ```
       // clad::restore_tracker _tracker0 = {};
@@ -3717,9 +3753,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // Add the tracker as the last argument of the reverse_forw. A propagated
       // m_RestoreTracker is reused across nested reverse_forw calls; clone it.
       if (trackerExpr)
-        CallArgs.push_back(CloneNode(trackerExpr));
-      call =
-          BuildCallExprToFunction(calleeFnForwPassFD, CallArgs, CUDAExecConfig);
+        forwCallArgs.push_back(CloneNode(trackerExpr));
+      call = BuildCallExprToFunction(calleeFnForwPassFD, forwCallArgs,
+                                     CUDAExecConfig);
       // Sema can reject the reverse-forward call -- e.g. its signature was
       // synthesized for a function clad cannot actually differentiate (an
       // operation reached through an opaque type). Fall through to recreating
@@ -4516,7 +4552,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                              m_Context.DoubleTy, m_Context, /*val=*/0)),
                  m_Globals);
       Expr* condVarRef = BuildDeclRef(condVar);
-      Expr* assignExpr = BuildOp(BO_Assign, condVarRef, Clone(R));
+      // R itself, not a clone: TBR keys what it records on the original nodes,
+      // and a write in R has to find its record.
+      Expr* assignExpr = BuildOp(BO_Assign, condVarRef, R);
       m_Variables.emplace(condVar, AdjointInfo{derivedCondVar});
       auto* IfStmt = clad_compat::IfStmt_Create(
           /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
