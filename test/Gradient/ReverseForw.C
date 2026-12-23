@@ -296,6 +296,11 @@ double f10(double x) {
   return (*mul2(&a) + 1) * x;
 }
 
+double f11(double x) {
+  double a = x;
+  return mul2(&a)[0] * x;
+}
+
 int main() {
   double dx = 0;
   INIT_GRADIENT(f1);
@@ -338,4 +343,8 @@ int main() {
   dx = 0;
   INIT_GRADIENT(f10);
   TEST_GRADIENT(f10, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 9.00
+
+  dx = 0;
+  INIT_GRADIENT(f11);
+  TEST_GRADIENT(f11, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 8.00
 }
