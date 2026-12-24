@@ -31,12 +31,15 @@ void g_pullback(double* p, double* d_p, clad::pullback_state<double> state) {
 double f(double x) { return *g(&x); }
 
 //CHECK: void f_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::pullback_state<double> _state0 = {0.};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = clad::custom_derivatives::g_reverse_forw(&x, _d_x, _state0);
 //CHECK-NEXT:     {
 //CHECK-NEXT:         *_t0.adjoint += 1;
 //CHECK-NEXT:         clad::custom_derivatives::g_pullback(&x, _d_x, _state0);
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 // A void, in-place op whose primal clad could call directly. Because its

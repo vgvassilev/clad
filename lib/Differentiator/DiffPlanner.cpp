@@ -709,6 +709,63 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return F.Found;
   }
 
+  bool DiffRequest::writesParam(const ParmVarDecl* PVD) const {
+    const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
+    if (!Def || !Def->hasBody())
+      return false;
+    if (!m_WrittenParamInfo.HasAnalysisRun) {
+      struct Finder : RecursiveASTVisitor<Finder> {
+        llvm::SmallPtrSet<const ParmVarDecl*, 4> Written;
+        void note(const Expr* E) {
+          const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+          if (const auto* P =
+                  DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr)
+            Written.insert(P);
+        }
+        bool VisitBinaryOperator(BinaryOperator* BO) {
+          if (BO->isAssignmentOp())
+            note(BO->getLHS());
+          return true;
+        }
+        bool VisitUnaryOperator(UnaryOperator* UO) {
+          if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
+            note(UO->getSubExpr());
+          return true;
+        }
+        // A non-const reference bound to the parameter writes it through.
+        bool VisitVarDecl(VarDecl* VD) {
+          QualType T = VD->getType();
+          if (T->isLValueReferenceType() &&
+              !T.getNonReferenceType().isConstQualified() && VD->getInit())
+            note(VD->getInit());
+          return true;
+        }
+        bool VisitCallExpr(CallExpr* CE) {
+          const FunctionDecl* FD = CE->getDirectCallee();
+          if (!FD)
+            return true;
+          // A member operator call passes the object as its first argument.
+          unsigned Shift =
+              isa<CXXOperatorCallExpr>(CE) && isa<CXXMethodDecl>(FD) ? 1 : 0;
+          unsigned E = std::min(CE->getNumArgs(), FD->getNumParams() + Shift);
+          for (unsigned i = Shift; i < E; ++i) {
+            QualType T = FD->getParamDecl(i - Shift)->getType();
+            if (T->isLValueReferenceType() &&
+                !T.getNonReferenceType().isConstQualified())
+              note(CE->getArg(i));
+          }
+          return true;
+        }
+      } F;
+      F.TraverseStmt(Def->getBody());
+      m_WrittenParamInfo = {std::move(F.Written), /*HasAnalysisRun=*/true};
+    }
+    // The body names the definition's parameters, which \p PVD need not be.
+    unsigned Idx = PVD->getFunctionScopeIndex();
+    return Idx < Def->getNumParams() &&
+           m_WrittenParamInfo.Written.count(Def->getParamDecl(Idx));
+  }
+
   llvm::SmallVector<const ParmVarDecl*, 2>
   DiffRequest::getOutputParams() const {
     llvm::SmallVector<const ParmVarDecl*, 2> outputParams;

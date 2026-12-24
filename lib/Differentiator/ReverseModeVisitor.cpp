@@ -564,11 +564,53 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (m_DiffReq.hasEarlyReturns())
       numberUngatedReturns(m_DiffReq->getBody());
 
+    // The reverse sweep resets the adjoint of a parameter the function writes,
+    // which would discard what the caller's adjoint already held: a gradient
+    // adds to it (#888). Set that aside, start from zero, and add it back at
+    // the end. A kernel's threads share the adjoint, and a plain save and
+    // restore would race, so a kernel is left as it was.
+    llvm::SmallVector<std::pair<VarDecl*, VarDecl*>, 4> SavedAdjoints;
+    if (m_DiffReq.Mode == DiffMode::reverse &&
+        !m_DiffReq->hasAttr<CUDAGlobalAttr>()) {
+      for (const ParmVarDecl* PVD : m_DiffReq->parameters()) {
+        if (PVD->getType()->isReferenceType() ||
+            !PVD->getType()->isArithmeticType() || !m_DiffReq.writesParam(PVD))
+          continue;
+        auto Clone = m_DeclReplacements.find(PVD);
+        if (Clone == m_DeclReplacements.end())
+          continue;
+        // Only an adjoint parameter carries the caller's value; a parameter
+        // not differentiated has a local adjoint instead.
+        auto It = m_Variables.find(Clone->second);
+        if (It == m_Variables.end() || It->second.Wrap != AdjointInfo::Deref ||
+            !isa<ParmVarDecl>(It->second.Decl))
+          continue;
+        VarDecl* dPVD = It->second.Decl;
+        QualType Ty = dPVD->getType()->getPointeeType();
+        VarDecl* Saved =
+            BuildGlobalVarDecl(Ty.getUnqualifiedType(), dPVD->getName(),
+                               BuildOp(UO_Deref, BuildDeclRef(dPVD)));
+        addToBlock(BuildDeclStmt(Saved), m_Globals);
+        addToBlock(BuildOp(BO_Assign, BuildOp(UO_Deref, BuildDeclRef(dPVD)),
+                           getZeroInit(Ty)),
+                   m_Globals);
+        SavedAdjoints.emplace_back(dPVD, Saved);
+      }
+    }
     // Start the visitation process which outputs the statements in the
     // current block.
     StmtDiff BodyDiff = Visit(m_DiffReq->getBody());
     Stmt* Forward = BodyDiff.getStmt();
     Stmt* Reverse = BodyDiff.getStmt_dx();
+    if (!SavedAdjoints.empty()) {
+      Stmts Flushed;
+      utils::AppendIndividualStmts(Flushed, Reverse);
+      for (auto [dPVD, Saved] : SavedAdjoints)
+        Flushed.push_back(BuildOp(BO_AddAssign,
+                                  BuildOp(UO_Deref, BuildDeclRef(dPVD)),
+                                  BuildDeclRef(Saved)));
+      Reverse = MakeCompoundStmt(Flushed);
+    }
     // Create the body of the function.
     // Firstly, all "global" Stmts are put into fn's body.
     for (Stmt* S : m_Globals)

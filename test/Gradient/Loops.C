@@ -359,6 +359,8 @@ double f5(double x){
 } // == x + 10
 
 // CHECK: void f5_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     int i = 0;
 // CHECK-NEXT:     unsigned int _t0;
@@ -366,6 +368,7 @@ double f5(double x){
 // CHECK-NEXT:         x++;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_x += 1;
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double f_const_local(double x) {

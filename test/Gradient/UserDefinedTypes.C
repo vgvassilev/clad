@@ -346,11 +346,14 @@ double fn10(double x, double y) {
 }
 
 // CHECK: void fn10_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     A<double>::PtrType _d_ptr = _d_x;
 // CHECK-NEXT:     A<double>::PtrType ptr = &x;
 // CHECK-NEXT:     ptr[0] += 6;
 // CHECK-NEXT:     *_d_ptr += 1;
 // CHECK-NEXT:     double _r_d0 = _d_ptr[0];
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double operator+(const double& x, const Tangent& t) {
@@ -974,6 +977,8 @@ double fn26(double x, double y) {
 }
 
 // CHECK:  void fn26_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:      ptrClass p(&x);
 // CHECK-NEXT:      ptrClass _d_p(_d_x);
 // CHECK-NEXT:      clad::ValueAndAdjoint<double &, double &> _t0 = operator_star_reverse_forw(&p, &_d_p);
@@ -981,6 +986,7 @@ double fn26(double x, double y) {
 // CHECK-NEXT:      _t0.adjoint += 1;
 // CHECK-NEXT:      operator_star_pullback(&p, &_d_p);
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT:  }
 
 struct MyStructWrapper {
@@ -1158,6 +1164,8 @@ double fn31(double x, double y) {
 }
 
 // CHECK:  void fn31_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_y0 = *_d_y;
+// CHECK-NEXT:     *_d_y = 0.;
 // CHECK-NEXT:      PtrAndValAggr _d_s = {0., _d_y};
 // CHECK-NEXT:      PtrAndValAggr s = {x, &y};
 // CHECK-NEXT:      {
@@ -1165,6 +1173,7 @@ double fn31(double x, double y) {
 // CHECK-NEXT:          *_d_s.ptr += 1;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      *_d_x += _d_s.x;
+// CHECK-NEXT:     *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
 double fn32(double x, double y) {
@@ -1174,6 +1183,10 @@ double fn32(double x, double y) {
 
 // CHECK:  void fn32_grad(double x, double y, double *_d_x, double *_d_y) {
 //// Note: {{ is represented with {{[{][{]}} because of regex
+// CHECK-NEXT:      double _d_x0 = *_d_x;
+// CHECK-NEXT:      *_d_x = 0.;
+// CHECK-NEXT:      double _d_y0 = *_d_y;
+// CHECK-NEXT:      *_d_y = 0.;
 // CHECK-NEXT:      PtrAndValAggr _d_s[2] = {{[{][{]}}0., _d_x}, {0., _d_y{{[}][}]}};
 // CHECK-NEXT:      PtrAndValAggr s[2] = {{[{][{]}}x, &x}, {y, &y{{[}][}]}};
 // CHECK-NEXT:      {
@@ -1184,6 +1197,8 @@ double fn32(double x, double y) {
 // CHECK-NEXT:          *_d_x += _d_s[0].x;
 // CHECK-NEXT:          *_d_y += _d_s[1].x;
 // CHECK-NEXT:      }
+// CHECK-NEXT:      *_d_x += _d_x0;
+// CHECK-NEXT:      *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
 class PIBase {
@@ -1300,9 +1315,12 @@ double fn35(double x, double y) {
 }
 
 // CHECK:  void fn35_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_y0 = *_d_y;
+// CHECK-NEXT:     *_d_y = 0.;
 // CHECK-NEXT:      double &_d_ref = *(PtrAndValAggr){0., _d_y}.ptr;
 // CHECK-NEXT:      double &ref = *(PtrAndValAggr){x, &y}.ptr;
 // CHECK-NEXT:      _d_ref += 1;
+// CHECK-NEXT:     *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
 class PrivClass {

@@ -63,6 +63,8 @@ double f1(double x) {
 }
 
 //CHECK: void f1_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::restore_tracker _tracker0 = {};
 //CHECK-NEXT:     _tracker0.clear();
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = nested_reverse_forw(&x, -6, _d_x, 0, _tracker0);
@@ -73,6 +75,7 @@ double f1(double x) {
 //CHECK-NEXT:         nested_pullback(&x, -6, _d_x, &_r0);
 //CHECK-NEXT:         _tracker0.restore();
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 enum State {
@@ -114,12 +117,15 @@ double f2(double x) {
 }
 
 //CHECK: void f2_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = filter_reverse_forw(&x, State::should_return, _d_x, static_cast<State>(0U));
 //CHECK-NEXT:     {
 //CHECK-NEXT:         *_t0.adjoint += 1;
 //CHECK-NEXT:         State _r0 = static_cast<State>(0U);
 //CHECK-NEXT:         filter_pullback(&x, State::should_return, _d_x, &_r0);
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 // A short-circuit condition builds an `if (L) _cond = R` scaffold whose blocks
@@ -174,6 +180,8 @@ double f4(double x) {
 }
 
 //CHECK: void f4_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     int _d_i = 0;
 //CHECK-NEXT:     int i = 0;
 //CHECK-NEXT:     clad::tape<clad::restore_tracker> _tracker0 = {};
@@ -195,6 +203,7 @@ double f4(double x) {
 //CHECK-NEXT:         clad::pop(_tracker0);
 //CHECK-NEXT:         clad::pop(_t1);
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 // For a reverse_forw call inside a branch the ValueAndAdjoint store must also
@@ -209,6 +218,8 @@ double f5(double x, int flag) {
 
 //CHECK: void f5_grad_0(double x, int flag, double *_d_x) {
 //CHECK-NEXT:     int _d_flag = 0;
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     bool _cond0;
 //CHECK-NEXT:     clad::restore_tracker _tracker0 = {};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0;
@@ -230,6 +241,7 @@ double f5(double x, int flag) {
 //CHECK-NEXT:         _tracker0.restore();
 //CHECK-NEXT:     }
 //CHECK-NEXT:     *_d_x += _d_r;
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 // A reference-typed ValueAndAdjoint cannot be hoisted whole (a reference
@@ -250,6 +262,8 @@ double f6(double x, int flag) {
 
 //CHECK: void f6_grad_0(double x, int flag, double *_d_x) {
 //CHECK-NEXT:     int _d_flag = 0;
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     bool _cond0;
 //CHECK-NEXT:     double _t0;
 //CHECK-NEXT:     double *_t2;
@@ -273,6 +287,7 @@ double f6(double x, int flag) {
 //CHECK-NEXT:         amplify_pullback(x, _d_x);
 //CHECK-NEXT:     }
 //CHECK-NEXT:     *_d_x += _d_r;
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 int main() {

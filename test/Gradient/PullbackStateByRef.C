@@ -38,12 +38,15 @@ double f(double x) { return *rec(&x); }
 // The carrier is declared once and passed to both calls as an lvalue, so the
 // same object serves the reverse_forw's out-param and the pullback's reference.
 //CHECK: void f_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::pullback_state<Recorded> _state0 = {{.*}};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = clad::custom_derivatives::rec_reverse_forw(&x, _d_x, _state0);
 //CHECK-NEXT:     {
 //CHECK-NEXT:         *_t0.adjoint += 1;
 //CHECK-NEXT:         clad::custom_derivatives::rec_pullback(&x, _d_x, _state0);
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 // The by-value convention still matches, so existing custom derivatives keep
@@ -64,12 +67,15 @@ void val_pullback(double* p, double* d_p, clad::pullback_state<double> state) {
 double fv(double x) { return *val(&x); }
 
 //CHECK: void fv_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::pullback_state<double> _state0 = {0.};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = clad::custom_derivatives::val_reverse_forw(&x, _d_x, _state0);
 //CHECK-NEXT:     {
 //CHECK-NEXT:         *_t0.adjoint += 1;
 //CHECK-NEXT:         clad::custom_derivatives::val_pullback(&x, _d_x, _state0);
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 int main() {
