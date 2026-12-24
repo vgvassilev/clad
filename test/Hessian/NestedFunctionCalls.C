@@ -46,11 +46,11 @@ double f2(double x, double y){
 
 // CHECK: inline void f2_pushforward_pullback(double x, double y, double _d_x, double _d_y, clad::ValueAndPushforward<double, double> _d_y0, double *_d_x0, double *_d_y1) {
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
-// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t00 = f_pushforward(x, y, _d_x, _d_y);
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = f_pushforward(x, y, _d_x, _d_y);
 // CHECK-NEXT:     double _d_d_ans = 0.;
-// CHECK-NEXT:     double _d_ans = _t00.pushforward;
+// CHECK-NEXT:     double _d_ans = _t0.pushforward;
 // CHECK-NEXT:     double _d_ans0 = 0.;
-// CHECK-NEXT:     double ans = _t00.value;
+// CHECK-NEXT:     double ans = _t0.value;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_ans0 += _d_y0.value;
 // CHECK-NEXT:         _d_d_ans += _d_y0.pushforward;

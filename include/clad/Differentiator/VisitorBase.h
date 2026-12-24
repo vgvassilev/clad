@@ -831,7 +831,16 @@ namespace clad {
     /// Creates unique identifier of the form "_nameBase<number>" that is
     /// guaranteed not to collide with anything in the current scope.
     clang::IdentifierInfo* CreateUniqueIdentifier(llvm::StringRef nameBase);
+    /// The identifier for the clone of the user's variable \p VD: its own
+    /// name, numbered only if that is taken in the current scope. Unlike
+    /// CreateUniqueIdentifier, a leading underscore does not make it one of
+    /// clad's numbered temporaries.
+    clang::IdentifierInfo* CreateCloneIdentifier(const clang::VarDecl* VD);
     std::unordered_map<std::string, std::size_t> m_idCtr;
+    /// The first of \p nameBase, \p nameBase0, \p nameBase1, ... that is
+    /// free in the current scope; a counted name always carries a number.
+    clang::IdentifierInfo* findFreeIdentifier(llvm::StringRef nameBase,
+                                              bool countedName);
 
     /// Makes a statement clad copied into the derivative refer to what it
     /// should there; see ReferencesUpdater.
