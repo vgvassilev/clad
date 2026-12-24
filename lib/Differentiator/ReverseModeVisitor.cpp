@@ -2168,11 +2168,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return m_V.BuildDeclRef(Acc);
   }
 
+  // A returned pointer may alias storage restored by the call's pullback.
+  static bool hasMutatingPointerCall(const Stmt* S) {
+    if (!S)
+      return false;
+    if (const auto* CE = dyn_cast<CallExpr>(S)) {
+      const auto* FD = CE->getDirectCallee();
+      if (FD && CE->getType()->isPointerType() &&
+          utils::hasMemoryTypeParams(FD))
+        return true;
+    }
+    return llvm::any_of(S->children(), hasMutatingPointerCall);
+  }
+
   StmtDiff
   ReverseModeVisitor::VisitArraySubscriptExpr(const ArraySubscriptExpr* ASE) {
     auto ASI = SplitArraySubscript(ASE);
     const Expr* Base = ASI.first;
     const auto& Indices = ASI.second;
+    std::size_t insertionPoint = getCurrentBlock(direction::reverse).size();
     StmtDiff BaseDiff = Visit(Base);
     llvm::SmallVector<Expr*, 4> clonedIndices(Indices.size());
     llvm::SmallVector<Expr*, 4> reverseIndices(Indices.size());
@@ -2204,8 +2218,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                           : nullptr;
     if (!incTarget)
       incTarget = CloneNode(result);
-    if (Expr* add_assign = BuildDiffIncrement(incTarget))
-      addToCurrentBlock(add_assign, direction::reverse);
+    if (Expr* add_assign = BuildDiffIncrement(incTarget)) {
+      // As for *f(), seed the element before the base call's pullback.
+      if (hasMutatingPointerCall(Base)) {
+        Stmts& block = getCurrentBlock(direction::reverse);
+        block.insert(block.begin() + insertionPoint, add_assign);
+      } else
+        addToCurrentBlock(add_assign, direction::reverse);
+    }
     if (m_ExternalSource)
       m_ExternalSource->ActAfterProcessingArraySubscriptExpr(valueForRevSweep);
     return StmtDiff(cloned, result, valueForRevSweep);
@@ -4183,7 +4203,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // in the reverse sweep and in RMV::VisitBinaryOperator
       // the order is not reversed.
       beginBlock(direction::reverse);
-      if (diffR && !utils::ShouldRecompute(LStored.getExpr(), m_Context))
+      if (diffR && (!utils::ShouldRecompute(LStored.getExpr(), m_Context) ||
+                    hasMutatingPointerCall(L)))
         LStored = GlobalStoreAndRef(LStored.getExpr(), /*prefix=*/"_t",
                                     /*force=*/true);
       Stmt* LPop = endBlock(direction::reverse);
@@ -4227,7 +4248,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       bool diffR =
           !R->EvaluateAsConstantExpr(dummy, m_Context) || RDelayed.needsUpdate;
       beginBlock(direction::reverse);
-      if (diffR && !utils::ShouldRecompute(LStored.getExpr(), m_Context))
+      if (diffR && (!utils::ShouldRecompute(LStored.getExpr(), m_Context) ||
+                    hasMutatingPointerCall(L)))
         LStored = GlobalStoreAndRef(LStored.getExpr(), /*prefix=*/"_t",
                                     /*force=*/true);
       Stmt* LPop = endBlock(direction::reverse);
@@ -5888,7 +5910,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   ReverseModeVisitor::DelayedGlobalStoreAndRef(Expr* E, llvm::StringRef prefix,
                                                bool forceStore, bool isNeeded) {
     assert(E && "must be provided");
-    if (!utils::UsefulToStore(E)) {
+    // Visiting a dereference such as *f() here would evaluate f twice.
+    if (!utils::UsefulToStore(E) && !hasMutatingPointerCall(E)) {
       StmtDiff Ediff = Visit(E);
       return DelayedStoreResult{*this, Ediff,
                                 /*Declaration=*/nullptr,
