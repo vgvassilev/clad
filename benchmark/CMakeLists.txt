@@ -76,7 +76,7 @@ set_target_properties(benchmark-clad PROPERTIES FOLDER "Clad benchmarks")
 
 find_package(CUDAToolkit QUIET)
 if(CUDAToolkit_FOUND)
-  foreach(bench LULESH XSBench)
+  foreach(bench LULESH XSBench RSBench)
     execute_process(
       COMMAND git apply --check "${CMAKE_CURRENT_SOURCE_DIR}/${bench}_diff.patch"
       WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/${bench}"
@@ -127,6 +127,26 @@ if(CUDAToolkit_FOUND)
   )
   
   target_include_directories(XSBench_Benchmark PRIVATE ${lulesh-cuda_SOURCE_DIR}/XSBench)
+
+  set(RSBENCH_SOURCES
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/main.cu
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/simulation.cu
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/io.cu
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/init.cu
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/material.cu
+    ${lulesh-cuda_SOURCE_DIR}/RSBench/utils.cu
+  )
+
+  set_source_files_properties(${RSBENCH_SOURCES} PROPERTIES LANGUAGE CXX)
+  CB_ADD_CUDA_BENCHMARK(RSBench_Benchmark ${RSBENCH_SOURCES})
+  target_compile_options(RSBench_Benchmark PRIVATE -fno-openmp)
+  target_compile_definitions(RSBench_Benchmark PRIVATE
+    VERIFY=1
+    ALWAYS_INLINE=1
+    USE_CLAD=1
+  )
+
+  target_include_directories(RSBench_Benchmark PRIVATE ${lulesh-cuda_SOURCE_DIR}/RSBench)
 endif()
 
 
