@@ -675,6 +675,18 @@ namespace clad {
     bool countedName =
         nameBase.starts_with("_") && !nameBase.starts_with("_d_") &&
         !nameBase.starts_with("_delta_") && isRangedVar && nameBase != "_this";
+    return findFreeIdentifier(nameBase, countedName);
+  }
+
+  IdentifierInfo* VisitorBase::CreateCloneIdentifier(const VarDecl* VD) {
+    // The unnamed variable of a structured binding is given clad's own name.
+    if (VD->getName().empty())
+      return CreateUniqueIdentifier(CloneName(VD));
+    return findFreeIdentifier(VD->getName(), /*countedName=*/false);
+  }
+
+  IdentifierInfo* VisitorBase::findFreeIdentifier(llvm::StringRef nameBase,
+                                                  bool countedName) {
     std::size_t idx = 0;
     std::size_t& id = countedName ? m_idCtr[nameBase.str()] : idx;
     std::string idStr = countedName ? std::to_string(id) : "";

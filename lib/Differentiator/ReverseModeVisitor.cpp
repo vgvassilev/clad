@@ -4899,8 +4899,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       VDCloneTSI = m_Context.getTrivialTypeSourceInfo(VDCloneType, noLoc);
     }
 
-    VDClone = BuildGlobalVarDecl(VDCloneType, CloneName(VD), initDiff.getExpr(),
-                                 VD->isDirectInit(), VDCloneTSI, SC);
+    VDClone = BuildVarDecl(VDCloneType, CreateCloneIdentifier(VD),
+                           m_DerivativeFnScope, initDiff.getExpr(),
+                           VD->isDirectInit(), VDCloneTSI, SC);
 
     // The choice of isDirectInit is mostly stylistic.
     bool isRealConstArray = false;

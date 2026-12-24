@@ -691,12 +691,12 @@ int main() {
 // CHECK-NEXT:     a[0] = 5;
 // CHECK-NEXT:     a[1] = y;
 // CHECK-NEXT:         std::array<double, 3> _d_b = {{.*}};
-// CHECK-NEXT:         std::array<double, 3> _b0;
-// CHECK-NEXT:     _b0[0] = x;
-// CHECK-NEXT:     _b0[1] = 0;
-// CHECK-NEXT:     _b0[2] = x * x;
+// CHECK-NEXT:         std::array<double, 3> _b;
+// CHECK-NEXT:     _b[0] = x;
+// CHECK-NEXT:     _b[1] = 0;
+// CHECK-NEXT:     _b[2] = x * x;
 // CHECK-NEXT:         std::array<double, 3> _d_b0 = {{.*}};
-// CHECK-NEXT:         const std::array<double, 3> b = _b0;
+// CHECK-NEXT:         const std::array<double, 3> b = _b;
 // Whether a.back() and b.front() are stored or read again depends on how the
 // standard library writes them: as a pure element accessor or not.
 // CHECK:                  {{.*}}front_pullback(&b, {{.*}}, &_d_b0);
@@ -705,7 +705,7 @@ int main() {
 // CHECK-NEXT:             {{.*size_type|size_t}} _r1 = {{0U|0UL}};
 // CHECK-NEXT:             {{.*}}operator_subscript_pullback(&b, 1, 1, &_d_b0, &_r1);
 // CHECK-NEXT:         }
-// CHECK:              {{.*}}constructor_pullback(_b0, &_d_b0, &_d_b);
+// CHECK:              {{.*}}constructor_pullback(_b, &_d_b0, &_d_b);
 // CHECK:                  {
 // CHECK-NEXT:             {{.*}}value_type _r_d4 = _d_b[2];
 // CHECK-NEXT:             _d_b[2] = 0.;

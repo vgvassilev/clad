@@ -599,8 +599,8 @@ std::complex<double> fn10(double i, double j) {
 // CHECK-NEXT:  }
 
 // CHECK:  inline clad::ValueAndPushforward<{{(std::)?}}complex<double>, {{(std::)?}}complex<double> > operator_plus_pushforward(const complex<double> &__x, const complex<double> &__y, const complex<double> &_d___x, const complex<double> &_d___y) {{.*}}{
-// CHECK:           clad::ValueAndPushforward<{{(std::)?}}complex<double> &, {{(std::)?}}complex<double> &> _t0 = {{(std::)?}}operator_plus_equal_pushforward(&__{{t|r}}0, __y, &_d___{{t|r}}, _d___y);
-// CHECK-NEXT:      return {__{{t|r}}0, _d___{{t|r}}};
+// CHECK:           clad::ValueAndPushforward<{{(std::)?}}complex<double> &, {{(std::)?}}complex<double> &> _t0 = {{(std::)?}}operator_plus_equal_pushforward(&__{{t|r}}, __y, &_d___{{t|r}}, _d___y);
+// CHECK-NEXT:      return {__{{t|r}}, _d___{{t|r}}};
 // CHECK-NEXT:  }
 
 // CHECK: std::complex<double> fn10_darg0(double i, double j) {

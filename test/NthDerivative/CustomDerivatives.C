@@ -71,17 +71,17 @@ float test_trig(float x, float y, int a, int b) {
 // CHECK-NEXT:    ValueAndPushforward<double, double> _d__t3 = _t3.pushforward;
 // CHECK-NEXT:    ValueAndPushforward<double, double> _t30 = _t3.value;
 // CHECK-NEXT:    double &_d__t4 = _d__t1.value;
-// CHECK-NEXT:    double &_t40 = _t10.value;
+// CHECK-NEXT:     double &_t4 = _t10.value;
 // CHECK-NEXT:    double &_d__t5 = _d__t3.value;
-// CHECK-NEXT:    double &_t50 = _t30.value;
-// CHECK-NEXT:    double &_t4 = _t10.pushforward;
-// CHECK-NEXT:    double &_t5 = _t30.pushforward;
-// CHECK-NEXT:    float _d__d_k = _d__t1.pushforward * _t50 + _t4 * _d__t5 + _d__t4 * _t5 + _t40 * _d__t3.pushforward;
-// CHECK-NEXT:    float _d_k = _t4 * _t50 + _t40 * _t5;
-// CHECK-NEXT:    float _d_k0 = _d__t4 * _t50 + _t40 * _d__t5;
-// CHECK-NEXT:    float k = _t40 * _t50;
-// CHECK-NEXT:    return _d__d_k;
-// CHECK-NEXT:}
+// CHECK-NEXT:     double &_t5 = _t30.value;
+// CHECK-NEXT:     double &_t6 = _t10.pushforward;
+// CHECK-NEXT:     double &_t7 = _t30.pushforward;
+// CHECK-NEXT:     float _d__d_k = _d__t1.pushforward * _t5 + _t6 * _d__t5 + _d__t4 * _t7 + _t4 * _d__t3.pushforward;
+// CHECK-NEXT:     float _d_k = _t6 * _t5 + _t4 * _t7;
+// CHECK-NEXT:     float _d_k0 = _d__t4 * _t5 + _t4 * _d__t5;
+// CHECK-NEXT:     float k = _t4 * _t5;
+// CHECK-NEXT:     return _d__d_k;
+// CHECK-NEXT: }
 // CHECK:   float test_trig_d2arg1(float x, float y, int a, int b) {
 // CHECK-NEXT:    float _d_x = 0;
 // CHECK-NEXT:    float _d_y = 1;
@@ -108,17 +108,17 @@ float test_trig(float x, float y, int a, int b) {
 // CHECK-NEXT:    ValueAndPushforward<double, double> _d__t3 = _t3.pushforward;
 // CHECK-NEXT:    ValueAndPushforward<double, double> _t30 = _t3.value;
 // CHECK-NEXT:    double &_d__t4 = _d__t1.value;
-// CHECK-NEXT:    double &_t40 = _t10.value;
+// CHECK-NEXT:     double &_t4 = _t10.value;
 // CHECK-NEXT:    double &_d__t5 = _d__t3.value;
-// CHECK-NEXT:    double &_t50 = _t30.value;
-// CHECK-NEXT:    double &_t4 = _t10.pushforward;
-// CHECK-NEXT:    double &_t5 = _t30.pushforward;
-// CHECK-NEXT:    float _d__d_k = _d__t1.pushforward * _t50 + _t4 * _d__t5 + _d__t4 * _t5 + _t40 * _d__t3.pushforward;
-// CHECK-NEXT:    float _d_k = _t4 * _t50 + _t40 * _t5;
-// CHECK-NEXT:    float _d_k0 = _d__t4 * _t50 + _t40 * _d__t5;
-// CHECK-NEXT:    float k = _t40 * _t50;
-// CHECK-NEXT:    return _d__d_k;
-// CHECK-NEXT:}
+// CHECK-NEXT:     double &_t5 = _t30.value;
+// CHECK-NEXT:     double &_t6 = _t10.pushforward;
+// CHECK-NEXT:     double &_t7 = _t30.pushforward;
+// CHECK-NEXT:     float _d__d_k = _d__t1.pushforward * _t5 + _t6 * _d__t5 + _d__t4 * _t7 + _t4 * _d__t3.pushforward;
+// CHECK-NEXT:     float _d_k = _t6 * _t5 + _t4 * _t7;
+// CHECK-NEXT:     float _d_k0 = _d__t4 * _t5 + _t4 * _d__t5;
+// CHECK-NEXT:     float k = _t4 * _t5;
+// CHECK-NEXT:     return _d__d_k;
+// CHECK-NEXT: }
 
 float test_exp(float x) {
     return exp(x * x);
