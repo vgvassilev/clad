@@ -9,8 +9,8 @@ constexpr double fn(double x, double y) {
 }
 
 //CHECK: constexpr double fn_darg0(double x, double y) {
-//CHECK-NEXT:    double _d_x = 1;
-//CHECK-NEXT:    double _d_y = 0;
+//CHECK-NEXT:    double _d_x = 1.;
+//CHECK-NEXT:    double _d_y = 0.;
 //CHECK-NEXT:    return ((_d_x + _d_y) * 2) / 4.;
 //CHECK-NEXT:    }
 
@@ -21,9 +21,9 @@ constexpr double mul(double a, double b, double c) {
 }
 
 //CHECK: constexpr double mul_darg0(double a, double b, double c) {
-//CHECK-NEXT:    double _d_a = 1;
-//CHECK-NEXT:    double _d_b = 0;
-//CHECK-NEXT:    double _d_c = 0;
+//CHECK-NEXT:    double _d_a = 1.;
+//CHECK-NEXT:    double _d_b = 0.;
+//CHECK-NEXT:    double _d_c = 0.;
 //CHECK-NEXT:    double _d_val = 0.;
 //CHECK-NEXT:    double val = 99.;
 //CHECK-NEXT:    double _d_result = _d_val * a + val * _d_a - _d_b + _d_c;

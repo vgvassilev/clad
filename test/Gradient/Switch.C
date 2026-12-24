@@ -59,7 +59,7 @@ double fn1(double i, double j) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:
@@ -173,7 +173,7 @@ double fn2(double i, double j) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:
@@ -293,7 +293,7 @@ double fn3(double i, double j) {
 // CHECK-NEXT:                 }
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     while (_t0)
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {
@@ -401,7 +401,7 @@ double fn4(double i, double j) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (1) {
 // CHECK-NEXT:           case 1:
@@ -462,7 +462,7 @@ double fn5(double i, double j) {
 // CHECK-NEXT:             res += i * j;
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           case 1:
@@ -507,7 +507,7 @@ double fn6(double u, double v) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:
@@ -590,7 +590,7 @@ double fn7(double u, double v) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     for (; _t0; _t0--) {
 // CHECK-NEXT:         --i;
 // CHECK-NEXT:         {
@@ -708,7 +708,7 @@ double fn24(double x, double y, Op op) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           case Div:
@@ -804,8 +804,8 @@ double switchReturn(double x, double y, int k) {
 // CHECK-NEXT:                   default:
 // CHECK-NEXT:                     ;
 // CHECK-NEXT:                     {
-// CHECK-NEXT:                         *_d_y += 1 * y;
-// CHECK-NEXT:                         *_d_y += y * 1;
+// CHECK-NEXT:                         *_d_y += 1. * y;
+// CHECK-NEXT:                         *_d_y += y * 1.;
 // CHECK-NEXT:                     }
 // CHECK-NEXT:                 }
 // CHECK-NEXT:                 if (_cond0 != 0 && _cond0 != 1)
@@ -816,8 +816,8 @@ double switchReturn(double x, double y, int k) {
 // CHECK-NEXT:                   case 1:
 // CHECK-NEXT:                     ;
 // CHECK-NEXT:                     {
-// CHECK-NEXT:                         *_d_x += 1 * y;
-// CHECK-NEXT:                         *_d_y += x * 1;
+// CHECK-NEXT:                         *_d_x += 1. * y;
+// CHECK-NEXT:                         *_d_y += x * 1.;
 // CHECK-NEXT:                     }
 // CHECK-NEXT:                 }
 // CHECK-NEXT:                 if (1 == _cond0)
@@ -828,8 +828,8 @@ double switchReturn(double x, double y, int k) {
 // CHECK-NEXT:                   case 0:
 // CHECK-NEXT:                     ;
 // CHECK-NEXT:                     {
-// CHECK-NEXT:                         *_d_x += 1 * x;
-// CHECK-NEXT:                         *_d_x += x * 1;
+// CHECK-NEXT:                         *_d_x += 1. * x;
+// CHECK-NEXT:                         *_d_x += x * 1.;
 // CHECK-NEXT:                     }
 // CHECK-NEXT:                 }
 // CHECK-NEXT:                 if (0 == _cond0)

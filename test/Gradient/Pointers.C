@@ -11,8 +11,8 @@ double nonMemFn(double i) {
 }
 // CHECK: void nonMemFn_grad(double i, double *_d_i) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1 * i;
-// CHECK-NEXT:         *_d_i += i * 1;
+// CHECK-NEXT:         *_d_i += 1. * i;
+// CHECK-NEXT:         *_d_i += i * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -37,7 +37,7 @@ double minimalPointer(double x) {
 // CHECK-NEXT:     double *const p = &x;
 // CHECK-NEXT:     double _t0 = *p;
 // CHECK-NEXT:     *p = *p * *p;
-// CHECK-NEXT:     *_d_p += 1;
+// CHECK-NEXT:     *_d_p += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *p = _t0;
 // CHECK-NEXT:         double _r_d0 = *_d_p;
@@ -89,7 +89,7 @@ double arrayPointer(const double* arr) {
 // CHECK-NEXT:     _d_p = _d_p - 2;
 // CHECK-NEXT:     p = p - 2;
 // CHECK-NEXT:     sum += 5 * *p;
-// CHECK-NEXT:     _d_sum += 1;
+// CHECK-NEXT:     _d_sum += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d3 = _d_sum;
 // CHECK-NEXT:         *_d_p += 5 * _r_d3;
@@ -149,7 +149,7 @@ double pointerParam(const double* arr, size_t n) {
 // CHECK-NEXT:         _d_arr = _d_arr + 1;
 // CHECK-NEXT:         arr = arr + 1;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_sum += 1;
+// CHECK-NEXT:     _d_sum += 1.;
 // CHECK-NEXT:     for (; _t0; _t0--) {
 // CHECK-NEXT:         --i;
 // CHECK-NEXT:         {
@@ -210,7 +210,7 @@ double pointerMultipleParams(const double* a, const double* b) {
 // CHECK-NEXT:     --_d_a;
 // CHECK-NEXT:     --a;
 // CHECK-NEXT:     sum += a[0] + b[0];
-// CHECK-NEXT:     _d_sum += 1;
+// CHECK-NEXT:     _d_sum += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d3 = _d_sum;
 // CHECK-NEXT:         _d_a[0] += _r_d3;
@@ -267,7 +267,7 @@ double newAndDeletePointer(double i, double j) {
 // CHECK-NEXT:     r[1] = i * j;
 // CHECK-NEXT:     double _d_sum = 0.;
 // CHECK-NEXT:     double sum = *p + *q + r[0] + r[1];
-// CHECK-NEXT:     _d_sum += 1;
+// CHECK-NEXT:     _d_sum += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *_d_p += _d_sum;
 // CHECK-NEXT:         *_d_q += _d_sum;
@@ -311,7 +311,7 @@ double condNewPointer(double x, int n) {
 // CHECK-NEXT:     p[0] = x * x;
 // CHECK-NEXT:     double _d_r = 0.;
 // CHECK-NEXT:     double r = p[0];
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     _d_p[0] += _d_r;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = _d_p[0];
@@ -340,8 +340,8 @@ double placementNewPointer(double x) {
 // CHECK-NEXT:     double _t1 = *(double *)_t0;
 // CHECK-NEXT:     new (_t0) double(buf[0] * x);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_buf[0] += 1 * x;
-// CHECK-NEXT:         *_d_x += buf[0] * 1;
+// CHECK-NEXT:         _d_buf[0] += 1. * x;
+// CHECK-NEXT:         *_d_x += buf[0] * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_p--;
@@ -376,7 +376,7 @@ double assignedNewPointer(double x) {
 // CHECK-NEXT:     double r = p[0];
 // CHECK-NEXT:     double *_t1 = p;
 // CHECK-NEXT:     double *_t2 = _d_p;
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     _d_p[0] += _d_r;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = _d_p[0];
@@ -409,7 +409,7 @@ double condPointerToPointer(double x, int c) {
 // CHECK-NEXT:     double **_d_r = c ? &_d_p : &_d_q;
 // CHECK-NEXT:     double **r = c ? &p : &q;
 // CHECK-NEXT:     **r = x * x;
-// CHECK-NEXT:     _d_y += 1;
+// CHECK-NEXT:     _d_y += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = **_d_r;
 // CHECK-NEXT:         **_d_r = 0.;
@@ -435,7 +435,7 @@ double structPointer (double x) {
 // CHECK-NEXT:     T *t = new T({x, /*implicit*/(int)0});
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = t->x;
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     _d_t->x += _d_res;
 // CHECK-NEXT:     *_d_x += (*_d_t).x;
 // CHECK-NEXT:     delete t;
@@ -483,7 +483,7 @@ double cStyleMemoryAlloc(double x, size_t n) {
 // CHECK-NEXT:     p[1] = 2 * x;
 // CHECK-NEXT:     double _t5 = res;
 // CHECK-NEXT:     res += p[1];
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         res = _t5;
 // CHECK-NEXT:         double _r_d3 = _d_res;
@@ -553,7 +553,7 @@ double nestedPtrFn (double x, double y) {
 // CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = ptrValFn_reverse_forw(arr, 1, _d_arr, 0, _tracker0);
 // CHECK-NEXT:     double *_d_z = _t0.adjoint;
 // CHECK-NEXT:     double *z = _t0.value;
-// CHECK-NEXT:     *_d_z += 1;
+// CHECK-NEXT:     *_d_z += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         int _r0 = 0;
@@ -578,7 +578,7 @@ double listInitPtrFn (double x, double y) {
 // CHECK-NEXT:      double *_d_ptr{_d_x};
 // CHECK-NEXT:      double *ptr{&x};
 // CHECK-NEXT:      *ptr += y;
-// CHECK-NEXT:      *_d_ptr += 1;
+// CHECK-NEXT:      *_d_ptr += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r_d0 = *_d_ptr;
 // CHECK-NEXT:          *_d_y += _r_d0;
@@ -608,7 +608,7 @@ double nestedStruct(double x) {
 // CHECK-NEXT:      Node *_t0 = _d_new_node.prev;
 // CHECK-NEXT:      _d_new_node.prev = &_d_node;
 // CHECK-NEXT:      new_node.prev = &node;
-// CHECK-NEXT:      _d_new_node.prev->value += 1;
+// CHECK-NEXT:      _d_new_node.prev->value += 1.;
 // CHECK-NEXT:      _d_new_node.prev = _t0;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r_d0 = _d_node.value;
@@ -849,8 +849,8 @@ int main() {
 // CHECK-NEXT:     ParenthesizedMember *_d_p = &_d_s;
 // CHECK-NEXT:     ParenthesizedMember *p = &s;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         (*_d_p).x += 1 * x;
-// CHECK-NEXT:         *_d_x += (*p).x * 1;
+// CHECK-NEXT:         (*_d_p).x += 1. * x;
+// CHECK-NEXT:         *_d_x += (*p).x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_x += _d_s.x;
 // CHECK-NEXT: }
@@ -863,8 +863,8 @@ int main() {
 // CHECK-NEXT:     double *_d_p = _d_ptrs[1];
 // CHECK-NEXT:     const double *p = ptrs[1];
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_ptrs[0] += 1 * *p;
-// CHECK-NEXT:         *_d_p += *ptrs[0] * 1;
+// CHECK-NEXT:         *_d_ptrs[0] += 1. * *p;
+// CHECK-NEXT:         *_d_p += *ptrs[0] * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -882,8 +882,8 @@ int main() {
 // CHECK-NEXT:     double *_d_p = _d_ptrs[1];
 // CHECK-NEXT:     const double *p = ptrs[1];
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_ptrs[0] += 1 * *p;
-// CHECK-NEXT:         *_d_p += *ptrs[0] * 1;
+// CHECK-NEXT:         *_d_ptrs[0] += 1. * *p;
+// CHECK-NEXT:         *_d_p += *ptrs[0] * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_ptrs[1] = _t1;
 // CHECK-NEXT:     _d_ptrs[0] = _t0;
@@ -894,7 +894,7 @@ int main() {
 // CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_p = clad_addressof(*_d_x);
 // CHECK-NEXT:     double *p = __builtin_addressof(x);
-// CHECK-NEXT:     *_d_p += 1 * 3;
+// CHECK-NEXT:     *_d_p += 1. * 3;
 // CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
@@ -904,8 +904,8 @@ int main() {
 // CHECK-NEXT:     Box *_d_p = clad_addressof(_d_b);
 // CHECK-NEXT:     Box *p = std::addressof(b);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_p->v += 1 * p->v;
-// CHECK-NEXT:         _d_p->v += p->v * 1;
+// CHECK-NEXT:         _d_p->v += 1. * p->v;
+// CHECK-NEXT:         _d_p->v += p->v * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_x += _d_b.v;
 // CHECK-NEXT: }

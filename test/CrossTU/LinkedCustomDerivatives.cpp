@@ -36,7 +36,7 @@ void kick_pullback(double p, double q, double _d_y, double* _d_p,
 double f(double x, double y) { return kick(x, y); }
 
 // CHECK: void f_grad(double x, double y, double *_d_x, double *_d_y) {
-// CHECK: clad::custom_derivatives::kick_pullback(x, y, 1, &_r0, &_r1);
+// CHECK: clad::custom_derivatives::kick_pullback(x, y, 1., &_r0, &_r1);
 
 int main() {
   double dx = 0, dy = 0;

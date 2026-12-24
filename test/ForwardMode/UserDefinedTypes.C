@@ -25,8 +25,8 @@ std::pair<double, double> fn1(double i, double j) {
 }
 
 // CHECK: std::pair<double, double> fn1_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     std::pair<double, double> _d_c{0, 0}, _d_d{0., 0.};
 // CHECK-NEXT:     std::pair<double, double> c{3, 5}, d{7., 9.};
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
@@ -53,8 +53,8 @@ std::pair<double, double> fn2(double i, double j) {
 }
 
 // CHECK: std::pair<double, double> fn2_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
 // CHECK-NEXT:     std::pair<double, double> c, d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
@@ -69,8 +69,8 @@ std::pair<double, double> fn3(double i, double j) {
 }
 
 // CHECK: std::pair<double, double> fn3_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
 // CHECK-NEXT:     std::pair<double, double> c, d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
@@ -85,8 +85,8 @@ std::pair<double, double> fn4(double i, double j) {
 }
 
 // CHECK: std::pair<double, double> fn4_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     std::pair<double, double> _d_c, _d_d;
 // CHECK-NEXT:     std::pair<double, double> c, d;
 // CHECK-NEXT:     std::pair<double, double> _d_e = _d_d;
@@ -418,8 +418,8 @@ Tensor<double, 5> fn5(double i, double j) {
 } 
 
 // CHECK: Tensor<double, 5> fn5_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     Tensor<double, 5> _d_T;
 // CHECK-NEXT:     Tensor<double, 5> T;
 // CHECK-NEXT:     {
@@ -480,7 +480,7 @@ double fn6(TensorD5 t, double i) {
 
 // CHECK: double fn6_darg1(TensorD5 t, double i) {
 // CHECK-NEXT:     TensorD5 _d_t = {};
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = sum_pushforward(& t, & _d_t);
 // CHECK-NEXT:     double _d_res = 3 * _t0.pushforward;
 // CHECK-NEXT:     double res = 3 * _t0.value;
@@ -498,8 +498,8 @@ TensorD5 fn7(double i, double j) {
 }
 
 // CHECK: TensorD5 fn7_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     TensorD5 _d_t;
 // CHECK-NEXT:     TensorD5 t;
 // CHECK-NEXT:     double _t0 = 7 * i;
@@ -528,7 +528,7 @@ complexD fn8(double i, TensorD5 t) {
 // CHECK-NEXT: }
 
 // CHECK: complexD fn8_darg0(double i, TensorD5 t) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     TensorD5 _d_t = {};
 // CHECK-NEXT:     updateTo_pushforward(& t, i * i, & _d_t, _d_i * i + i * _d_i);
 // CHECK-NEXT:     complexD _d_c{0., 0.};
@@ -558,7 +558,7 @@ complexD fn9(double i, complexD c) {
 // CHECK-NEXT: }
 
 // CHECK: complexD fn9_darg0(double i, complexD c) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     complexD _d_c = clad::zero_like(c);
 // CHECK-NEXT:     complexD _d_r{0., 0.};
 // CHECK-NEXT:     complexD r{0., 0.};
@@ -604,8 +604,8 @@ std::complex<double> fn10(double i, double j) {
 // CHECK-NEXT:  }
 
 // CHECK: std::complex<double> fn10_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     std::complex<double> _d_c1{0., 0.}, _d_c2{0., 0.};
 // CHECK-NEXT:     std::complex<double> c1{0., 0.}, c2{0., 0.};
 // CHECK-NEXT:     std::real_pushforward(&c1, 2 * i, &_d_c1, 2 * _d_i);
@@ -797,8 +797,8 @@ TensorD5 fn11(double i, double j) {
 }
 
 // CHECK: TensorD5 fn11_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     TensorD5 _d_a, _d_b;
 // CHECK-NEXT:     TensorD5 a, b;
 // CHECK-NEXT:     operator_call_pushforward(& a, 7 * i, & _d_a, 7 * _d_i);
@@ -878,8 +878,8 @@ TensorD5 fn12(double i, double j) {
 // CHECK-NEXT: }
 
 // CHECK: TensorD5 fn12_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     TensorD5 _d_a, _d_b;
 // CHECK-NEXT:     TensorD5 a, b;
 // CHECK-NEXT:     operator_call_pushforward(& a, 7 * i, & _d_a, 7 * _d_i);
@@ -1054,8 +1054,8 @@ TensorD5 fn13(double i, double j) {
 // CHECK-NEXT: }
 
 // CHECK: TensorD5 fn13_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     TensorD5 _d_a, _d_b;
 // CHECK-NEXT:     TensorD5 a, b;
 // CHECK-NEXT:     clad::ValueAndPushforward<double &, double &> _t0 = operator_subscript_pushforward(& a, 0, & _d_a, 0);
@@ -1132,8 +1132,8 @@ double fn14(double i, double j) {
 }
 
 // CHECK: double fn14_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     vectorD _d_v;
 // CHECK-NEXT:     vectorD v;
 // CHECK-NEXT:     clad::custom_derivatives::class_functions::resize_pushforward(&v, 5, 0, &_d_v, 0, 0);
@@ -1164,7 +1164,7 @@ double fn15(pairdd u, pairdd v) {
 
 // CHECK: double fn15_darg0_first(pairdd u, pairdd v) {
 // CHECK-NEXT:     pairdd _d_u = clad::zero_like(u);
-// CHECK-NEXT:     _d_u.first = 1;
+// CHECK-NEXT:     _d_u.first = 1.;
 // CHECK-NEXT:     pairdd _d_v = clad::zero_like(v);
 // CHECK-NEXT:     return _d_u.first + 2 * _d_v.first;
 // CHECK-NEXT: }
@@ -1176,7 +1176,7 @@ double fn16(pair_of_pairdd u, pair_of_pairdd v) {
 // CHECK: double fn16_darg1_second_second(pair_of_pairdd u, pair_of_pairdd v) {
 // CHECK-NEXT:     pair_of_pairdd _d_u = clad::zero_like(u);
 // CHECK-NEXT:     pair_of_pairdd _d_v = clad::zero_like(v);
-// CHECK-NEXT:     _d_v.second.second = 1;
+// CHECK-NEXT:     _d_v.second.second = 1.;
 // CHECK-NEXT:     return _d_u.first.first + 2 * _d_v.second.second;
 // CHECK-NEXT: }
 
@@ -1198,7 +1198,7 @@ double fn17(A a, B b) {
 // CHECK: double fn17_darg1_mem(A a, B b) {
 // CHECK-NEXT:     A _d_a = clad::zero_like(a);
 // CHECK-NEXT:     B _d_b = clad::zero_like(b);
-// CHECK-NEXT:     _d_b.mem = 1;
+// CHECK-NEXT:     _d_b.mem = 1.;
 // CHECK-NEXT:     double &_t0 = a.mem;
 // CHECK-NEXT:     double &_t1 = b.mem;
 // CHECK-NEXT:     return _d_a.mem * _t1 + _t0 * _d_b.mem;
@@ -1211,8 +1211,8 @@ double fn18(double i, double j) {
 }
 
 // CHECK: double fn18_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     A _d_v[2] = {0, 0};
 // CHECK-NEXT:     A v[2] = {2, 3};
 // CHECK-NEXT:     clad::ValueAndPushforward<A &, A &> _t0 = operator_equal_pushforward(&v[0], 9 * i, &_d_v[0], 9 * _d_i);
@@ -1256,7 +1256,7 @@ double fnSliced(double x) {
 }
 
 // CHECK: double fnSliced_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Sliced _d_s{_d_x, 4};
 // CHECK-NEXT:     Sliced s{x, 4};
 
@@ -1271,7 +1271,7 @@ double fnFromInt(double x) {
 }
 
 // CHECK: double fnFromInt_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     FromInt _d_s(0);
 // CHECK-NEXT:     FromInt s(3);
 
@@ -1294,7 +1294,7 @@ double fnMesh(double x) {
 }
 
 // CHECK: double fnMesh_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Mesh _d_m{_d_x, 4};
 // CHECK-NEXT:     Mesh m{x, 4};
 
@@ -1315,7 +1315,7 @@ double fnNotCounts(double x) {
 }
 
 // CHECK: double fnNotCounts_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     HoldsFromInt _d_h(0);
 // CHECK-NEXT:     HoldsFromInt h(3);
 // CHECK-NEXT:     MeshNext _d_m(0);

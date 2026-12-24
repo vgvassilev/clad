@@ -24,8 +24,8 @@ double fnVec1(double u, double v) {
 }
 
 // CHECK: double fnVec1_darg0(double u, double v) {
-// CHECK-NEXT:     double _d_u = 1;
-// CHECK-NEXT:     double _d_v = 0;
+// CHECK-NEXT:     double _d_u = 1.;
+// CHECK-NEXT:     double _d_v = 0.;
 // CHECK-NEXT:     {{.*}}ValueAndPushforward<std::vector<double>, std::vector<double> > _t0 = clad::custom_derivatives::class_functions::constructor_pushforward(clad::Tag<std::vector<double> >(), 2, {{.*}}0{{.*}});
 // CHECK-NEXT:     std::vector<double> _d_V1(_t0.pushforward);
 // CHECK-NEXT:     std::vector<double> V1(_t0.value);
@@ -64,8 +64,8 @@ double fnVec2(double u, double v) {
 }
 
 // CHECK: double fnVec2_darg0(double u, double v) {
-// CHECK-NEXT:     double _d_u = 1;
-// CHECK-NEXT:     double _d_v = 0;
+// CHECK-NEXT:     double _d_u = 1.;
+// CHECK-NEXT:     double _d_v = 0.;
 // CHECK-NEXT:     {{.*}}ValueAndPushforward<std::vector<double>, std::vector<double> > _t0 = clad::custom_derivatives::class_functions::constructor_pushforward(clad::Tag<std::vector<double> >(), 2, u, {{.*}}0, _d_u{{.*}});
 // CHECK-NEXT:     const std::vector<double> _d_V1(_t0.pushforward);
 // CHECK-NEXT:     const std::vector<double> V1(_t0.value);
@@ -86,8 +86,8 @@ double fnVec3(double u, double v) {
 }
 
 // CHECK: double fnVec3_darg0(double u, double v) {
-// CHECK-NEXT:     double _d_u = 1;
-// CHECK-NEXT:     double _d_v = 0;
+// CHECK-NEXT:     double _d_u = 1.;
+// CHECK-NEXT:     double _d_v = 0.;
 // CHECK-NEXT:     {{.*}}ValueAndPushforward<std::vector<double>, std::vector<double> > _t0 = clad::custom_derivatives::class_functions::constructor_pushforward(clad::Tag<std::vector<double> >(), 2, u, {{.*}}0, _d_u{{.*}});
 // CHECK-NEXT:     std::vector<double> _d_V1(_t0.pushforward);
 // CHECK-NEXT:     std::vector<double> V1(_t0.value);
@@ -104,8 +104,8 @@ double fnVec4(double u, double v) {
 }
 
 // CHECK: double fnVec4_darg0(double u, double v) {
-// CHECK-NEXT:     double _d_u = 1;
-// CHECK-NEXT:     double _d_v = 0;
+// CHECK-NEXT:     double _d_u = 1.;
+// CHECK-NEXT:     double _d_v = 0.;
 // CHECK-NEXT:     {{.*}}ValueAndPushforward<std::vector<double>, std::vector<double> > _t0 = clad::custom_derivatives::class_functions::constructor_pushforward(clad::Tag<std::vector<double> >(), {u, v, u * v}, {{.*}}{_d_u, _d_v, _d_u * v + u * _d_v}{{.*}});
 // CHECK-NEXT:     std::vector<double> _d_V(_t0.pushforward);
 // CHECK-NEXT:     std::vector<double> V(_t0.value);
@@ -131,8 +131,8 @@ double fnVec5(double x, double y) {
 }
 
 // CHECK:      double fnVec5_darg0(double x, double y) {
-// CHECK-NEXT:          double _d_x = 1;
-// CHECK-NEXT:          double _d_y = 0;
+// CHECK-NEXT:          double _d_x = 1.;
+// CHECK-NEXT:          double _d_y = 0.;
 // CHECK-NEXT:          std::vector<double> _d_v;
 // CHECK-NEXT:          std::vector<double> v;
 // CHECK-NEXT:          {{.*}}reserve_pushforward(&v, 10, &_d_v, 0);
@@ -186,8 +186,8 @@ double fnVec6(double x, double y) {
 }
 
 // CHECK:      double fnVec6_darg0(double x, double y) {
-// CHECK-NEXT:          double _d_x = 1;
-// CHECK-NEXT:          double _d_y = 0;
+// CHECK-NEXT:          double _d_x = 1.;
+// CHECK-NEXT:          double _d_y = 0.;
 // CHECK-NEXT:          {{.*}}ValueAndPushforward<std::vector<double>, std::vector<double> > _t0 = {{.*}}constructor_pushforward(clad::Tag<std::vector<double> >(), 3, y{{.*}}, 0, _d_y{{.*}});
 // CHECK-NEXT:          std::vector<double> _d_v(_t0.pushforward);
 // CHECK-NEXT:          std::vector<double> v(_t0.value);
@@ -270,8 +270,8 @@ double fnVec7(double x, double y) {
 }
 
 // CHECK:      double fnVec7_darg0(double x, double y) {
-// CHECK-NEXT:          double _d_x = 1;
-// CHECK-NEXT:          double _d_y = 0;
+// CHECK-NEXT:          double _d_x = 1.;
+// CHECK-NEXT:          double _d_y = 0.;
 // CHECK-NEXT:          std::vector<double> _d_v;
 // CHECK-NEXT:          std::vector<double> v;
 // CHECK-NEXT:          {
@@ -328,7 +328,7 @@ double fnArr1(double x) {
 }
 
 //CHECK:     double fnArr1_darg0(double x) {
-//CHECK-NEXT:         double _d_x = 1;
+//CHECK-NEXT:         double _d_x = 1.;
 //CHECK-NEXT:         std::array<double, 3> _d_a{{[{][{](0\.)?[}][}]}};
 //CHECK-NEXT:         std::array<double, 3> a;
 //CHECK-NEXT:         clad::custom_derivatives::class_functions::fill_pushforward(&a, x, &_d_a, _d_x);
@@ -362,7 +362,7 @@ double fnArr2(double x) {
 }
 
 //CHECK:     double fnArr2_darg0(double x) {
-//CHECK-NEXT:         double _d_x = 1;
+//CHECK-NEXT:         double _d_x = 1.;
 //CHECK-NEXT:         std::array<double, 2> _d_a{{[{][{]0, _d_x[}][}]}};
 //CHECK-NEXT:         std::array<double, 2> a{{[{][{]5, x[}][}]}};
 //CHECK-NEXT:         const std::array<double, 3> _d_b{{[{][{]_d_x, 0, _d_x \* x \+ x \* _d_x[}][}]}};
@@ -395,8 +395,8 @@ double fnTuple1(double x, double y) {
 //CHECK-NEXT:      }
 
 //CHECK:      double fnTuple1_darg0(double x, double y) {
-//CHECK-NEXT:          double _d_x = 1;
-//CHECK-NEXT:          double _d_y = 0;
+//CHECK-NEXT:          double _d_x = 1.;
+//CHECK-NEXT:          double _d_y = 0.;
 //CHECK-NEXT:          double _d_u, _d_v = 288 * _d_x, _d_w;
 //CHECK-NEXT:          double u, v = 288 * x, w;
 //CHECK-NEXT:          {{(clad::)?}}ValueAndPushforward<{{.*}}> _t0 = clad::custom_derivatives::std::tie_pushforward(u, v, w, _d_u, _d_v, _d_w);

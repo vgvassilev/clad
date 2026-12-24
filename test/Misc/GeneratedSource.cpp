@@ -171,7 +171,7 @@ double viaMember(double x) {
 
 // CHECK: namespace geo {
 // CHECK-NEXT: void apply_pullback(const geo::Scale *self, double x, double _d_y, geo::Scale *_d_this, double *_d_x)
-// CHECK: geo::apply_pullback(&s, x, 1, &_d_s, &_r0);
+// CHECK: geo::apply_pullback(&s, x, 1., &_d_s, &_r0);
 
 // A constructor's derivative is a free function too.
 namespace geo {
@@ -226,7 +226,7 @@ inline double scaled(double x, Opts o = Opts()) { return o.k * x * x; }
 } // namespace lib
 double viaDefault(double x) { return lib::scaled(x); }
 
-// CHECK: lib::scaled_pullback(x, lib::Opts(), 1, &_r0, &_r1);
+// CHECK: lib::scaled_pullback(x, lib::Opts(), 1., &_r0, &_r1);
 
 // A member function names static members without a qualifier; its free
 // derivative qualifies them.

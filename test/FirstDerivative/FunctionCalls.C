@@ -57,7 +57,7 @@ clad::ValueAndPushforward<int, int> custom_fn_pushforward() { return {0, 5}; }
 } // namespace clad
 
 // CHECK: float test_1_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::overloaded_pushforward(x, _d_x);
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::custom_fn_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + _t1.pushforward;
@@ -68,7 +68,7 @@ float test_2(float x) {
 }
 
 // CHECK: float test_2_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::overloaded_pushforward(x, _d_x);
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::custom_fn_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + _t1.pushforward;
@@ -104,8 +104,8 @@ float test_6(float x, float y) {
 }
 
 // CHECK: float test_6_darg0(float x, float y) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::sin_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + 0.F;
 // CHECK-NEXT: }
@@ -127,8 +127,8 @@ double test_7(double i, double j) {
 
 
 // CHECK: double test_7_darg0(double i, double j) {
-// CHECK-NEXT: double _d_i = 1;
-// CHECK-NEXT: double _d_j = 0;
+// CHECK-NEXT: double _d_i = 1.;
+// CHECK-NEXT: double _d_j = 0.;
 // CHECK-NEXT: double _d_res = 0;
 // CHECK-NEXT: double res = 0;
 // CHECK-NEXT: {
@@ -156,7 +156,7 @@ double test_8(double x) {
 // CHECK-NEXT: }
 
 // CHECK: double test_8_darg0(double x) {
-// CHECK-NEXT: double _d_x = 1;
+// CHECK-NEXT: double _d_x = 1.;
 // CHECK-NEXT: E _d_e;
 // CHECK-NEXT: E e;
 // CHECK-NEXT: {{(clad::)?}}ValueAndPushforward<double, double> _t0 = func_with_enum_pushforward(x, e, _d_x);
@@ -181,7 +181,7 @@ double test_9(double x) {
 // CHECK-NEXT: }
 
 // CHECK: double test_9_darg0(double x) {
-// CHECK-NEXT: double _d_x = 1;
+// CHECK-NEXT: double _d_x = 1.;
 // CHECK-NEXT: clad::ValueAndPushforward<double, double> _t0 = A::static_method_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward;
 // CHECK-NEXT: }
@@ -196,7 +196,7 @@ double test_10(double x) {
 }
 
 // CHECK:      double test_10_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     some_important_void_func(1);
 // CHECK-NEXT:     return _d_x;
 // CHECK-NEXT: }
@@ -216,7 +216,7 @@ double test_11(double x) {
 
 // CHECK-NOT: opaque_config_pushforward
 // CHECK:      double test_11_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     opaque_config(1, nullptr);
 // CHECK-NEXT:     return _d_x * x + x * _d_x;
 // CHECK-NEXT: }

@@ -23,7 +23,7 @@ double fn1(pairdd p, double i) {
 // CHECK: void fn1_grad(pairdd p, double i, pairdd *_d_p, double *_d_i) {
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = p.first + 2 * p.second + 3 * i;
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         (*_d_p).first += _d_res;
 // CHECK-NEXT:         (*_d_p).second += 2 * _d_res;
@@ -105,7 +105,7 @@ double fn2(Tangent t, double i) {
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = sum(t);
 // CHECK-NEXT:     res += sum(t.data) + i + 2 * t.data[0];
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = _d_res;
 // CHECK-NEXT:         sum_pullback(t.data, _r_d0, (*_d_t).data);
@@ -127,7 +127,7 @@ double fn3(double i, double j) {
 // CHECK-NEXT:     Tangent _d_t{};
 // CHECK-NEXT:     t.data[0] = 2 * i;
 // CHECK-NEXT:     t.data[1] = 5 * i + 3 * j;
-// CHECK-NEXT:     sum_pullback(t, 1, &_d_t);
+// CHECK-NEXT:     sum_pullback(t, 1., &_d_t);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d1 = _d_t.data[1];
 // CHECK-NEXT:         _d_t.data[1] = 0.;
@@ -153,26 +153,26 @@ double fn4(double i, double j) {
 // CHECK-NEXT:     pairdd q{7, 5};
 // CHECK-NEXT:     pairdd _d_q{0, 0};
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_p.first += 1 * i;
-// CHECK-NEXT:         *_d_i += p.first * 1;
-// CHECK-NEXT:         _d_p.second += 1 * j;
-// CHECK-NEXT:         *_d_j += p.second * 1;
-// CHECK-NEXT:         _d_q.first += 1 * i;
-// CHECK-NEXT:         *_d_i += q.first * 1;
-// CHECK-NEXT:         _d_q.second += 1 * j;
-// CHECK-NEXT:         *_d_j += q.second * 1;
+// CHECK-NEXT:         _d_p.first += 1. * i;
+// CHECK-NEXT:         *_d_i += p.first * 1.;
+// CHECK-NEXT:         _d_p.second += 1. * j;
+// CHECK-NEXT:         *_d_j += p.second * 1.;
+// CHECK-NEXT:         _d_q.first += 1. * i;
+// CHECK-NEXT:         *_d_i += q.first * 1.;
+// CHECK-NEXT:         _d_q.second += 1. * j;
+// CHECK-NEXT:         *_d_j += q.second * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
 // CHECK: void someMemFn_grad(double i, double j, Tangent *_d_this, double *_d_i, double *_d_j) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_this->data[0] += 1 * i;
-// CHECK-NEXT:         *_d_i += this->data[0] * 1;
-// CHECK-NEXT:         _d_this->data[1] += 1 * j;
-// CHECK-NEXT:         *_d_j += this->data[1] * 1;
-// CHECK-NEXT:         _d_this->data[2] += 3 * 1;
-// CHECK-NEXT:         _d_this->data[3] += 1 * this->data[4];
-// CHECK-NEXT:         _d_this->data[4] += this->data[3] * 1;
+// CHECK-NEXT:         _d_this->data[0] += 1. * i;
+// CHECK-NEXT:         *_d_i += this->data[0] * 1.;
+// CHECK-NEXT:         _d_this->data[1] += 1. * j;
+// CHECK-NEXT:         *_d_j += this->data[1] * 1.;
+// CHECK-NEXT:         _d_this->data[2] += 3 * 1.;
+// CHECK-NEXT:         _d_this->data[3] += 1. * this->data[4];
+// CHECK-NEXT:         _d_this->data[4] += this->data[3] * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -194,7 +194,7 @@ double fn5(const Tangent& t, double i) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
-// CHECK-NEXT:         someMemFn2_pullback(&t, i, i, 1, _d_t, &_r0, &_r1);
+// CHECK-NEXT:         someMemFn2_pullback(&t, i, i, 1., _d_t, &_r0, &_r1);
 // CHECK-NEXT:         *_d_i += _r0;
 // CHECK-NEXT:         *_d_i += _r1;
 // CHECK-NEXT:     }
@@ -232,7 +232,7 @@ double fn6(dcomplex c, double i) {
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = c.real() + 3 * c.imag() + 6 * i;
 // CHECK-NEXT:     res += 4 * c.real();
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = _d_res;
 // CHECK-NEXT:         std::real_pullback(&c, 4 * _r_d0, _d_c);
@@ -257,8 +257,8 @@ double fn7(dcomplex c1, dcomplex c2) {
 // CHECK: void fn7_grad(dcomplex c1, dcomplex c2, dcomplex *_d_c1, dcomplex *_d_c2) {
 // CHECK-NEXT:     c1.real(c2.imag() + 5 * c2.real());
 // CHECK-NEXT:     {
-// CHECK-NEXT:         std::real_pullback(&c1, 1, _d_c1);
-// CHECK-NEXT:         std::imag_pullback(&c1, 3 * 1, _d_c1);
+// CHECK-NEXT:         std::real_pullback(&c1, 1., _d_c1);
+// CHECK-NEXT:         std::imag_pullback(&c1, 3 * 1., _d_c1);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
@@ -293,7 +293,7 @@ double fn8(Tangent t, dcomplex c) {
 
 // CHECK: void fn8_grad(Tangent t, dcomplex c, Tangent *_d_t, dcomplex *_d_c) {
 // CHECK-NEXT:     t.updateTo(c.real());
-// CHECK-NEXT:     sum_pullback(t, 1, _d_t);
+// CHECK-NEXT:     sum_pullback(t, 1., _d_t);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         updateTo_pullback(&t, c.real(), _d_t, &_r0);
@@ -320,7 +320,7 @@ double fn9(Tangent t, dcomplex c) {
 // CHECK-NEXT:         res += c.real() + 2 * c.imag();
 // CHECK-NEXT:     }
 // CHECK-NEXT:     res += sum(t);
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d1 = _d_res;
 // CHECK-NEXT:         sum_pullback(t, _r_d1, _d_t);
@@ -351,7 +351,7 @@ double fn10(double x, double y) {
 // CHECK-NEXT:     A<double>::PtrType _d_ptr = _d_x;
 // CHECK-NEXT:     A<double>::PtrType ptr = &x;
 // CHECK-NEXT:     ptr[0] += 6;
-// CHECK-NEXT:     *_d_ptr += 1;
+// CHECK-NEXT:     *_d_ptr += 1.;
 // CHECK-NEXT:     double _r_d0 = _d_ptr[0];
 // CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
@@ -377,7 +377,7 @@ double fn11(double x, double y) {
 // CHECK-NEXT:     Tangent t;
 // CHECK-NEXT:     Tangent _d_t{};
 // CHECK-NEXT:     t.data[0] = -y;
-// CHECK-NEXT:     operator_plus_pullback(x, t, 1, _d_x, &_d_t);
+// CHECK-NEXT:     operator_plus_pullback(x, t, 1., _d_x, &_d_t);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = _d_t.data[0];
 // CHECK-NEXT:         _d_t.data[0] = 0.;
@@ -494,8 +494,8 @@ double fn14(double x, double y) {
 // CHECK-NEXT:     MyStruct _d_s = {0., 0.};
 // CHECK-NEXT:     MyStruct s = {2 * y, 3 * x + 2};
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_s.a += 1 * s.b;
-// CHECK-NEXT:         _d_s.b += s.a * 1;
+// CHECK-NEXT:         _d_s.a += 1. * s.b;
+// CHECK-NEXT:         _d_s.b += s.a * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *_d_y += 2 * _d_s.a;
@@ -529,7 +529,7 @@ double fn15(double x, double y) {
 // CHECK-NEXT:    clad::ValueAndAdjoint<SimpleArray<double, {{2U|2UL|2ULL}}>, SimpleArray<double, {{2U|2UL|2ULL}}> > _t0 = clad::custom_derivatives::class_functions::constructor_reverse_forw(clad::Tag<SimpleArray<double, 2> >());
 // CHECK-NEXT:    SimpleArray<double, 2> _d_arr = _t0.adjoint;
 // CHECK-NEXT:    SimpleArray<double, 2> arr(_t0.value);
-// CHECK-NEXT:    _d_arr.elements[0] += 1;
+// CHECK-NEXT:    _d_arr.elements[0] += 1.;
 // CHECK-NEXT:}
 
 class SimpleFunctions1 {
@@ -603,7 +603,7 @@ double fn16(double i, double j) {
 // CHECK-NEXT:        SimpleFunctions1 _r0 = {};
 // CHECK-NEXT:        double _r1 = 0.;
 // CHECK-NEXT:        double _r2 = 0.;
-// CHECK-NEXT:        mem_fn_1_pullback(&_t0, i, j, 1, &_r0, &_r1, &_r2);
+// CHECK-NEXT:        mem_fn_1_pullback(&_t0, i, j, 1., &_r0, &_r1, &_r2);
 // CHECK-NEXT:        operator_plus_pullback(&obj1, obj2, _r0, &_d_obj1, &_d_obj2);
 // CHECK-NEXT:        *_d_i += _r1;
 // CHECK-NEXT:        *_d_j += _r2;
@@ -631,7 +631,7 @@ double fn17(double i, double j) {
 // CHECK-NEXT:    {
 // CHECK-NEXT:        double _r0 = 0.;
 // CHECK-NEXT:        double _r1 = 0.;
-// CHECK-NEXT:        mem_fn_pullback(&sf, i, j, 1, &_d_sf, &_r0, &_r1);
+// CHECK-NEXT:        mem_fn_pullback(&sf, i, j, 1., &_d_sf, &_r0, &_r1);
 // CHECK-NEXT:        *_d_i += _r0;
 // CHECK-NEXT:        *_d_j += _r1;
 // CHECK-NEXT:    }
@@ -648,7 +648,7 @@ double fn18(double i, double j) {
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r2 = 0.;
 // CHECK-NEXT:          double _r3 = 0.;
-// CHECK-NEXT:          mem_fn_pullback(&sf, i, j, 1, &_d_sf, &_r2, &_r3);
+// CHECK-NEXT:          mem_fn_pullback(&sf, i, j, 1., &_d_sf, &_r2, &_r3);
 // CHECK-NEXT:          *_d_i += _r2;
 // CHECK-NEXT:          *_d_j += _r3;
 // CHECK-NEXT:      }
@@ -689,7 +689,7 @@ double fn19(double i, double j) {
 // CHECK-NEXT:          SimpleFunctions1 _r2 = {};
 // CHECK-NEXT:          double _r3 = 0.;
 // CHECK-NEXT:          double _r4 = 0.;
-// CHECK-NEXT:          mem_fn_pullback(&_t0, i, j, 1, &_r2, &_r3, &_r4);
+// CHECK-NEXT:          mem_fn_pullback(&_t0, i, j, 1., &_r2, &_r3, &_r4);
 // CHECK-NEXT:          operator_star_pullback(&sf1, sf2, _r2, &_d_sf1, &_d_sf2);
 // CHECK-NEXT:          *_d_i += _r3;
 // CHECK-NEXT:          *_d_j += _r4;
@@ -742,8 +742,8 @@ double fn21(double x, double y) {
 // CHECK-NEXT:      double _d_val = 0.;
 // CHECK-NEXT:      double val = di(x);
 // CHECK-NEXT:      {
-// CHECK-NEXT:          _d_val += 1 * val;
-// CHECK-NEXT:          _d_val += val * 1;
+// CHECK-NEXT:          _d_val += 1. * val;
+// CHECK-NEXT:          _d_val += val * 1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r0 = 0.;
@@ -764,7 +764,7 @@ double fn22(double x){
 // CHECK:  void fn22_grad(double x, double *_d_x) {
 // CHECK-NEXT:      StructNoDefConstr t(0);
 // CHECK-NEXT:      StructNoDefConstr _d_t(0);
-// CHECK-NEXT:      *_d_x += 1;
+// CHECK-NEXT:      *_d_x += 1.;
 // CHECK-NEXT:  }
 
 class B {
@@ -805,7 +805,7 @@ double fn23(double u, double v) {
 // CHECK-NEXT:      double _d_res = 0.;
 // CHECK-NEXT:      double res = 0;
 // CHECK-NEXT:      res = add(b, u);
-// CHECK-NEXT:      _d_res += 1;
+// CHECK-NEXT:      _d_res += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r_d1 = _d_res;
 // CHECK-NEXT:          _d_res = 0.;
@@ -875,7 +875,7 @@ double fn24(double x, double y) {
 // CHECK-NEXT:      Vector3 _d_v(0., 0., 0.);
 // CHECK-NEXT:      Vector3 w = 2 * v;
 // CHECK-NEXT:      Vector3 _d_w = {};
-// CHECK-NEXT:      _d_w.x += 1;
+// CHECK-NEXT:      _d_w.x += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r3 = 0.;
 // CHECK-NEXT:          operator_star_pullback(2, v, _d_w, &_r3, &_d_v);
@@ -914,7 +914,7 @@ double fn25(double x, double y) {
 // CHECK-NEXT:      Vector3 _d_v{0., 0., 0.};
 // CHECK-NEXT:      Vector3 w = - v;
 // CHECK-NEXT:      Vector3 _d_w = {};
-// CHECK-NEXT:      _d_w.x += 1;
+// CHECK-NEXT:      _d_w.x += 1.;
 // CHECK-NEXT:      operator_minus_pullback(&v, _d_w, &_d_v);
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r0 = 0.;
@@ -942,9 +942,9 @@ double unaryMinusMember(double a) {
 // CHECK-NEXT:     double _t0 = (- v).x;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         UnaryMinusMember _r0 = {0.};
-// CHECK-NEXT:         _r0.x += 1 * a;
+// CHECK-NEXT:         _r0.x += 1. * a;
 // CHECK-NEXT:         operator_minus_pullback(&v, _r0, &_d_v);
-// CHECK-NEXT:         *_d_a += _t0 * 1;
+// CHECK-NEXT:         *_d_a += _t0 * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_a += _d_v.x;
 // CHECK-NEXT: }
@@ -983,7 +983,7 @@ double fn26(double x, double y) {
 // CHECK-NEXT:      ptrClass _d_p(_d_x);
 // CHECK-NEXT:      clad::ValueAndAdjoint<double &, double &> _t0 = operator_star_reverse_forw(&p, &_d_p);
 // CHECK-NEXT:      {
-// CHECK-NEXT:      _t0.adjoint += 1;
+// CHECK-NEXT:      _t0.adjoint += 1.;
 // CHECK-NEXT:      operator_star_pullback(&p, &_d_p);
 // CHECK-NEXT:      }
 // CHECK-NEXT:     *_d_x += _d_x0;
@@ -1023,8 +1023,8 @@ double fn27(double x, double y) {
 // CHECK-NEXT:      _tracker0.clear();
 // CHECK-NEXT:      operator_equal_reverse_forw(&s, {{.*2 \* y, 3 \* x \+ 2.*}}, &_d_s, {{.*0., 0..*}}, _tracker0);
 // CHECK-NEXT:      {
-// CHECK-NEXT:          _d_s.val.a += 1 * s.val.b;
-// CHECK-NEXT:          _d_s.val.b += s.val.a * 1;
+// CHECK-NEXT:          _d_s.val.a += 1. * s.val.b;
+// CHECK-NEXT:          _d_s.val.b += s.val.a * 1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
 // CHECK-NEXT:          _tracker0.restore();
@@ -1056,7 +1056,7 @@ double fn28(double x, double y) {
 // CHECK:  void fn28_grad(double x, double y, double *_d_x, double *_d_y) {
 // CHECK-NEXT:      double _d_z = 0.;
 // CHECK-NEXT:      double z = vecSum({x, y, x});
-// CHECK-NEXT:      _d_z += 1;
+// CHECK-NEXT:      _d_z += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          Vector3 _r0 = {0., 0., 0.};
 // CHECK-NEXT:          vecSum_pullback({x, y, x}, _d_z, &_r0);
@@ -1108,7 +1108,7 @@ float fn29(float *input, Session const *session) {
 // CHECK-NEXT:      for (id0 = 0; id0 < n; id0++) {
 // CHECK-NEXT:          out += input[id0];
 // CHECK-NEXT:      }
-// CHECK-NEXT:      _d_out += 1;
+// CHECK-NEXT:      _d_out += 1.F;
 // CHECK-NEXT:      for (_t1 = 5{{U|UL|ULL}}; _t1; _t1--) {
 // CHECK-NEXT:          id0--;
 // CHECK-NEXT:          {
@@ -1146,7 +1146,7 @@ double fn30(double x, double y) {
 // CHECK-NEXT:      MyStruct _d_a = {0., 0.};
 // CHECK-NEXT:      MyStruct a{x, y};
 // CHECK-NEXT:      clad::ValueAndAdjoint<MyStruct &, MyStruct &> _t0 = objRef_reverse_forw(a, _d_a);
-// CHECK-NEXT:      _t0.adjoint.b += 1;
+// CHECK-NEXT:      _t0.adjoint.b += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          *_d_x += _d_a.a;
 // CHECK-NEXT:          *_d_y += _d_a.b;
@@ -1169,8 +1169,8 @@ double fn31(double x, double y) {
 // CHECK-NEXT:      PtrAndValAggr _d_s = {0., _d_y};
 // CHECK-NEXT:      PtrAndValAggr s = {x, &y};
 // CHECK-NEXT:      {
-// CHECK-NEXT:          _d_s.x += 1;
-// CHECK-NEXT:          *_d_s.ptr += 1;
+// CHECK-NEXT:          _d_s.x += 1.;
+// CHECK-NEXT:          *_d_s.ptr += 1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      *_d_x += _d_s.x;
 // CHECK-NEXT:     *_d_y += _d_y0;
@@ -1190,8 +1190,8 @@ double fn32(double x, double y) {
 // CHECK-NEXT:      PtrAndValAggr _d_s[2] = {{[{][{]}}0., _d_x}, {0., _d_y{{[}][}]}};
 // CHECK-NEXT:      PtrAndValAggr s[2] = {{[{][{]}}x, &x}, {y, &y{{[}][}]}};
 // CHECK-NEXT:      {
-// CHECK-NEXT:          _d_s[0].x += 1;
-// CHECK-NEXT:          *_d_s[1].ptr += 1;
+// CHECK-NEXT:          _d_s[0].x += 1.;
+// CHECK-NEXT:          *_d_s[1].ptr += 1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
 // CHECK-NEXT:          *_d_x += _d_s[0].x;
@@ -1247,8 +1247,8 @@ double fn33(double x) {
 // CHECK-NEXT:    PI _d_pi = {};
 // CHECK-NEXT:    PI pi;
 // CHECK-NEXT:    {
-// CHECK-NEXT:        *_d_x += 1;
-// CHECK-NEXT:        getFourPi_pullback(&pi, 1, &_d_pi);
+// CHECK-NEXT:        *_d_x += 1.;
+// CHECK-NEXT:        getFourPi_pullback(&pi, 1., &_d_pi);
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 
@@ -1300,9 +1300,9 @@ double fn34(double x, double y) {
 // CHECK-NEXT:    otherStruct conv = (otherStruct)_t0.value;
 // CHECK-NEXT:    clad::ValueAndAdjoint<double &, double &> _t1 = obj_x.conversion_operator_reverse_forw(clad::Tag<double &>(), &_d_obj_x);
 // CHECK-NEXT:    {
-// CHECK-NEXT:        _t1.adjoint += 1;
+// CHECK-NEXT:        _t1.adjoint += 1.;
 // CHECK-NEXT:        obj_x.conversion_operator_pullback(&_d_obj_x);
-// CHECK-NEXT:        _d_conv.val += 1;
+// CHECK-NEXT:        _d_conv.val += 1.;
 // CHECK-NEXT:    }
 // CHECK-NEXT:    obj_y.conversion_operator_pullback(_d_conv, &_d_obj_y);
 // CHECK-NEXT:    *_d_y += _d_obj_y.data;
@@ -1319,7 +1319,7 @@ double fn35(double x, double y) {
 // CHECK-NEXT:     *_d_y = 0.;
 // CHECK-NEXT:      double &_d_ref = *(PtrAndValAggr){0., _d_y}.ptr;
 // CHECK-NEXT:      double &ref = *(PtrAndValAggr){x, &y}.ptr;
-// CHECK-NEXT:      _d_ref += 1;
+// CHECK-NEXT:      _d_ref += 1.;
 // CHECK-NEXT:     *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
@@ -1359,7 +1359,7 @@ double fn36(double x, size_t n){
 // CHECK-NEXT:      PrivClass _d_E(0{{.*}});
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r1 = 0.;
-// CHECK-NEXT:          multiply_pullback(&E, x, 1, &_d_E, &_r1);
+// CHECK-NEXT:          multiply_pullback(&E, x, 1., &_d_E, &_r1);
 // CHECK-NEXT:          *_d_x += _r1;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
@@ -1402,7 +1402,7 @@ double fn_nested(NestedOuter o) { return nested_use(o); }
 // CHECK: void fn_nested_grad(NestedOuter o, NestedOuter *_d_o) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         NestedOuter _r0 = (*_d_o);
-// CHECK-NEXT:         nested_use_pullback(o, 1, &_r0);
+// CHECK-NEXT:         nested_use_pullback(o, 1., &_r0);
 // CHECK-NEXT:         constructor_pullback(o, &_r0, _d_o);
 // CHECK-NEXT:     }
 // CHECK-NEXT: }

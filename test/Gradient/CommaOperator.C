@@ -13,9 +13,9 @@ double comma_basic(double a, double b, double c) {
 
 // CHECK: void comma_basic_grad(double a, double b, double c, double *_d_a, double *_d_b, double *_d_c) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_b += 1 * c;
-// CHECK-NEXT:         *_d_a += 0;
-// CHECK-NEXT:         *_d_c += b * 1;
+// CHECK-NEXT:         *_d_b += 1. * c;
+// CHECK-NEXT:         *_d_a += 0.;
+// CHECK-NEXT:         *_d_c += b * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -31,9 +31,9 @@ double comma_side_effect(double a, double b, double c) {
 // CHECK-NEXT:     *_d_a = 0.;
 // CHECK-NEXT:     double _t0 = (a += 1. , b);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_b += 1 * c;
-// CHECK-NEXT:         *_d_a += 0;
-// CHECK-NEXT:         *_d_c += _t0 * 1;
+// CHECK-NEXT:         *_d_b += 1. * c;
+// CHECK-NEXT:         *_d_a += 0.;
+// CHECK-NEXT:         *_d_c += _t0 * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_a += _d_a0;
 // CHECK-NEXT: }
@@ -49,12 +49,12 @@ double comma_lvalue_assign(double a, double b, double c) {
 
 // CHECK: void comma_lvalue_assign_grad(double a, double b, double c, double *_d_a, double *_d_b, double *_d_c) {
 // CHECK-NEXT:     (a , b) = c;
-// CHECK-NEXT:     *_d_b += 1 * 2.;
+// CHECK-NEXT:     *_d_b += 1. * 2.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = *_d_b;
 // CHECK-NEXT:         *_d_b = 0.;
 // CHECK-NEXT:         *_d_c += _r_d0;
-// CHECK-NEXT:         *_d_a += 0;
+// CHECK-NEXT:         *_d_a += 0.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -67,10 +67,10 @@ double comma_nested_self(double a, double b) {
 
 // CHECK: void comma_nested_self_grad(double a, double b, double *_d_a, double *_d_b) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_b += 1 * (a , b);
-// CHECK-NEXT:         *_d_a += 0;
-// CHECK-NEXT:         *_d_b += b * 1;
-// CHECK-NEXT:         *_d_a += 0;
+// CHECK-NEXT:         *_d_b += 1. * (a , b);
+// CHECK-NEXT:         *_d_a += 0.;
+// CHECK-NEXT:         *_d_b += b * 1.;
+// CHECK-NEXT:         *_d_a += 0.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -83,10 +83,10 @@ double comma_nested_chain(double a, double b, double c, double d) {
 
 // CHECK: void comma_nested_chain_grad(double a, double b, double c, double d, double *_d_a, double *_d_b, double *_d_c, double *_d_d) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_c += 1 * d;
-// CHECK-NEXT:         *_d_b += 0;
-// CHECK-NEXT:         *_d_a += 0;
-// CHECK-NEXT:         *_d_d += c * 1;
+// CHECK-NEXT:         *_d_c += 1. * d;
+// CHECK-NEXT:         *_d_b += 0.;
+// CHECK-NEXT:         *_d_a += 0.;
+// CHECK-NEXT:         *_d_d += c * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -100,12 +100,12 @@ double comma_lvalue_expr(double a, double b, double c, double d) {
 // CHECK: void comma_lvalue_expr_grad(double a, double b, double c, double d, double *_d_a, double *_d_b, double *_d_c, double *_d_d) {
 // CHECK-NEXT:     double _t0 = ((a , b) = c);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_b += 1 * d;
+// CHECK-NEXT:         *_d_b += 1. * d;
 // CHECK-NEXT:         double _r_d0 = *_d_b;
 // CHECK-NEXT:         *_d_b = 0.;
 // CHECK-NEXT:         *_d_c += _r_d0;
-// CHECK-NEXT:         *_d_a += 0;
-// CHECK-NEXT:         *_d_d += _t0 * 1;
+// CHECK-NEXT:         *_d_a += 0.;
+// CHECK-NEXT:         *_d_d += _t0 * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -120,13 +120,13 @@ double comma_lvalue_chain(double a, double b, double c, double d) {
 
 // CHECK: void comma_lvalue_chain_grad(double a, double b, double c, double d, double *_d_a, double *_d_b, double *_d_c, double *_d_d) {
 // CHECK-NEXT:     (a , (b , c)) = d;
-// CHECK-NEXT:     *_d_c += 1 * 3.;
+// CHECK-NEXT:     *_d_c += 1. * 3.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = *_d_c;
 // CHECK-NEXT:         *_d_c = 0.;
 // CHECK-NEXT:         *_d_d += _r_d0;
-// CHECK-NEXT:         *_d_b += 0;
-// CHECK-NEXT:         *_d_a += 0;
+// CHECK-NEXT:         *_d_b += 0.;
+// CHECK-NEXT:         *_d_a += 0.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -139,7 +139,7 @@ double comma_store(double x) {
 }
 
 // CHECK: void comma_store_grad(double x, double *_d_x) {
-// CHECK-NEXT:     double _d_a[3] = {0};
+// CHECK-NEXT:     double _d_a[3] = {0.};
 // CHECK-NEXT:     double a[3] = {x, x * x, 2 * x};
 // CHECK-NEXT:     double _d_s = 0., _d_t = 0.;
 // CHECK-NEXT:     double s = 0, t = 1;
@@ -151,8 +151,8 @@ double comma_store(double x) {
 // CHECK-NEXT:     double _t2 = a[j++];
 // CHECK-NEXT:     t *= _t2 * s;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_s += 1 * t;
-// CHECK-NEXT:         _d_t += s * 1;
+// CHECK-NEXT:         _d_s += 1. * t;
+// CHECK-NEXT:         _d_t += s * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         t = _t1;

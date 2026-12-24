@@ -56,7 +56,7 @@ double fn1(double i, double j) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:

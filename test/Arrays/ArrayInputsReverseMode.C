@@ -39,7 +39,7 @@ double f(double *arr) {
 //CHECK:   void f_grad(double *arr, double *_d_arr) {
 //CHECK-NEXT:     {
 //CHECK-NEXT:         int _r0 = 0;
-//CHECK-NEXT:         addArr_pullback(arr, 3, 1, _d_arr, &_r0);
+//CHECK-NEXT:         addArr_pullback(arr, 3, 1., _d_arr, &_r0);
 //CHECK-NEXT:     }
 //CHECK-NEXT:   }
 
@@ -64,7 +64,7 @@ float func(float* a, float* b) {
 //CHECK-NEXT:         a[i] *= b[i];
 //CHECK-NEXT:         sum += a[i];
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.F;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         {
@@ -105,7 +105,7 @@ float func2(float* a) {
 //CHECK-NEXT:     for (i = 0; i < 3; i++) {
 //CHECK-NEXT:         sum += helper(a[i]);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.F;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         float _r_d0 = _d_sum;
@@ -131,7 +131,7 @@ float func3(float* a, float* b) {
 //CHECK-NEXT:     for (i = 0; i < 3; i++) {
 //CHECK-NEXT:         sum += (a[i] += b[i]);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.F;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         float _r_d0 = _d_sum;
@@ -161,7 +161,7 @@ double func4(double x) {
 //CHECK-NEXT:     for (i = 0; i < 3; i++) {
 //CHECK-NEXT:         sum += addArr(arr, 3);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         {
 //CHECK-NEXT:             double _r_d0 = _d_sum;
@@ -214,7 +214,7 @@ double func5(int k) {
 //CHECK-NEXT:     for (i0 = 0; i0 < 3; i0++) {
 //CHECK-NEXT:         sum += addArr(arr, n);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.;
 //CHECK-NEXT:     for (_t1 = 3{{U|UL|ULL}}; _t1; _t1--) {
 //CHECK-NEXT:         {
 //CHECK-NEXT:             double _r_d1 = _d_sum;
@@ -247,8 +247,8 @@ double func6(double seed) {
 //CHECK-NEXT:     int _d_i = 0;
 //CHECK-NEXT:     int i = 0;
 //CHECK-NEXT:     double _t1[3][3];
-//CHECK-NEXT:     double _d_arr[3] = {0};
-//CHECK-NEXT:     double arr[3] = {0};
+//CHECK-NEXT:     double _d_arr[3] = {0.};
+//CHECK-NEXT:     double arr[3] = {0.};
 //CHECK-NEXT:     double _d_sum = 0.;
 //CHECK-NEXT:     double sum = 0;
 //CHECK-NEXT:     unsigned int _t0;
@@ -256,7 +256,7 @@ double func6(double seed) {
 //CHECK-NEXT:         clad::move(arr, _t1[i]) , clad::move({seed, seed * i, seed + i}, arr);
 //CHECK-NEXT:         sum += addArr(arr, 3);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         {
@@ -302,8 +302,8 @@ double func7(double *params) {
 //CHECK-NEXT:     {{(std::)?}}size_t _d_i = {{0U|0UL}};
 //CHECK-NEXT:     {{(std::)?}}size_t i = {{0U|0UL}};
 //CHECK-NEXT:     double _t1[1][1];
-//CHECK-NEXT:     double _d_paramsPrime[1] = {0};
-//CHECK-NEXT:     double paramsPrime[1] = {0};
+//CHECK-NEXT:     double _d_paramsPrime[1] = {0.};
+//CHECK-NEXT:     double paramsPrime[1] = {0.};
 //CHECK-NEXT:     double _d_out = 0.;
 //CHECK-NEXT:     double out = 0.;
 //CHECK-NEXT:     {{(std::)?}}size_t _t0;
@@ -311,7 +311,7 @@ double func7(double *params) {
 //CHECK-NEXT:         clad::move(paramsPrime, _t1[i]) , clad::move({params[0]}, paramsPrime);
 //CHECK-NEXT:         out = out + inv_square(paramsPrime);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_out += 1;
+//CHECK-NEXT:     _d_out += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         double _acc0 = 0.;
 //CHECK-NEXT:         for (_t0 = 1{{U|UL|ULL}}; _t0; _t0--) {
@@ -358,7 +358,7 @@ double func8(double i, double *arr, int n) {
 //CHECK-NEXT:     res = helper2(i, arr, n);
 //CHECK-NEXT:     double _t0 = arr[0];
 //CHECK-NEXT:     arr[0] = 5;
-//CHECK-NEXT:     _d_res += 1;
+//CHECK-NEXT:     _d_res += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         arr[0] = _t0;
 //CHECK-NEXT:         double _r_d2 = _d_arr[0];
@@ -411,11 +411,11 @@ double func9(double i, double j) {
 // CHECK-NEXT:         modify(arr[idx], i);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_arr[0] += 1;
-// CHECK-NEXT:         _d_arr[1] += 1;
-// CHECK-NEXT:         _d_arr[2] += 1;
-// CHECK-NEXT:         _d_arr[3] += 1;
-// CHECK-NEXT:         _d_arr[4] += 1;
+// CHECK-NEXT:         _d_arr[0] += 1.;
+// CHECK-NEXT:         _d_arr[1] += 1.;
+// CHECK-NEXT:         _d_arr[2] += 1.;
+// CHECK-NEXT:         _d_arr[3] += 1.;
+// CHECK-NEXT:         _d_arr[4] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     for (_t0 = 5{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         --idx;
@@ -465,7 +465,7 @@ double func10(double *arr, int n) {
 // CHECK-NEXT:         clad::push(_t1, arr[i]);
 // CHECK-NEXT:         res += sq(arr[i]);
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     for (_t0 = n > 0 ? (unsigned {{int|long|long long}})n : 0{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         {
@@ -502,7 +502,7 @@ double func11(double seed) {
 // CHECK-NEXT:        arr[2] = seed + i;
 // CHECK-NEXT:        sum += addArr(arr, 3);
 // CHECK-NEXT:    }
-// CHECK-NEXT:    _d_sum += 1;
+// CHECK-NEXT:    _d_sum += 1.;
 // CHECK-NEXT:    for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:        i--;
 // CHECK-NEXT:        {
@@ -548,7 +548,7 @@ double func12(double x[3], double y[3]) {
 //CHECK-NEXT:       for (i = 0; i < 3; ++i) {
 //CHECK-NEXT:           prod += x[i] * y[i];
 //CHECK-NEXT:       }
-//CHECK-NEXT:       _d_prod += 1;
+//CHECK-NEXT:       _d_prod += 1.;
 //CHECK-NEXT:       for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:           --i;
 //CHECK-NEXT:           double _r_d0 = _d_prod;
@@ -570,8 +570,8 @@ double func13(double* x, double y) {
 // CHECK-NEXT:      int _d_i = 0;
 // CHECK-NEXT:      int i = 0;
 // CHECK-NEXT:     double _t1[2][4];
-// CHECK-NEXT:      double _d_arr[4] = {0};
-// CHECK-NEXT:      double arr[4] = {0};
+// CHECK-NEXT:      double _d_arr[4] = {0.};
+// CHECK-NEXT:      double arr[4] = {0.};
 // CHECK-NEXT:      double _d_prod = 0.;
 // CHECK-NEXT:      double prod = 0;
 // CHECK-NEXT:      unsigned int _t0;
@@ -579,7 +579,7 @@ double func13(double* x, double y) {
 // CHECK-NEXT:         clad::move(arr, _t1[i]) , clad::move({1. + i, 0., y}, arr);
 // CHECK-NEXT:          prod += arr[0] * x[0] + arr[1] * x[1] + arr[2] * x[2] + arr[3] * x[3];
 // CHECK-NEXT:      }
-// CHECK-NEXT:      _d_prod += 1;
+// CHECK-NEXT:      _d_prod += 1.;
 // CHECK-NEXT:      for (_t0 = 2{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         --i;
 // CHECK-NEXT:          {
@@ -625,7 +625,7 @@ double func14(const double* x, int n) {
 // CHECK-NEXT:          s += (k + 3) * clad::push(_t1, x[i++]);
 // CHECK-NEXT:      }
 // CHECK-NEXT:      s += 6 * x[++i];
-// CHECK-NEXT:      _d_s += 1;
+// CHECK-NEXT:      _d_s += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r_d1 = _d_s;
 // CHECK-NEXT:          --i;

@@ -17,9 +17,9 @@ double sum(double x, double y, double z) {
 }
 
 //CHECK:   double sum_darg0(double x, double y, double z) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
-//CHECK-NEXT:       double _d_z = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
+//CHECK-NEXT:       double _d_z = 0.;
 //CHECK-NEXT:       double _d_vars[3] = {_d_x, _d_y, _d_z};
 //CHECK-NEXT:       double vars[3] = {x, y, z};
 //CHECK-NEXT:       double _d_s = 0;
@@ -46,9 +46,9 @@ double sum_squares(double x, double y, double z) {
 }
 
 //CHECK:   double sum_squares_darg0(double x, double y, double z) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
-//CHECK-NEXT:       double _d_z = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
+//CHECK-NEXT:       double _d_z = 0.;
 //CHECK-NEXT:       double _d_vars[3] = {_d_x, _d_y, _d_z};
 //CHECK-NEXT:       double vars[3] = {x, y, z};
 //CHECK-NEXT:       double _d_squares[3];
@@ -79,9 +79,9 @@ double const_dot_product(double x, double y, double z) {
 }
 
 //CHECK:   double const_dot_product_darg0(double x, double y, double z) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
-//CHECK-NEXT:       double _d_z = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
+//CHECK-NEXT:       double _d_z = 0.;
 //CHECK-NEXT:       double _d_vars[3] = {_d_x, _d_y, _d_z};
 //CHECK-NEXT:       double vars[3] = {x, y, z};
 //CHECK-NEXT:       double _d_consts[3] = {0, 0, 0};
@@ -95,12 +95,12 @@ double const_dot_product(double x, double y, double z) {
 //CHECK-NEXT:       double _d_consts[3] = {0.};
 //CHECK-NEXT:       double consts[3] = {1, 2, 3};
 //CHECK-NEXT:       {
-//CHECK-NEXT:           _d_vars[0] += 1 * consts[0];
-//CHECK-NEXT:           _d_consts[0] += vars[0] * 1;
-//CHECK-NEXT:           _d_vars[1] += 1 * consts[1];
-//CHECK-NEXT:           _d_consts[1] += vars[1] * 1;
-//CHECK-NEXT:           _d_vars[2] += 1 * consts[2];
-//CHECK-NEXT:           _d_consts[2] += vars[2] * 1;
+//CHECK-NEXT:           _d_vars[0] += 1. * consts[0];
+//CHECK-NEXT:           _d_consts[0] += vars[0] * 1.;
+//CHECK-NEXT:           _d_vars[1] += 1. * consts[1];
+//CHECK-NEXT:           _d_consts[1] += vars[1] * 1.;
+//CHECK-NEXT:           _d_vars[2] += 1. * consts[2];
+//CHECK-NEXT:           _d_consts[2] += vars[2] * 1.;
 //CHECK-NEXT:       }
 //CHECK-NEXT:       {
 //CHECK-NEXT:           *_d_x += _d_vars[0];
@@ -120,10 +120,10 @@ double const_matmul_sum(double a, double b, double c, double d) {
 }
 
 // CHECK: double const_matmul_sum_darg0(double a, double b, double c, double d) {
-// CHECK-NEXT:     double _d_a = 1;
-// CHECK-NEXT:     double _d_b = 0;
-// CHECK-NEXT:     double _d_c = 0;
-// CHECK-NEXT:     double _d_d = 0;
+// CHECK-NEXT:     double _d_a = 1.;
+// CHECK-NEXT:     double _d_b = 0.;
+// CHECK-NEXT:     double _d_c = 0.;
+// CHECK-NEXT:     double _d_d = 0.;
 // CHECK-NEXT:     double _d_A[2][2] = {{[{][{]}}_d_a, _d_b}, {_d_c, _d_d}};
 // CHECK-NEXT:     double A[2][2] = {{[{][{]}}a, b}, {c, d}};
 // CHECK-NEXT:     double _d_B[2][2] = {{[{][{]}}0, 0}, {0, 0}};
@@ -141,10 +141,10 @@ double const_matmul_sum(double a, double b, double c, double d) {
 // CHECK-NEXT:     double _d_C[2][2] = {{[{][{]}}0., 0.}, {0., 0.}};
 // CHECK-NEXT:     double C[2][2] = {{[{][{]}}A[0][0] * B[0][0] + A[0][1] * B[1][0], A[0][0] * B[0][1] + A[0][1] * B[1][1]}, {A[1][0] * B[0][0] + A[1][1] * B[1][0], A[1][0] * B[0][1] + A[1][1] * B[1][1]}};
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_C[0][0] += 1;
-// CHECK-NEXT:         _d_C[0][1] += 1;
-// CHECK-NEXT:         _d_C[1][0] += 1;
-// CHECK-NEXT:         _d_C[1][1] += 1;
+// CHECK-NEXT:         _d_C[0][0] += 1.;
+// CHECK-NEXT:         _d_C[0][1] += 1.;
+// CHECK-NEXT:         _d_C[1][0] += 1.;
+// CHECK-NEXT:         _d_C[1][1] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_A[0][0] += _d_C[0][0] * B[0][0];
@@ -196,7 +196,7 @@ double f_outer(double x) {
 }
 
 // CHECK: double f_outer_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = f_inner_pushforward(arr, (double{{ *}}[2]){0., 0.});
 // CHECK-NEXT:     double &_t1 = _t0.value;
 // CHECK-NEXT:     return _t0.pushforward * x + _t1 * _d_x;

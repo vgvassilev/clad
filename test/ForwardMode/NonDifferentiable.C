@@ -133,8 +133,8 @@ int main() {
   TEST_FUNC(fn_non_diff_new, 3, 5) // CHECK-EXEC: 5.00
 
   // CHECK: double mem_fn_1_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions1 *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -149,8 +149,8 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double mem_fn_3_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions1 *_d_this = &_d_this_obj;
   // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = mem_fn_1_pushforward(this, i, j, _d_this, _d_i, _d_j);
@@ -158,16 +158,16 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double mem_fn_4_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions1 *_d_this = &_d_this_obj;
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }
 
   // CHECK: double mem_fn_5_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions1 *_d_this = &_d_this_obj;
   // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = mem_fn_1_pushforward(this, i, j, _d_this, _d_i, _d_j);
@@ -177,8 +177,8 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double fn_s1_mem_fn_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_obj{0, 0};
   // CHECK-NEXT:     SimpleFunctions1 obj{2, 3};
   // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = mem_fn_1_pushforward(&obj, i, j, &_d_obj, _d_i, _d_j);
@@ -186,8 +186,8 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double fn_s1_field_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_obj{0, 0};
   // CHECK-NEXT:     SimpleFunctions1 obj{2, 3};
   // CHECK-NEXT:     double &_t0 = obj.y;
@@ -199,8 +199,8 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double fn_s1_operator_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions1 _d_obj1{0, 0};
   // CHECK-NEXT:     SimpleFunctions1 obj1{2, 3};
   // CHECK-NEXT:     SimpleFunctions1 _d_obj2{0, 0};
@@ -211,36 +211,36 @@ int main() {
   // CHECK-NEXT: }
 
   // CHECK: double fn_s2_mem_fn_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions2 obj(2, 3);
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }
 
   // CHECK: double fn_s2_field_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions2 *obj0, obj(2, 3);
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }
 
   // CHECK: double fn_s2_operator_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions2 obj1(2, 3);
   // CHECK-NEXT:     SimpleFunctions2 obj2(3, 5);
-  // CHECK-NEXT:     return 0;
+  // CHECK-NEXT:     return 0.;
   // CHECK-NEXT: }
 
   // CHECK: double fn_non_diff_call_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }
 
   // CHECK: double fn_non_diff_new_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     release(new (std::nothrow) int(1));
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }

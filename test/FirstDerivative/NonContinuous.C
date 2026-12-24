@@ -47,7 +47,7 @@ int g(long y) {
     return 2;
 }
 // CHECK: int g_darg0(long y) {
-// CHECK-NEXT: long _d_y = 1;
+// CHECK-NEXT: long _d_y = 1L;
 // CHECK-NEXT: if (y)
 // CHECK-NEXT:   return 0;
 // CHECK-NEXT: else

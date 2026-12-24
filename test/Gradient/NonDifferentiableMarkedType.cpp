@@ -22,8 +22,8 @@ double f(double x) {
 
 // CHECK: void f_grad(double x, double *_d_x) {
 // CHECK-NOT: read
-// CHECK: *_d_x += 1 * x;
-// CHECK-NEXT: *_d_x += x * 1;
+// CHECK: *_d_x += 1. * x;
+// CHECK-NEXT: *_d_x += x * 1.;
 
 struct Logger {};
 CLAD_NONDIFFERENTIABLE_TYPE(Logger);

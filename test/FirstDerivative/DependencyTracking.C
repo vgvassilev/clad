@@ -18,7 +18,7 @@ double f(double x) {
 }
 
 //CHECK:   double f_darg0(double x) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       double _d_result = 0.;
 //CHECK-NEXT:       double result = 0.;
 //CHECK-NEXT:       if (x < 0) {

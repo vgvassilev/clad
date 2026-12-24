@@ -14,8 +14,8 @@ public:
   } 
 
   // CHECK: double mem_fn_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -36,8 +36,8 @@ public:
   } 
 
   // CHECK:  double mem_fn_with_void_function_call_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;  
-  // CHECK-NEXT:     double _d_j = 0; 
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj; 
   // CHECK-NEXT:     mem_fn_with_void_return_pushforward(this, _d_this);
@@ -49,8 +49,8 @@ public:
   } 
 
   // CHECK: double mem_fn_with_var_arg_list_darg0(double i, double j, ...) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -63,8 +63,8 @@ public:
   } 
 
   // CHECK: double const_mem_fn_darg0(double i, double j) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -77,8 +77,8 @@ public:
   } 
 
   // CHECK: double const_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -91,8 +91,8 @@ public:
   } 
 
   // CHECK: double volatile_mem_fn_darg0(double i, double j) volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -105,8 +105,8 @@ public:
   } 
 
   // CHECK: double volatile_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -119,8 +119,8 @@ public:
   } 
 
   // CHECK: double const_volatile_mem_fn_darg0(double i, double j) const volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -133,8 +133,8 @@ public:
   } 
 
   // CHECK: double const_volatile_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -147,8 +147,8 @@ public:
   } 
 
   // CHECK: double lval_ref_mem_fn_darg0(double i, double j) & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -161,8 +161,8 @@ public:
   } 
 
   // CHECK: double lval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -175,8 +175,8 @@ public:
   } 
 
   // CHECK: double const_lval_ref_mem_fn_darg0(double i, double j) const & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -189,8 +189,8 @@ public:
   } 
 
   // CHECK: double const_lval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -203,8 +203,8 @@ public:
   } 
 
   // CHECK: double volatile_lval_ref_mem_fn_darg0(double i, double j) volatile & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -217,8 +217,8 @@ public:
   } 
 
   // CHECK: double volatile_lval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -231,8 +231,8 @@ public:
   } 
 
   // CHECK: double const_volatile_lval_ref_mem_fn_darg0(double i, double j) const volatile & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -245,8 +245,8 @@ public:
   } 
 
   // CHECK: double const_volatile_lval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile & {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -259,8 +259,8 @@ public:
   } 
 
   // CHECK: double rval_ref_mem_fn_darg0(double i, double j) && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -273,8 +273,8 @@ public:
   } 
 
   // CHECK: double rval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -287,8 +287,8 @@ public:
   } 
 
   // CHECK: double const_rval_ref_mem_fn_darg0(double i, double j) const && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -301,8 +301,8 @@ public:
   } 
 
   // CHECK: double const_rval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -315,8 +315,8 @@ public:
   } 
 
   // CHECK: double volatile_rval_ref_mem_fn_darg0(double i, double j) volatile && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -329,8 +329,8 @@ public:
   } 
 
   // CHECK: double volatile_rval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -343,8 +343,8 @@ public:
   } 
 
   // CHECK: double const_volatile_rval_ref_mem_fn_darg0(double i, double j) const volatile && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -357,8 +357,8 @@ public:
   } 
 
   // CHECK: double const_volatile_rval_ref_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile && {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -371,8 +371,8 @@ public:
   } 
 
   // CHECK: double noexcept_mem_fn_darg0(double i, double j) noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -385,8 +385,8 @@ public:
   } 
 
   // CHECK: double noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -399,8 +399,8 @@ public:
   } 
 
   // CHECK: double const_noexcept_mem_fn_darg0(double i, double j) const noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -413,8 +413,8 @@ public:
   } 
 
   // CHECK: double const_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -427,8 +427,8 @@ public:
   } 
 
   // CHECK: double volatile_noexcept_mem_fn_darg0(double i, double j) volatile noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -441,8 +441,8 @@ public:
   } 
 
   // CHECK: double volatile_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -455,8 +455,8 @@ public:
   } 
 
   // CHECK: double const_volatile_noexcept_mem_fn_darg0(double i, double j) const volatile noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -469,8 +469,8 @@ public:
   } 
 
   // CHECK: double const_volatile_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -483,8 +483,8 @@ public:
   } 
 
   // CHECK: double lval_ref_noexcept_mem_fn_darg0(double i, double j) & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -497,8 +497,8 @@ public:
   } 
 
   // CHECK: double lval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -511,8 +511,8 @@ public:
   } 
 
   // CHECK: double const_lval_ref_noexcept_mem_fn_darg0(double i, double j) const & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -525,8 +525,8 @@ public:
   } 
 
   // CHECK: double const_lval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -539,8 +539,8 @@ public:
   } 
 
   // CHECK: double volatile_lval_ref_noexcept_mem_fn_darg0(double i, double j) volatile & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -553,8 +553,8 @@ public:
   } 
 
   // CHECK: double volatile_lval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -567,8 +567,8 @@ public:
   } 
 
   // CHECK: double const_volatile_lval_ref_noexcept_mem_fn_darg0(double i, double j) const volatile & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -581,8 +581,8 @@ public:
   } 
 
   // CHECK: double const_volatile_lval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile & noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -595,8 +595,8 @@ public:
   } 
 
   // CHECK: double rval_ref_noexcept_mem_fn_darg0(double i, double j) && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -609,8 +609,8 @@ public:
   } 
 
   // CHECK: double rval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -623,8 +623,8 @@ public:
   } 
 
   // CHECK: double const_rval_ref_noexcept_mem_fn_darg0(double i, double j) const && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -637,8 +637,8 @@ public:
   } 
 
   // CHECK: double const_rval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -651,8 +651,8 @@ public:
   } 
 
   // CHECK: double volatile_rval_ref_noexcept_mem_fn_darg0(double i, double j) volatile && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -665,8 +665,8 @@ public:
   } 
 
   // CHECK: double volatile_rval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) volatile && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -679,8 +679,8 @@ public:
   } 
 
   // CHECK: double const_volatile_rval_ref_noexcept_mem_fn_darg0(double i, double j) const volatile && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -693,8 +693,8 @@ public:
   } 
 
   // CHECK: double const_volatile_rval_ref_noexcept_mem_fn_with_var_arg_list_darg0(double i, double j, ...) const volatile && noexcept {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile SimpleFunctions _d_this_obj;
   // CHECK-NEXT:     const volatile SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
@@ -711,8 +711,8 @@ public:
   }
 
   // CHECK:   double use_mem_var_darg0(double i, double j) {
-  // CHECK-NEXT:       double _d_i = 1;
-  // CHECK-NEXT:       double _d_j = 0;
+  // CHECK-NEXT:       double _d_i = 1.;
+  // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       SimpleFunctions _d_this_obj;
   // CHECK-NEXT:       SimpleFunctions *_d_this = &_d_this_obj;
   // CHECK-NEXT:       double *_d_p = nullptr;
@@ -798,21 +798,21 @@ double multiplySimpleFunctionByValue(SimpleFunctions v, double value) {
 
   // CHECK:   double addValueToSimpleFunction_darg1(SimpleFunctions v, double value) {
   // CHECK-NEXT:       SimpleFunctions _d_v = clad::zero_like(v);
-  // CHECK-NEXT:       double _d_value = 1;
+  // CHECK-NEXT:       double _d_value = 1.;
   // CHECK-NEXT:       clad::ValueAndPushforward<SimpleFunctions, SimpleFunctions> _t0 = clad::custom_derivatives::class_functions::operator_plus_equal_pushforward(&v, value, &_d_v, _d_value);
   // CHECK-NEXT:       return _d_v.x;
   // CHECK-NEXT:   }
 
   // CHECK:   double subtractValueFromSimpleFunction_darg1(SimpleFunctions v, double value) {
   // CHECK-NEXT:       SimpleFunctions _d_v = clad::zero_like(v);
-  // CHECK-NEXT:       double _d_value = 1;
+  // CHECK-NEXT:       double _d_value = 1.;
   // CHECK-NEXT:       clad::ValueAndPushforward<SimpleFunctions &, SimpleFunctions &> _t0 = clad::custom_derivatives::class_functions::operator_minus_equal_pushforward(&v, value, &_d_v, _d_value);
   // CHECK-NEXT:       return _d_v.x;
   // CHECK-NEXT:   }
 
   // CHECK:   double multiplySimpleFunctionByValue_darg1(SimpleFunctions v, double value) {
   // CHECK-NEXT:       SimpleFunctions _d_v = clad::zero_like(v);
-  // CHECK-NEXT:       double _d_value = 1;
+  // CHECK-NEXT:       double _d_value = 1.;
   // CHECK-NEXT:       clad::ValueAndPushforward<SimpleFunctions &, SimpleFunctions &> _t0 = clad::custom_derivatives::class_functions::operator_star_equal_pushforward(&v, value, &_d_v, _d_value);
   // CHECK-NEXT:       return _d_v.x;
   // CHECK-NEXT:   }

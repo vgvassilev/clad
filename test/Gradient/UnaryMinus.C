@@ -13,7 +13,7 @@ double f1(double x)
 }
 
 //CHECK: void f1_grad(double x, double *_d_x) {
-//CHECK-NEXT:    *_d_x += -(-1 * 1);
+//CHECK-NEXT:    *_d_x += -(-1 * 1.);
 //CHECK-NEXT: }
 
 double f2(double x, double y)
@@ -23,10 +23,10 @@ double f2(double x, double y)
 
 //CHECK: void f2_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:    {
-//CHECK-NEXT:        *_d_x += -(-2 * 1 * -y);
-//CHECK-NEXT:        *_d_y += -(-2 * -x * 1);
-//CHECK-NEXT:        *_d_y += -1 * -1 * x;
-//CHECK-NEXT:        *_d_x += 1 * -y * -1;
+//CHECK-NEXT:        *_d_x += -(-2 * 1. * -y);
+//CHECK-NEXT:        *_d_y += -(-2 * -x * 1.);
+//CHECK-NEXT:        *_d_y += -1 * -1. * x;
+//CHECK-NEXT:        *_d_x += 1 * -y * -1.;
 //CHECK-NEXT:    }
 //CHECK-NEXT: }
 

@@ -23,7 +23,7 @@ double byValue(double x) {
 }
 
 // CHECK: double byValue_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Two _d__bind = Two({_d_x, 2 * _d_x});
 // CHECK-NEXT:     Two _bind0 = Two({x, 2 * x});
 

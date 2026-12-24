@@ -57,7 +57,7 @@ double func1(double* in) {
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = 0;
 // CHECK-NEXT:     cudaMemcpy(&res, tmp, sizeof(double), cudaMemcpyDeviceToHost);
-// CHECK-NEXT:     _d_res += 1 * 2;
+// CHECK-NEXT:     _d_res += 1. * 2;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         {{.*}} _r0 = {{.*}};
 // CHECK-NEXT:         cudaMemcpyKind _r1 = static_cast<cudaMemcpyKind>(0U);
@@ -80,7 +80,7 @@ double func2(double* in) {
 // CHECK-NEXT:     double _d_tmp[1] = {0.};
 // CHECK-NEXT:     double tmp[1] = {0};
 // CHECK-NEXT:     square<<<1, 1>>>(tmp, in);
-// CHECK-NEXT:     _d_tmp[0] += 1 * 2;
+// CHECK-NEXT:     _d_tmp[0] += 1. * 2;
 // CHECK-NEXT:     square_pullback<<<1, 1>>>(tmp, in, _d_tmp, _d_in);
 // CHECK-NEXT: }
 

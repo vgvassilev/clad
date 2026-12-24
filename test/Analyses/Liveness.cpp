@@ -62,7 +62,7 @@ double unread(double x) {
 // CHECK: void unread_grad(double x, double *_d_x) {
 // CHECK: double r = s.a * x;
 // CHECK-NOT: {{twice|twice_reverse_forw}}(s, x
-// CHECK: _d_r += 1;
+// CHECK: _d_r += 1.;
 
 // Leaving a call out would leave out the writes in its arguments.
 double sideEffect(double x) {
@@ -153,7 +153,7 @@ double address(double x) {
 // CHECK: void address_grad(double x, double *_d_x) {
 // CHECK: double r = s.a * x;
 // CHECK-NOT: copyOut(s, &o);
-// CHECK: _d_r += 1;
+// CHECK: _d_r += 1.;
 
 // The address of o is also taken outside the call, so o may be read later.
 double addressTwice(double x) {

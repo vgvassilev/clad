@@ -27,7 +27,7 @@ float func(float* p, int n) {
 //CHECK-NEXT:         clad::push(_t1, sum);
 //CHECK-NEXT:         sum += p[i];
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.F;
 //CHECK-NEXT:     for (_t0 = n > 0 ? (unsigned {{int|long|long long}})n : 0{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         {
@@ -67,7 +67,7 @@ float func2(float x) {
 //CHECK-NEXT:         _t1[i] = z;
 //CHECK-NEXT:         z = m + m;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_z += 1;
+//CHECK-NEXT:     _d_z += 1.F;
 //CHECK-NEXT:     for (_t0 = 9{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         m = x * x;
@@ -105,7 +105,7 @@ float func3(float x, float y) {
 //CHECK-NEXT:     arr[1] = x * x;
 //CHECK-NEXT:     double _t2 = arr[2];
 //CHECK-NEXT:     arr[2] = arr[0] + arr[1];
-//CHECK-NEXT:     _d_arr[2] += 1;
+//CHECK-NEXT:     _d_arr[2] += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(_d_arr[2] * arr[2] * {{.+}});
 //CHECK-NEXT:         arr[2] = _t2;
@@ -159,7 +159,7 @@ float func4(float x[10], float y[10]) {
 //CHECK-NEXT:         _t2[i] = sum;
 //CHECK-NEXT:         sum += x[i];
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.F;
 //CHECK-NEXT:     for (_t0 = 10{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         {
@@ -208,11 +208,11 @@ double func5(double* x, double* y, double* output) {
 //CHECK-NEXT:     output[2] = x[0] * y[1] - y[0] * x[1];
 //CHECK-NEXT:     _ret_value0 = output[0] + output[1] + output[2];
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_output[0] += 1;
+//CHECK-NEXT:         _d_output[0] += 1.;
 //CHECK-NEXT:         output_size = std::max(output_size, static_cast<unsigned {{int|long}}>(0));
-//CHECK-NEXT:         _d_output[1] += 1;
+//CHECK-NEXT:         _d_output[1] += 1.;
 //CHECK-NEXT:         output_size = std::max(output_size, static_cast<unsigned {{int|long}}>(1));
-//CHECK-NEXT:         _d_output[2] += 1;
+//CHECK-NEXT:         _d_output[2] += 1.;
 //CHECK-NEXT:         output_size = std::max(output_size, static_cast<unsigned {{int|long}}>(2));
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
@@ -311,7 +311,7 @@ double func6(double x) {
 //CHECK-NEXT:         _t1[i - 1] = sum;
 //CHECK-NEXT:         sum += fun(x);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.;
 //CHECK-NEXT:     for (_t0 = 9{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         sum = _t1[i - 1];

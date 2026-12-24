@@ -15,9 +15,9 @@ struct Experiment {
 
   // CHECK: void operator_call_grad(double i, double j, Experiment *_d_this, double *_d_i, double *_d_j) {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += this->x * 1 * j;
-  // CHECK-NEXT:         *_d_j += this->x * i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += this->x * 1. * j;
+  // CHECK-NEXT:         *_d_j += this->x * i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 };
@@ -31,9 +31,9 @@ struct ExperimentConst {
   ExperimentConst& operator=(const ExperimentConst& E) = default;
   // CHECK: void operator_call_grad(double i, double j, ExperimentConst *_d_this, double *_d_i, double *_d_j) const {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += this->x * 1 * j;
-  // CHECK-NEXT:         *_d_j += this->x * i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += this->x * 1. * j;
+  // CHECK-NEXT:         *_d_j += this->x * i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 };
@@ -54,9 +54,9 @@ struct ExperimentVolatile {
   // CHECK: void operator_call_grad(double i, double j, volatile ExperimentVolatile *_d_this, double *_d_i, double *_d_j) volatile {
   // CHECK-NEXT:     double _t0 = this->x * i;
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += this->x * 1 * j;
-  // CHECK-NEXT:         *_d_j += _t0 * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += this->x * 1. * j;
+  // CHECK-NEXT:         *_d_j += _t0 * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 };
@@ -77,9 +77,9 @@ struct ExperimentConstVolatile {
   // CHECK: void operator_call_grad(double i, double j, volatile ExperimentConstVolatile *_d_this, double *_d_i, double *_d_j) const volatile {
   // CHECK-NEXT:     double _t0 = this->x * i;
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += this->x * 1 * j;
-  // CHECK-NEXT:         *_d_j += _t0 * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += this->x * 1. * j;
+  // CHECK-NEXT:         *_d_j += _t0 * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 };
@@ -96,9 +96,9 @@ struct ExperimentNNS {
 
   // CHECK: void operator_call_grad(double i, double j, outer::inner::ExperimentNNS *_d_this, double *_d_i, double *_d_j) {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += this->x * 1 * j;
-  // CHECK-NEXT:         *_d_j += this->x * i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += this->x * 1. * j;
+  // CHECK-NEXT:         *_d_j += this->x * i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 };
@@ -158,9 +158,9 @@ int main() {
 
   // CHECK: inline constexpr void operator_call_grad(double i, double j, double *_d_i, double *_d_j) const {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         *_d_i += 1 * j * i;
-  // CHECK-NEXT:         *_d_i += i * 1 * j;
-  // CHECK-NEXT:         *_d_j += i * i * 1;
+  // CHECK-NEXT:         *_d_i += 1. * j * i;
+  // CHECK-NEXT:         *_d_i += i * 1. * j;
+  // CHECK-NEXT:         *_d_j += i * i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -171,9 +171,9 @@ int main() {
   // CHECK: inline constexpr void operator_call_grad(double ii, double j, double *_d_ii, double *_d_j) const {
   // CHECK-NEXT:     _d_x = 0.;
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_x += 1 * j * ii;
-  // CHECK-NEXT:         *_d_ii += x * 1 * j;
-  // CHECK-NEXT:         *_d_j += x * ii * 1;
+  // CHECK-NEXT:         _d_x += 1. * j * ii;
+  // CHECK-NEXT:         *_d_ii += x * 1. * j;
+  // CHECK-NEXT:         *_d_j += x * ii * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -231,7 +231,7 @@ int main() {
   // CHECK-NEXT:     {
   // CHECK-NEXT:         double _r0 = 0.;
   // CHECK-NEXT:         double _r1 = 0.;
-  // CHECK-NEXT:         operator_call_pullback(&E, i, j, 1, &_d_E, &_r0, &_r1);
+  // CHECK-NEXT:         operator_call_pullback(&E, i, j, 1., &_d_E, &_r0, &_r1);
   // CHECK-NEXT:         *_d_i += _r0;
   // CHECK-NEXT:         *_d_j += _r1;
   // CHECK-NEXT:     }
@@ -247,7 +247,7 @@ int main() {
   // CHECK-NEXT:     {
   // CHECK-NEXT:         double _r0 = 0.;
   // CHECK-NEXT:         double _r1 = 0.;
-  // CHECK-NEXT:         operator_call_pullback(&fn, i, j, 1, _d_fn, &_r0, &_r1);
+  // CHECK-NEXT:         operator_call_pullback(&fn, i, j, 1., _d_fn, &_r0, &_r1);
   // CHECK-NEXT:         *_d_i += _r0;
   // CHECK-NEXT:         *_d_j += _r1;
   // CHECK-NEXT:     }
@@ -288,7 +288,7 @@ int main() {
   // CHECK-NEXT:         Experiment _r0 = _d_E;
   // CHECK-NEXT:         double _r1 = 0.;
   // CHECK-NEXT:         double _r2 = 0.;
-  // CHECK-NEXT:         FunctorAsArg_pullback(E, i, j, 1, &_r0, &_r1, &_r2);
+  // CHECK-NEXT:         FunctorAsArg_pullback(E, i, j, 1., &_r0, &_r1, &_r2);
   // CHECK-NEXT:         constructor_pullback(E, &_r0, &_d_E);
   // CHECK-NEXT:         *_d_i += _r1;
   // CHECK-NEXT:         *_d_j += _r2;

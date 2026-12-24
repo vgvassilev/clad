@@ -50,7 +50,7 @@ static Sq sq;
 double active_arg(double x) { return sq(x); }
 
 // CHECK: double active_arg_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Sq _d_base = {};
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = operator_call_pushforward(&sq, x, &_d_base, _d_x);
 // CHECK-NEXT:     return _t0.pushforward;
@@ -63,7 +63,7 @@ double cast_base(double x) {
 }
 
 // CHECK: double cast_base_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Sq _d_base = {};
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = operator_call_pushforward(reinterpret_cast<const Sq *>(&sq), x, &_d_base, _d_x);
 // CHECK-NEXT:     return _t0.pushforward;
@@ -75,7 +75,7 @@ double cast_base(double x) {
 double inactive_arg(double x) { return x + sq(2.0); }
 
 // CHECK: double inactive_arg_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return _d_x + 0.;
 // CHECK-NEXT: }
 

@@ -22,9 +22,9 @@ double f(double x) {
 // CHECK-NEXT:     S a{x}, b{1.};
 // CHECK-NEXT:     bool _cond0 = a < b;
 // CHECK-NEXT:     if (_cond0)
-// CHECK-NEXT:         *_d_x += 1;
+// CHECK-NEXT:         *_d_x += 1.;
 // CHECK-NEXT:     else
-// CHECK-NEXT:         *_d_x += 1 * 2;
+// CHECK-NEXT:         *_d_x += 1. * 2;
 // CHECK-NEXT:     *_d_x += _d_a.v;
 // CHECK-NEXT: }
 

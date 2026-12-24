@@ -73,7 +73,7 @@ int main() {
 // CHECK-EXEC-NEXT: 3 3
 
 // CHECK: double branch_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_r = _d_x;
 // CHECK-NEXT:     double r = x;
 // CHECK-NEXT:     if (x > 0) {
@@ -96,7 +96,7 @@ int main() {
 // CHECK-NEXT:         else
 // CHECK-NEXT:             r *= 3;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     if (_cond0) {
 // CHECK-NEXT:         double _r_d0 = _d_r;
 // CHECK-NEXT:         _d_r = 0.;
@@ -109,7 +109,7 @@ int main() {
 // CHECK-NEXT:     *_d_x += _d_r;
 // CHECK-NEXT: }
 // CHECK: double nested_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_r = _d_x;
 // CHECK-NEXT:     double r = x;
 // CHECK-NEXT:     if (x > 0) {
@@ -138,7 +138,7 @@ int main() {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     if (_cond0)
 // CHECK-NEXT:         for (_t0 = {{2U|2UL|2ULL}}; _t0; _t0--) {
 // CHECK-NEXT:             double _r_d0 = _d_r;
@@ -148,7 +148,7 @@ int main() {
 // CHECK-NEXT:     *_d_x += _d_r;
 // CHECK-NEXT: }
 // CHECK: double labelled_darg0(double x, int i) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     double _d_r = 0;
 // CHECK-NEXT:     double r = 0;
@@ -194,7 +194,7 @@ int main() {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:
@@ -223,7 +223,7 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: double wrapped_darg0(double x, int i) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     double _d_r = 0;
 // CHECK-NEXT:     double r = 0;
@@ -269,7 +269,7 @@ int main() {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:           default:

@@ -27,7 +27,7 @@ double f1(double x) {
 //CHECK-NEXT:         _t1[i] = t;
 //CHECK-NEXT:         t *= x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_t += 1;
+//CHECK-NEXT:     _d_t += 1.;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         i--;
 //CHECK-NEXT:         t = _t1[i];
@@ -68,7 +68,7 @@ double f2(double val) {
 //CHECK-NEXT:         res += i * val;
 //CHECK-NEXT:         clad::push(_t1, {{2U|2UL}});
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_res += 1;
+//CHECK-NEXT:     _d_res += 1.;
 //CHECK-NEXT:     for (; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         switch (clad::pop(_t1)) {
@@ -128,7 +128,7 @@ double f3(double x){
 //CHECK-NEXT:             }
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_res += 1;
+//CHECK-NEXT:     _d_res += 1.;
 //CHECK-NEXT:     if (!_cond0)
 //CHECK-NEXT:         if (_cond1) {
 //CHECK-NEXT:             _d_i += _d_res * x;
@@ -163,7 +163,7 @@ double f4(double x, double y) {
 //CHECK-NEXT:     res *= arr[i];
 //CHECK-NEXT:     double _t1 = arr[0];
 //CHECK-NEXT:     arr[0] = 0;
-//CHECK-NEXT:     _d_res += 1;
+//CHECK-NEXT:     _d_res += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         arr[0] = _t1;
 //CHECK-NEXT:         double _r_d2 = _d_arr[0];
@@ -202,7 +202,7 @@ double f5(double x, double y) {
 //CHECK-NEXT:     double _t0 = x;
 //CHECK-NEXT:     x = z;
 //CHECK-NEXT:     ref -= y;
-//CHECK-NEXT:     _d_ref += 1;
+//CHECK-NEXT:     _d_ref += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         double _r_d0 = _d_ref;
 //CHECK-NEXT:         *_d_y += -_r_d0;
@@ -240,7 +240,7 @@ double f6(double x, double y) {
 //CHECK-NEXT:     int i = 0;
 //CHECK-NEXT:     double _t1 = arr[i];
 //CHECK-NEXT:     arr[i] = 0;
-//CHECK-NEXT:     *_d_x += 1;
+//CHECK-NEXT:     *_d_x += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         arr[i] = _t1;
 //CHECK-NEXT:         double _r_d2 = _d_arr[i];
@@ -282,8 +282,8 @@ double f7(double x) {
 //CHECK-NEXT:     b.p[0] = x * x;
 //CHECK-NEXT:     b.p[1] = 3 * x;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_b.p[0] += 1;
-//CHECK-NEXT:         _d_b.p[1] += 1;
+//CHECK-NEXT:         _d_b.p[0] += 1.;
+//CHECK-NEXT:         _d_b.p[1] += 1.;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         double _r_d1 = _d_b.p[1];
@@ -322,7 +322,7 @@ double f8(double x) {
 //CHECK-NEXT:     s += w.val;
 //CHECK-NEXT:     double _t0 = t;
 //CHECK-NEXT:     t = 5;
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         t = _t0;
 //CHECK-NEXT:         _d_t = 0.;
@@ -362,7 +362,7 @@ double memberSubscript(double a) {
 //CHECK-NEXT:     for (i = 0; i < 3; ++i) {
 //CHECK-NEXT:         sum += arr[i].x * a;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     _d_sum += 1.;
 //CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         double _r_d0 = _d_sum;
@@ -470,7 +470,7 @@ double doWhileLocal(double x) {
 //CHECK-NEXT:         s += t * x;
 //CHECK-NEXT:         ++i;
 //CHECK-NEXT:     } while (i < 3);
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     do {
 //CHECK-NEXT:         {
 //CHECK-NEXT:             --i;
@@ -510,7 +510,7 @@ double counterComparison(double x) {
 //CHECK-NEXT:     for (i = 0; i < 4; ++i) {
 //CHECK-NEXT:         s += (i < 3) * x + x * (i == 1);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         *_d_x += (i < 3) * _d_s;
@@ -534,7 +534,7 @@ double counterLogicalOr(double x) {
 //CHECK-NEXT:     for (i = 0; i < 4; ++i) {
 //CHECK-NEXT:         s += (i < 1 || i == 2) * x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         *_d_x += (i < 1 || i == 2) * _d_s;
@@ -557,7 +557,7 @@ double counterLogicalOrRight(double x) {
 //CHECK-NEXT:     for (i = 0; i < 4; ++i) {
 //CHECK-NEXT:         s += (x < 0 || i == 2) * x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         *_d_x += (x < 0 || i == 2) * _d_s;
@@ -585,7 +585,7 @@ double counterInCallee(double x) {
 //CHECK-NEXT:     for (i = 0; i < 4; ++i) {
 //CHECK-NEXT:         addIfBelow(i, s, x);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         int _r0 = 0;
@@ -615,7 +615,7 @@ double conditionWrite(double x) {
 //CHECK-NEXT:         if (_cond0)
 //CHECK-NEXT:             s += k * x * x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         if (_cond0) {
 //CHECK-NEXT:             _d_k += _d_s * x * x;
@@ -664,9 +664,9 @@ double logicalOperandWrite(double x) {
 //CHECK-NEXT:     int _t1 = k;
 //CHECK-NEXT:     k = 7;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_y += 1 * k;
-//CHECK-NEXT:         _d_k += y * 1;
-//CHECK-NEXT:         _d_b += 1;
+//CHECK-NEXT:         _d_y += 1. * k;
+//CHECK-NEXT:         _d_k += y * 1.;
+//CHECK-NEXT:         _d_b += 1.;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         k = _t1;
@@ -701,7 +701,7 @@ double counterRemainder(double x) {
 //CHECK-NEXT:     for (i = 0; i < 4; ++i) {
 //CHECK-NEXT:         s += (i % 2) * x + x * (i % 3);
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
 //CHECK-NEXT:         --i;
 //CHECK-NEXT:         *_d_x += (i % 2) * _d_s;
@@ -737,7 +737,7 @@ double logicalConditionWrite(double x) {
 //CHECK-NEXT:         if (_cond2)
 //CHECK-NEXT:             s += k * x * x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_s += 1;
+//CHECK-NEXT:     _d_s += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         if (_cond2) {
 //CHECK-NEXT:             _d_k += _d_s * x * x;
@@ -783,8 +783,8 @@ double comparisonIndex(double x) {
 //CHECK-NEXT:     }
 //CHECK-NEXT:     i = 1;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_s += 1;
-//CHECK-NEXT:         _d_a[i] += 1;
+//CHECK-NEXT:         _d_s += 1.;
+//CHECK-NEXT:         _d_a[i] += 1.;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _d_i = 0;
 //CHECK-NEXT:     if (_cond0) {
@@ -815,7 +815,7 @@ double addressOfMember(double a) {
 //CHECK-NEXT:     double y = (&s)->x * a;
 //CHECK-NEXT:     double _t0 = (&s)->x;
 //CHECK-NEXT:     (&s)->x = 0;
-//CHECK-NEXT:     _d_y += 1;
+//CHECK-NEXT:     _d_y += 1.;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         (&s)->x = _t0;
 //CHECK-NEXT:         double _r_d0 = (&_d_s)->x;

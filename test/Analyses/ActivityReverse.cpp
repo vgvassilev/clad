@@ -21,7 +21,7 @@ double f1(double x){
 //CHECK-NEXT:     double b = 1;
 //CHECK-NEXT:     double _t0 = b;
 //CHECK-NEXT:     b = b * b;
-//CHECK-NEXT:     _d_a += 1;
+//CHECK-NEXT:     _d_a += 1.;
 //CHECK-NEXT:     b = _t0;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         *_d_x += _d_a * x;
@@ -69,7 +69,7 @@ double f2(double x){
 //CHECK-NEXT:             }
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_a += 1;
+//CHECK-NEXT:     _d_a += 1.;
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         b = _t0;
 //CHECK-NEXT:         *_d_x += _d_b;
@@ -123,7 +123,7 @@ double f3(double x){
 //CHECK-NEXT:         clad::push(_t5, x1);
 //CHECK-NEXT:         x1 = x;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_x5 += 1;
+//CHECK-NEXT:     _d_x5 += 1.;
 //CHECK-NEXT:     while (_t0) 
 //CHECK-NEXT:      {
 //CHECK-NEXT:         {
@@ -177,7 +177,7 @@ double f4(double x){
 // CHECK-NEXT: void f4_grad(double x, double *_d_x) {
 // CHECK-NEXT:     double _d_c = 0.;
 // CHECK-NEXT:     double c = f4_1(x, 1);
-// CHECK-NEXT:     _d_c += 1;
+// CHECK-NEXT:     _d_c += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
@@ -193,7 +193,7 @@ double f5(double x){
 // CHECK: void f5_grad(double x, double *_d_x) {
 // CHECK-NEXT:     double _d_g = 0.;
 // CHECK-NEXT:     double g = x ? 1 : 2;
-// CHECK-NEXT:     _d_g += 1;
+// CHECK-NEXT:     _d_g += 1.;
 // CHECK-NEXT: }
 
 double f6(double x){
@@ -233,7 +233,7 @@ double f7(double x){
 // CHECK-NEXT:     double *b = &a;
 // CHECK-NEXT:     double arr[3] = {1, 2, 3};
 // CHECK-NEXT:     double c = arr[0] * *b + arr[1] * a + arr[2] * x;
-// CHECK-NEXT:     _d_a += 1;
+// CHECK-NEXT:     _d_a += 1.;
 // CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
@@ -253,7 +253,7 @@ double f8(double x){
 // CHECK-NEXT:     double c = f8_1(1, 1);
 // CHECK-NEXT:     double _d_f = 0.;
 // CHECK-NEXT:     double f = f8_1(x, 1);
-// CHECK-NEXT:     _d_f += 1;
+// CHECK-NEXT:     _d_f += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
@@ -281,7 +281,7 @@ double f9(double x, double const *obs)
 // CHECK-NEXT:         _t1[loopIdx0] = res;
 // CHECK-NEXT:         res += std::lgamma(obs[2 + loopIdx0] + 1) + x;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     for (_t0 = 2{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         loopIdx0--;
 // CHECK-NEXT:         {
@@ -323,7 +323,7 @@ double f10(double x){
 // CHECK-NEXT:     double t[3];
 // CHECK-NEXT:     clad::record_range(_rec0, t, 1UL);
 // CHECK-NEXT:     f10_1(x, t);
-// CHECK-NEXT:     _d_t[0] += 1;
+// CHECK-NEXT:     _d_t[0] += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         clad::peek_range(_rec0, t, 1UL);
 // CHECK-NEXT:         double _r0 = 0.;
@@ -361,7 +361,7 @@ double f11(double x){
 // CHECK-NEXT:     double y;
 // CHECK-NEXT:     double _t0 = y;
 // CHECK-NEXT:     double c = f11_1(x, y);
-// CHECK-NEXT:     _d_y += 1;
+// CHECK-NEXT:     _d_y += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         y = _t0;
@@ -426,8 +426,8 @@ double f12(double x, double y){
 // CHECK-NEXT:     double _d_c2 = 0.;  
 // CHECK-NEXT:     double c2 = gaussian(x, y, 1);  
 // CHECK-NEXT:     {  
-// CHECK-NEXT:         _d_c1 += 1 * c2;  
-// CHECK-NEXT:         _d_c2 += c1 * 1;  
+// CHECK-NEXT:         _d_c1 += 1. * c2;
+// CHECK-NEXT:         _d_c2 += c1 * 1.;
 // CHECK-NEXT:     }  
 // CHECK-NEXT:     {  
 // CHECK-NEXT:         double _r2 = 0.;  
@@ -520,7 +520,7 @@ double f14(double x){
 // CHECK-NEXT:                 }
 // CHECK-NEXT:             i--;
 // CHECK-NEXT:         }
-// CHECK-NEXT:     _d_x1 += 1;
+// CHECK-NEXT:     _d_x1 += 1.;
 // CHECK-NEXT:     while (_t0)
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {
@@ -606,7 +606,7 @@ double f21(double x) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         f15_1_pullback(x, pick, 1, &_r0);
+// CHECK-NEXT:         f15_1_pullback(x, pick, 1., &_r0);
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:     }

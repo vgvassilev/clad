@@ -124,7 +124,7 @@ double fn14(double x) {
 }
 
 // CHECK: double fn14_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_s = 0;
 // CHECK-NEXT:     double s = 1;
 // CHECK-NEXT:     each(3, [&](int i) {

@@ -9,7 +9,7 @@ namespace A {
 
   double f_darg0(double x);
   //CHECK:   double f_darg0(double x) {
-  //CHECK-NEXT:       double _d_x = 1;
+  //CHECK-NEXT:       double _d_x = 1.;
   //CHECK-NEXT:       return 1 * _d_x;
   //CHECK-NEXT:   }
 }
@@ -19,7 +19,7 @@ namespace B {
 
   double f_darg0(double x);
   //CHECK:   double f_darg0(double x) {
-  //CHECK-NEXT:       double _d_x = 1;
+  //CHECK-NEXT:       double _d_x = 1.;
   //CHECK-NEXT:       return 2 * _d_x;
   //CHECK-NEXT:   }
 }
@@ -30,7 +30,7 @@ namespace C {
 
     double f_darg0(double x);
     //CHECK:   double f_darg0(double x) {
-    //CHECK-NEXT:       double _d_x = 1;
+    //CHECK-NEXT:       double _d_x = 1.;
     //CHECK-NEXT:       return 3 * _d_x;
     //CHECK-NEXT:   }
   }
@@ -39,7 +39,7 @@ namespace C {
 
     double f_darg0(double x);
     //CHECK:   double f_darg0(double x) {
-    //CHECK-NEXT:       double _d_x = 1;
+    //CHECK-NEXT:       double _d_x = 1.;
     //CHECK-NEXT:       return 4 * _d_x;
     //CHECK-NEXT:   }
   }
@@ -51,7 +51,7 @@ namespace {
 
   double f_darg0(double x);
   //CHECK:   double f_darg0(double x) {
-  //CHECK-NEXT:       double _d_x = 1;
+  //CHECK-NEXT:       double _d_x = 1.;
   //CHECK-NEXT:       return 5 * _d_x;
   //CHECK-NEXT:   }
 }
@@ -59,7 +59,7 @@ namespace {
 // The call to a derivative in an anonymous namespace is not qualified by it.
 double callsAnonymous(double x) { return sq(x); }
 //CHECK: double callsAnonymous_darg0(double x) {
-//CHECK-NEXT:     double _d_x = 1;
+//CHECK-NEXT:     double _d_x = 1.;
 //CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = sq_pushforward(x, _d_x);
 
 int main() {

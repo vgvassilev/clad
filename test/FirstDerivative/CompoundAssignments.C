@@ -14,8 +14,8 @@ double f1(double x, double y) {
 
 double f1_darg0(double x, double y);
 //CHECK:   double f1_darg0(double x, double y) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
 //CHECK-NEXT:       _d_x += _d_y;
 //CHECK-NEXT:       x += y;
 //CHECK-NEXT:       _d_x += _d_x;
@@ -37,8 +37,8 @@ double f2(double x, double y) {
 
 double f2_darg0(double x, double y);
 //CHECK:   double f2_darg0(double x, double y) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
 //CHECK-NEXT:       _d_x = _d_x * y + x * _d_y;
 //CHECK-NEXT:       x *= y;
 //CHECK-NEXT:       _d_x = _d_x * x + x * _d_x;
@@ -61,7 +61,7 @@ double f3(double x) {
 
 double f3_darg0(double x);
 //CHECK:   double f3_darg0(double x) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       x++;
 //CHECK-NEXT:       x--;
 //CHECK-NEXT:       ++x;
@@ -76,8 +76,8 @@ double f4(double x, double y) {
 
 double f4_darg0(double x, double y);
 //CHECK:   double f4_darg0(double x, double y) {
-//CHECK-NEXT:       double _d_x = 1;
-//CHECK-NEXT:       double _d_y = 0;
+//CHECK-NEXT:       double _d_x = 1.;
+//CHECK-NEXT:       double _d_y = 0.;
 //CHECK-NEXT:       _d_x = (_d_y += _d_x);
 //CHECK-NEXT:       x = (y += x);
 //CHECK-NEXT:       return _d_x;
