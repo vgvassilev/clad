@@ -3715,9 +3715,23 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       InsertTemplateTagArgs(FD, forwCallArgs,
                             (bool)MD && MD->isInstance() &&
                                 !isLambdaCallOperator(MD));
-      if (const auto* CD = dyn_cast<CXXConversionDecl>(FD))
-        forwCallArgs.push_back(
-            utils::GetCladTagExpr(m_Sema, CD->getConversionType()));
+      if (const auto* CD = dyn_cast<CXXConversionDecl>(FD)) {
+        Expr* tag = utils::GetCladTagExpr(m_Sema, CD->getConversionType());
+        // A derived reverse_forw is a member called on the object, (Tag,
+        // d_obj); a custom one is free and takes (Tag, &obj, d_obj).
+        if (isa<CXXMethodDecl>(calleeFnForwPassFD)) {
+          forwCallArgs.push_back(tag);
+        } else {
+          Expr*& obj = forwCallArgs.front();
+          if (!utils::isArrayOrPointerType(obj->getType())) {
+            if (obj->isPRValue())
+              obj = StoreAndRef(obj, direction::forward, "_t",
+                                /*forceDeclCreation=*/true);
+            obj = BuildOp(UO_AddrOf, obj);
+          }
+          forwCallArgs.insert(forwCallArgs.begin(), tag);
+        }
+      }
       std::size_t FirstAdjointArg = forwCallArgs.size();
       forwCallArgs.insert(forwCallArgs.end(), revForwAdjointArgs.begin(),
                           revForwAdjointArgs.end());
