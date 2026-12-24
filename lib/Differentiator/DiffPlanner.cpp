@@ -538,15 +538,23 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return false;
   }
 
+  static void seedVariedDirection(DiffRequest& request);
+  static void runVariedAnalysis(DiffRequest& request,
+                                AnalysisDeclContext* AnalysisDC);
+
   void DiffCollector::PlanAsTopMost(DiffRequest& request) {
     // A derivative calls templates, such as custom derivatives, that are not
     // instantiated yet; their bodies are walked here.
     m_Sema.PerformPendingInstantiations();
-    // Nothing ran the varied or useful analysis for it.
-    request.EnableVariedAnalysis = false;
+    // Nothing ran the useful analysis for it.
     request.EnableUsefulAnalysis = false;
     const FunctionDecl* Def =
         request.Function ? request.Function->getDefinition() : nullptr;
+    // The varied analysis needs the body, which a function clad derived
+    // itself, such as the first derivative a hessian's reverse pass
+    // differentiates, has by now.
+    if (!Def || !Def->hasBody())
+      request.EnableVariedAnalysis = false;
     // A function with no definition, such as a custom derivative only declared
     // here, may have its own derivative declared next to it: use that one.
     if (!Def && request.Function && !request.CustomDerivative) {
@@ -578,6 +586,18 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           ADC = m_AllAnalysisDC.back().get();
         }
         request.m_AnalysisDC = ADC;
+      }
+      if (request.EnableVariedAnalysis) {
+        // The same context TBR uses: one per function.
+        AnalysisDeclContext*& ADC = m_NestedAnalysisDC[Def];
+        if (!ADC) {
+          clang::CFG::BuildOptions Options;
+          m_AllAnalysisDC.push_back(std::make_unique<AnalysisDeclContext>(
+              /*AnalysisDeclContextManager=*/nullptr, Def, Options));
+          ADC = m_AllAnalysisDC.back().get();
+        }
+        seedVariedDirection(request);
+        runVariedAnalysis(request, ADC);
       }
       // Its callees are planned as a top-level request's are; a pullback's as
       // a gradient's.
