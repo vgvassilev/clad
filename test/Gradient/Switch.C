@@ -498,7 +498,6 @@ double fn6(double u, double v) {
 // CHECK-NEXT:     double temp = 0;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _t0 = res;
-// CHECK-NEXT:         res = u * v;
 // CHECK-NEXT:         _cond0 = res = u * v;
 // CHECK-NEXT:         switch (_cond0) {
 // CHECK-NEXT:             {
@@ -875,6 +874,20 @@ double caseInLoop(double x) {
   return s;
 }
 
+// The condition of a switch is evaluated once.
+double conditionSideEffect(double x) {
+  int k = 0;
+  double s = 0;
+  switch (k++) {
+  case 0:
+    s = x * k;
+    break;
+  default:
+    s = 10 * x * k;
+  }
+  return s;
+}
+
 int main() {
   double result[2] = {};
 
@@ -901,4 +914,7 @@ int main() {
 
   INIT_GRADIENT(caseInLoop);
   TEST_GRADIENT(caseInLoop, 1, 1.5, &result[0]); // CHECK-EXEC: {9.75}
+
+  INIT_GRADIENT(conditionSideEffect);
+  TEST_GRADIENT(conditionSideEffect, 1, 1.5, &result[0]); // CHECK-EXEC: {1.00}
 }
