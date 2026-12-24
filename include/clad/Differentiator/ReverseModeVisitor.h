@@ -396,6 +396,10 @@ namespace clad {
 
     /// Build element-wise move between 2 arrays: `clad::move(input, output);`
     clang::Expr* BuildArrayAssignment(clang::Expr* output, clang::Expr* input);
+    /// Initialize a promoted local by assignment or global placement new.
+    clang::Expr* BuildInitAssignment(clang::Expr* dest, clang::Expr* init);
+    /// Restore a saved value by assignment or `clad::reconstruct`.
+    clang::Expr* BuildRestoreAssignment(clang::Expr* dest, clang::Expr* value);
     /// Builds derivative increments, e.g. ``E += dfdx()``;
     clang::Expr* BuildDiffIncrement(clang::Expr* E);
 

@@ -89,6 +89,57 @@ namespace clad {
 
 using AllocCallInfo = DiffRequest::AllocCallInfo;
 
+/// The record being assigned, including the element of an array, if its
+/// assignment operator is unavailable. Lambda declarations are not promoted.
+static QualType nonAssignableElement(Sema& S, QualType T) {
+  T = S.getASTContext().getBaseElementType(T).getUnqualifiedType();
+  const auto* RD = T->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition() || RD->isLambda() ||
+      utils::isAssignable(S, T))
+    return {};
+  return T;
+}
+
+static bool hasConstOrReferenceMember(const CXXRecordDecl* RD) {
+  for (const auto& Base : RD->bases())
+    if (hasConstOrReferenceMember(Base.getType()->getAsCXXRecordDecl()))
+      return true;
+  for (const auto* Field : RD->fields()) {
+    QualType T = RD->getASTContext().getBaseElementType(Field->getType());
+    if (T.isConstQualified() || T->isReferenceType())
+      return true;
+    if (const auto* Nested = T->getAsCXXRecordDecl())
+      if (hasConstOrReferenceMember(Nested))
+        return true;
+  }
+  return false;
+}
+
+/// The reverse sweep restores a saved value without running a destructor.
+static bool canReconstruct(Sema& S, QualType T) {
+  ASTContext& C = S.getASTContext();
+  if (T.isDestructedType() != QualType::DK_none)
+    return false;
+  // Both sweeps keep using the original name and aliases. Before C++20
+  // they need not denote the replacement if it has const or reference members.
+  if (!C.getLangOpts().CPlusPlus20 &&
+      hasConstOrReferenceMember(T->getAsCXXRecordDecl()))
+    return false;
+  TypeSourceInfo* Args[] = {
+      C.getTrivialTypeSourceInfo(T),
+      C.getTrivialTypeSourceInfo(C.getRValueReferenceType(T))};
+  ExprResult Trait = S.BuildTypeTrait(TT_IsConstructible, noLoc, Args, noLoc);
+  bool Constructible = false;
+  return Trait.isUsable() &&
+         Trait.get()->EvaluateAsBooleanCondition(Constructible, C) &&
+         Constructible;
+}
+
+static bool reconstructs(Sema& S, QualType T) {
+  QualType Element = nonAssignableElement(S, T);
+  return !Element.isNull() && canReconstruct(S, Element);
+}
+
 ReverseModeVisitor::LoopScope::LoopScope(ReverseModeVisitor& V)
     : m_V(V), m_Enclosing(V.m_CurrentLoop),
       Tapes(V.m_CurrentLoop && V.m_CurrentLoop->Tapes),
@@ -4826,8 +4877,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       if (isa<ArrayType>(VDDerivedType))
         assignToZero = GetCladZeroInit(declRef);
       else if (!isNonAggrClass)
-        assignToZero = BuildOp(BinaryOperatorKind::BO_Assign, declRef,
-                               getZeroInit(VDDerivedType));
+        assignToZero = BuildInitAssignment(declRef, getZeroInit(VDDerivedType));
       else {
         StmtDiff pushPop = StoreAndRestore(
             BuildDeclRef(VDDerived), /*prefix=*/"_t", /*moveToTape=*/true);
@@ -5089,21 +5139,26 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // double _d_y = _d_x; double y = x;
     for (auto* D : DS->decls()) {
       if (auto* VD = dyn_cast<VarDecl>(D)) {
-        // Promotion turns the initialization into an assignment. A local of a
-        // class that has none stays in its scope, without an adjoint: nothing
-        // names it, so neither sweep reads it. Its constructor and destructor
-        // must not write either, since the reverse sweep would not undo that.
-        const auto* RD = VD->getType()->getAsCXXRecordDecl();
-        if (promoteToFnScope && RD && VD->hasInit() &&
-            !utils::isAssignable(m_Sema, VD->getType().getUnqualifiedType())) {
-          if (VD->isReferenced())
+        // An unused non-assignable local stays in its scope. Promote a used
+        // one only if both sweeps can reconstruct it in the same storage.
+        QualType Element;
+        if (promoteToFnScope && VD->hasInit())
+          Element = nonAssignableElement(m_Sema, VD->getType());
+        if (!Element.isNull() &&
+            (!VD->isReferenced() || !canReconstruct(m_Sema, Element) ||
+             !utils::isValueInitializable(m_Sema, Element))) {
+          if (VD->isReferenced()) {
             diag(DiagnosticsEngine::Error, VD->getLocation(),
                  "cannot differentiate local variable '%0' of type %1: "
-                 "reverse-mode promotion requires an unavailable "
-                 "assignment operator")
+                 "reverse mode cannot assign or safely reconstruct it in place")
                 << VD->getName() << VD->getType();
-          else if (!RD->hasTrivialDestructor() ||
-                   VD->getInit()->HasSideEffects(m_Context))
+            // Map later uses without trying to copy a rejected initializer.
+            m_DeclReplacements[VD] =
+                BuildGlobalVarDecl(CloneType(VD->getType()), CloneName(VD));
+            continue;
+          }
+          if (!Element->getAsCXXRecordDecl()->hasTrivialDestructor() ||
+              VD->getInit()->HasSideEffects(m_Context))
             diag(DiagnosticsEngine::Error, VD->getLocation(),
                  "cannot differentiate local variable '%0' of type %1: its "
                  "constructor or destructor may write to something the reverse "
@@ -5145,17 +5200,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             if (!init ||
                 (CE && !CE->getNumArgs() && !CE->isListInitialization()))
               init = getZeroInit(VD->getType());
-            Expr* assignment = nullptr;
-            if (isa<ArrayType>(VD->getType()))
-              assignment = BuildArrayAssignment(declRef, init);
-            else
-              assignment = BuildOp(BO_Assign, declRef, init);
+            Expr* assignment = BuildInitAssignment(declRef, init);
             if (isInsideLoop() && VD != m_UnsavedLoopIndex) {
               if (m_DiffReq.shouldBeRecorded(DS) && canRecomputeInLoop(VD)) {
                 // Recomputed when the reverse pass enters the iteration,
                 // instead of stored on a tape.
                 m_LoopBlock.back().push_back(
-                    BuildOp(BO_Assign, BuildDeclRef(decl), CloneNode(init)));
+                    BuildInitAssignment(BuildDeclRef(decl), CloneNode(init)));
               } else if (m_DiffReq.shouldBeRecorded(DS)) {
                 auto pushPop = StoreAndRestore(declRef, /*prefix=*/"_t",
                                                /*moveToTape=*/true);
@@ -5298,7 +5349,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             if (isInsideOMPBlock)
               MarkDeclThreadPrivate(vDecl);
             auto* declRef = BuildDeclRef(vDecl);
-            auto* assignment = BuildOp(BO_Assign, declRef, init);
+            Expr* assignment = BuildInitAssignment(declRef, init);
             addToCurrentBlock(assignment, direction::forward);
             SetDeclInit(vDecl, getZeroInit(vDecl->getType()),
                         /*DirectInit=*/true);
@@ -5694,6 +5745,46 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return GetFunctionCall("move", "clad", moveArgs);
   }
 
+  Expr* ReverseModeVisitor::BuildInitAssignment(Expr* dest, Expr* init) {
+    QualType T = dest->getType();
+    if (!reconstructs(m_Sema, T)) {
+      if (isa<ArrayType>(T))
+        return BuildArrayAssignment(dest, init);
+      return BuildOp(BO_Assign, dest, init);
+    }
+    // `::new (static_cast<void*>(clad_addressof(dest))) T init`. The global
+    // placement form never reaches an allocation function of the class.
+    llvm::SmallVector<Expr*, 1> AddrArgs{dest};
+    Expr* Addr = GetFunctionCall("clad_addressof", "", AddrArgs);
+    Addr = m_Sema
+               .BuildCXXNamedCast(
+                   noLoc, tok::kw_static_cast,
+                   m_Context.getTrivialTypeSourceInfo(m_Context.VoidPtrTy),
+                   Addr, SourceRange(), SourceRange())
+               .get();
+    T = T.getUnqualifiedType();
+    SourceRange DirectInitRange;
+    if (!isa<InitListExpr>(init)) {
+      init = m_Sema.ActOnParenListExpr(noLoc, noLoc, init).get();
+      DirectInitRange = utils::GetValidSRange(m_Sema);
+    }
+    return m_Sema
+        .BuildCXXNew(SourceRange(), /*UseGlobal=*/true, noLoc, Addr, noLoc,
+                     SourceRange(), T, m_Context.getTrivialTypeSourceInfo(T),
+                     clad_compat::llvm_Optional<Expr*>(), DirectInitRange, init)
+        .get();
+  }
+
+  Expr* ReverseModeVisitor::BuildRestoreAssignment(Expr* dest, Expr* value) {
+    if (reconstructs(m_Sema, dest->getType())) {
+      llvm::SmallVector<Expr*, 2> Args{dest, value};
+      return GetFunctionCall("reconstruct", "clad", Args);
+    }
+    if (isa<ArrayType>(dest->getType()))
+      return BuildArrayAssignment(dest, value);
+    return BuildOp(BO_Assign, dest, value);
+  }
+
   Expr* ReverseModeVisitor::GlobalStoreAndRef(clang::Expr* E,
                                               llvm::StringRef prefix,
                                               bool force, bool zeroInit) {
@@ -5760,23 +5851,27 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         if (m_DiffReq.hasEarlyReturns())
           SetDeclInit(VD, getZeroInit(Type));
         addToBlock(decl, m_Globals);
-        Store = BuildOp(BO_Assign, Ref, Clone(E));
+        Store = BuildRestoreAssignment(Ref, Clone(E));
       }
     }
 
+    // A class that cannot be assigned, such as one with a const member, is
+    // restored by constructing a new object in its storage.
+    bool restorable = E->isModifiableLvalue(m_Context) == Expr::MLV_Valid ||
+                      (E->isLValue() && !Type.isConstQualified() &&
+                       Type->isRecordType() && reconstructs(m_Sema, Type));
     if (isa<ArrayType>(Type)) {
-      Expr* moveCall = BuildArrayAssignment(Clone(E), Ref);
+      Expr* moveCall = BuildRestoreAssignment(Clone(E), Ref);
       addToCurrentBlock(moveCall, direction::reverse);
       Restore = Pop;
-    } else if (E->isModifiableLvalue(m_Context) == Expr::MLV_Valid &&
-               restoreAgain) {
+    } else if (restorable && restoreAgain) {
       // Read the record twice and drop it after the second read.
-      Restore = BuildOp(BO_Assign, Clone(E), Ref);
-      restoreAgain->push_back(BuildOp(BO_Assign, Clone(E), Clone(Ref)));
+      Restore = BuildRestoreAssignment(Clone(E), Ref);
+      restoreAgain->push_back(BuildRestoreAssignment(Clone(E), Clone(Ref)));
       // A record kept in an array indexed by the loop has nothing to drop.
       if (isInsideLoop() && isa<CallExpr>(Pop))
         restoreAgain->push_back(Pop);
-    } else if (E->isModifiableLvalue(m_Context) == Expr::MLV_Valid) {
+    } else if (restorable) {
       if (isInsideLoop() && Type->isRecordType() && !moveToTape) {
         // The restore must pair with the push: clad::pop moves the element
         // out of its slot, and a move-assign replaces a record's heap buffer,
@@ -5784,10 +5879,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // by copy from clad::back so E keeps its buffer; move-pushed state
         // must keep the move-assigning pop -- its buffer travels through the
         // tape and back, which keeps that iteration's cached pointers valid.
-        Expr* assign = BuildOp(BO_Assign, Clone(E), Ref);
+        Expr* assign = BuildRestoreAssignment(Clone(E), Ref);
         Restore = MakeCompoundStmt({assign, Pop});
       } else
-        Restore = BuildOp(BO_Assign, Clone(E), Pop);
+        Restore = BuildRestoreAssignment(Clone(E), Pop);
     }
 
     return {Store, Restore};
