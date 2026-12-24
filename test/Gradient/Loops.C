@@ -56,7 +56,7 @@ double forEarly(double x) {
 // CHECK-NEXT:     clad::tape<double> _t1 = {};
 // CHECK-NEXT:     bool _loopCompleted0 = false;
 // CHECK-NEXT:     clad::tape<bool> _cond0 = {};
-// CHECK-NEXT:     double _d_a[4] = {0};
+// CHECK-NEXT:     double _d_a[4] = {0.};
 // CHECK-NEXT:     double a[4] = {x, x * x, 2 * x, 0};
 // CHECK-NEXT:     double _d_s = 0., _d_t = 0.;
 // CHECK-NEXT:     double s = 0, t = 0;
@@ -2298,7 +2298,7 @@ double fn34(double x, double y){
 //CHECK-NEXT:     double *i = nullptr;
 //CHECK-NEXT:     double _d_r = 0.;
 //CHECK-NEXT:     double r = 0;
-//CHECK-NEXT:     double _d_a[3] = {0};
+//CHECK-NEXT:     double _d_a[3] = {0.};
 //CHECK-NEXT:     double a[3] = {y, x * y, x * x + y};
 //CHECK-NEXT:     unsigned {{int|long}} _t0 = 0;
 //CHECK-NEXT:     double (&__range1)[3] = a;
@@ -2374,7 +2374,7 @@ double fn35(double x, double y){
 // CHECK-NEXT:     double *i = nullptr;
 // CHECK-NEXT:     double _d_r = 0.;
 // CHECK-NEXT:     double r = 0;
-// CHECK-NEXT:     double _d_a[3] = {0};
+// CHECK-NEXT:     double _d_a[3] = {0.};
 // CHECK-NEXT:     double a[3] = {x, x * y, 0};
 // CHECK-NEXT:     unsigned {{int|long}} _t0 = 0;
 // CHECK-NEXT:     double (&__range1)[3] = a;
@@ -2495,7 +2495,7 @@ double fn36(double x, double y){
 //CHECK-NEXT:     clad::tape<double> _t4 = {};
 //CHECK-NEXT:     double _d_i = 0.;
 //CHECK-NEXT:     double i = 0.;
-//CHECK-NEXT:     double _d_a[3] = {0};
+//CHECK-NEXT:     double _d_a[3] = {0.};
 //CHECK-NEXT:     double a[3] = {1, 2, 3};
 //CHECK-NEXT:     double _d_sum = 0.;
 //CHECK-NEXT:     double sum = 0;
@@ -2573,7 +2573,7 @@ double fn37(double x, double y) {
 //CHECK-NEXT:     clad::tape<double> _t2 = {};
 //CHECK-NEXT:     double _d_elem = 0.;
 //CHECK-NEXT:     double elem = 0.;
-//CHECK-NEXT:     double _d_range[3] = {0};
+//CHECK-NEXT:     double _d_range[3] = {0.};
 //CHECK-NEXT:     double range[3] = {x, 4., y};
 //CHECK-NEXT:     double _d_sum = 0.;
 //CHECK-NEXT:     double sum = 0;

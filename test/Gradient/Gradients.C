@@ -249,7 +249,7 @@ double f_cond4(double x, double y) {
 //CHECK-NEXT:       bool _cond0;
 //CHECK-NEXT:       int _d_i = 0;
 //CHECK-NEXT:       int i = 0;
-//CHECK-NEXT:       double _d_arr[2] = {0};
+//CHECK-NEXT:       double _d_arr[2] = {0.};
 //CHECK-NEXT:       double arr[2] = {x, y};
 //CHECK-NEXT:       {
 //CHECK-NEXT:       _cond0 = x > 0;

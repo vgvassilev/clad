@@ -152,7 +152,7 @@ double f4(double x, double y) {
 } // x * y
 
 //CHECK: void f4_grad(double x, double y, double *_d_x, double *_d_y) {
-//CHECK-NEXT:     double _d_arr[4] = {0};
+//CHECK-NEXT:     double _d_arr[4] = {0.};
 //CHECK-NEXT:     double arr[4];
 //CHECK-NEXT:     double _d_res = 0.;
 //CHECK-NEXT:     double res = y;
@@ -231,7 +231,7 @@ double f6(double x, double y) {
 //CHECK: void f6_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:     double _d_x0 = *_d_x;
 //CHECK-NEXT:     *_d_x = 0.;
-//CHECK-NEXT:     double _d_arr[4] = {0};
+//CHECK-NEXT:     double _d_arr[4] = {0.};
 //CHECK-NEXT:     double arr[4];
 //CHECK-NEXT:     arr[0] = y;
 //CHECK-NEXT:     double _t0 = x;
@@ -275,7 +275,7 @@ double f7(double x) {
 }
 
 //CHECK: void f7_grad(double x, double *_d_x) {
-//CHECK-NEXT:     double _d_s[2] = {0};
+//CHECK-NEXT:     double _d_s[2] = {0.};
 //CHECK-NEXT:     double s[2] = {0, 0};
 //CHECK-NEXT:     Buf _d_b = {_d_s};
 //CHECK-NEXT:     Buf b{s};
@@ -457,7 +457,7 @@ double doWhileLocal(double x) {
 //CHECK-NEXT:     clad::tape<double> _t1 = {};
 //CHECK-NEXT:     double _d_t = 0.;
 //CHECK-NEXT:     double t = 0.;
-//CHECK-NEXT:     double _d_a[3] = {0};
+//CHECK-NEXT:     double _d_a[3] = {0.};
 //CHECK-NEXT:     double a[3] = {x, x * x, 2 * x};
 //CHECK-NEXT:     double _d_s = 0.;
 //CHECK-NEXT:     double s = 0;
@@ -770,7 +770,7 @@ double comparisonIndex(double x) {
 
 //CHECK: void comparisonIndex_grad(double x, double *_d_x) {
 //CHECK-NEXT:     bool _cond0;
-//CHECK-NEXT:     double _d_a[2] = {0};
+//CHECK-NEXT:     double _d_a[2] = {0.};
 //CHECK-NEXT:     double a[2] = {x, 3 * x};
 //CHECK-NEXT:     int _d_i = 0;
 //CHECK-NEXT:     int i = 0;

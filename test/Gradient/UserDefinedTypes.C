@@ -1094,7 +1094,7 @@ float fn29(float *input, Session const *session) {
 // CHECK-NEXT:      size_t _d_id0 = {{0U|0UL|0ULL}};
 // CHECK-NEXT:      size_t id0 = {{0U|0UL|0ULL}};
 // CHECK-NEXT:      const Session &sess = session[0];
-// CHECK-NEXT:      float _d_buffer[5] = {0};
+// CHECK-NEXT:      float _d_buffer[5] = {0.F};
 // CHECK-NEXT:      float buffer[5]{0., 0., 0., 0., 0};
 // CHECK-NEXT:      size_t _d_n = {{0U|0UL|0ULL}};
 // CHECK-NEXT:      const size_t n = 5;

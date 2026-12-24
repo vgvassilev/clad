@@ -97,7 +97,7 @@ float func3(float x, float y) {
 }
 
 //CHECK: void func3_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
-//CHECK-NEXT:     double _d_arr[3] = {0};
+//CHECK-NEXT:     double _d_arr[3] = {0.};
 //CHECK-NEXT:     double arr[3];
 //CHECK-NEXT:     double _t0 = arr[0];
 //CHECK-NEXT:     arr[0] = x + y;

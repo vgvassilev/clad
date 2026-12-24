@@ -77,7 +77,7 @@ double func2(double* in) {
 }
 
 // CHECK: void func2_grad(double *in, double *_d_in) {
-// CHECK-NEXT:     double _d_tmp[1] = {0};
+// CHECK-NEXT:     double _d_tmp[1] = {0.};
 // CHECK-NEXT:     double tmp[1] = {0};
 // CHECK-NEXT:     square<<<1, 1>>>(tmp, in);
 // CHECK-NEXT:     _d_tmp[0] += 1 * 2;

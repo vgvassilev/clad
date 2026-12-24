@@ -256,7 +256,7 @@ double f7(double x, double y) {
 //CHECK:   void f7_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:     double _d_x0 = *_d_x;
 //CHECK-NEXT:     *_d_x = 0.;
-//CHECK-NEXT:       double _d_t[3] = {0};
+//CHECK-NEXT:       double _d_t[3] = {0.};
 //CHECK-NEXT:       double t[3] = {1, x, x * x};
 //CHECK-NEXT:       t[0]++;
 //CHECK-NEXT:       t[0]--;
@@ -328,7 +328,7 @@ double f8(double x, double y) {
 //CHECK: void f8_grad(double x, double y, double *_d_x, double *_d_y) {
 //CHECK-NEXT:     double _d_y0 = *_d_y;
 //CHECK-NEXT:     *_d_y = 0.;
-//CHECK-NEXT:       double _d_t[4] = {0};
+//CHECK-NEXT:       double _d_t[4] = {0.};
 //CHECK-NEXT:       double t[4] = {1, x, y, 1};
 //CHECK-NEXT:       double _t0 = t[3];
 //CHECK-NEXT:       double _t1 = y;

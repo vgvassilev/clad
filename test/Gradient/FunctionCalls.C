@@ -589,7 +589,7 @@ double fn13(double* x, const double* w) {
 // CHECK: void fn13_grad_0(double *x, const double *w, double *_d_x) {
 // CHECK-NEXT:     {{(std::)?}}size_t _d_i = {{0U|0UL}};
 // CHECK-NEXT:     {{(std::)?}}size_t i = {{0U|0UL}};
-// CHECK-NEXT:     double _d_wCopy[2] = {0};
+// CHECK-NEXT:     double _d_wCopy[2] = {0.};
 // CHECK-NEXT:     double wCopy[2];
 // CHECK-NEXT:     {{(std::)?}}size_t _t0;
 // CHECK-NEXT:     for (i = 0; i < 2; ++i) {
@@ -1024,7 +1024,7 @@ double fn27(double u, double v) {
 // CHECK-NEXT: void fn27_grad(double u, double v, double *_d_u, double *_d_v) {
 // mult writes x[0..3), so the whole buffer is recorded once.
 // CHECK-NEXT:     clad::tape<double> _rec0 = {};
-// CHECK-NEXT:     double _d_arr[3] = {0};
+// CHECK-NEXT:     double _d_arr[3] = {0.};
 // CHECK-NEXT:     double arr[3] = {u, v, 1};
 // CHECK-NEXT:     double _d_sum = 0.;
 // CHECK-NEXT:     double sum0 = arr[0] * arr[1] * arr[2];
@@ -1105,7 +1105,7 @@ double fn28(double u, double v) {
 
 // CHECK-NEXT: void fn28_grad(double u, double v, double *_d_u, double *_d_v) {
 // CHECK-NEXT:     clad::restore_tracker _tracker0 = {};
-// CHECK-NEXT:     double _d_arr[3] = {0};
+// CHECK-NEXT:     double _d_arr[3] = {0.};
 // CHECK-NEXT:     double arr[3] = {u, v, 1};
 // CHECK-NEXT:     _tracker0.clear();
 // CHECK-NEXT:     clad::ValueAndAdjoint<double &, double &> _t0 = nested_reverse_forw(arr, u, _d_arr, 0., _tracker0);
@@ -1282,11 +1282,11 @@ double fn32(double *params) {
 } // 4 * param[0] + 3 * param[0]^2
 
 // CHECK: void fn32_grad(double *params, double *_d_params) {
-// CHECK-NEXT:     double _d_t3[1] = {0};
+// CHECK-NEXT:     double _d_t3[1] = {0.};
 // CHECK-NEXT:     double t3[1] = {params[0]};
-// CHECK-NEXT:     double _d_t2[1] = {0};
+// CHECK-NEXT:     double _d_t2[1] = {0.};
 // CHECK-NEXT:     double t2[1]{};
-// CHECK-NEXT:     double _d_xlArr[2] = {0};
+// CHECK-NEXT:     double _d_xlArr[2] = {0.};
 // CHECK-NEXT:     double xlArr[2] = {3., 4.};
 // CHECK-NEXT:     fast_interp(t3, xlArr, xlArr + 1, t2);
 // CHECK-NEXT:     _d_t2[0] += 1;

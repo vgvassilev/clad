@@ -153,7 +153,7 @@ double func4(double x) {
 //CHECK: void func4_grad(double x, double *_d_x) {
 //CHECK-NEXT:     int _d_i = 0;
 //CHECK-NEXT:     int i = 0;
-//CHECK-NEXT:     double _d_arr[3] = {0};
+//CHECK-NEXT:     double _d_arr[3] = {0.};
 //CHECK-NEXT:     double arr[3] = {x, 2 * x, x * x};
 //CHECK-NEXT:     double _d_sum = 0.;
 //CHECK-NEXT:     double sum = 0;
@@ -404,7 +404,7 @@ double func9(double i, double j) {
 //CHECK: void func9_grad(double i, double j, double *_d_i, double *_d_j) {
 //CHECK-NEXT:     int _d_idx = 0;
 //CHECK-NEXT:     int idx = 0;
-//CHECK-NEXT:     double _d_arr[5] = {0};
+//CHECK-NEXT:     double _d_arr[5] = {0.};
 //CHECK-NEXT:     double arr[5] = {};
 //CHECK-NEXT:     unsigned int _t0;
 // CHECK-NEXT:     for (idx = 0; idx < 5; ++idx) {
@@ -491,7 +491,7 @@ double func11(double seed) {
 // CHECK: void func11_grad(double seed, double *_d_seed) {
 // CHECK-NEXT:    int _d_i = 0;
 // CHECK-NEXT:    int i = 0;
-// CHECK-NEXT:    double _d_arr[3] = {0};
+// CHECK-NEXT:    double _d_arr[3] = {0.};
 // CHECK-NEXT:    double arr[3];
 // CHECK-NEXT:    double _d_sum = 0.;
 // CHECK-NEXT:    double sum = 0;
@@ -539,7 +539,7 @@ double func12(double x[3], double y[3]) {
 }
 
 //CHECK:   void func12_grad_0(double x[3], double y[3], double *_d_x) {
-//CHECK-NEXT:       double _d_y[3] = {0};
+//CHECK-NEXT:       double _d_y[3] = {0.};
 //CHECK-NEXT:       int _d_i = 0;
 //CHECK-NEXT:       int i = 0;
 //CHECK-NEXT:       double _d_prod = 0.;

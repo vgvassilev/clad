@@ -19,7 +19,7 @@ double manyDirections(double* p, double q) {
 // CHECK:  void manyDirections_hessian(double *p, double q, double *hessianMatrix) {
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _d_y{0., 0.};
 // CHECK-NEXT:     _d_y.pushforward = 1.;
-// CHECK-NEXT:     double _d_p[4]{0};
+// CHECK-NEXT:     double _d_p[4]{0.};
 // CHECK-NEXT:     double _d_q(0.);
 // CHECK-NEXT:     _d_p[{{0U|0UL|0ULL}}] = 1.;
 // CHECK-NEXT:     manyDirections_pushforward_pullback(p, q, _d_p, _d_q, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{4U|4UL|4ULL}});
@@ -47,7 +47,7 @@ double someDirections(double* p, const double* x) {
 // CHECK:  void someDirections_hessian_0(double *p, const double *x, double *hessianMatrix) {
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _d_y{0., 0.};
 // CHECK-NEXT:     _d_y.pushforward = 1.;
-// CHECK-NEXT:     double _d_p[2]{0};
+// CHECK-NEXT:     double _d_p[2]{0.};
 // CHECK-NEXT:     _d_p[{{0U|0UL|0ULL}}] = 1.;
 // CHECK-NEXT:     someDirections_pushforward_0_pullback(p, x, _d_p, nullptr, _d_y, hessianMatrix + {{0U|0UL|0ULL}});
 // CHECK-NEXT:     _d_p[{{0U|0UL|0ULL}}] = 0.;

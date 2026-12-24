@@ -35,7 +35,7 @@ constexpr double g(double i, double j[2]) { return i * (j[0] + j[1]); }
 //CHECK-NEXT:    clad::ValueAndPushforward<double, double> _d_y{0., 0.};
 //CHECK-NEXT:    _d_y.pushforward = 1.;
 //CHECK-NEXT:    double _d_i(0.);
-//CHECK-NEXT:    double _d_j[2]{0};
+//CHECK-NEXT:    double _d_j[2]{0.};
 //CHECK-NEXT:    _d_i = 1.;
 //CHECK-NEXT:    g_pushforward_pullback(i, j, _d_i, _d_j, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}});
 //CHECK-NEXT:    _d_i = 0.;
