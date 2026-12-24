@@ -2433,7 +2433,8 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
           // Snapshot each by value capture at creation so a later mutation of
           // the enclosing variable is not observed.
           llvm::SmallVector<Decl*, 4> lambdaDecls;
-          for (const LambdaCapture& Capture : LE->captures()) {
+          for (auto [Capture, Init] :
+               llvm::zip(LE->captures(), LE->capture_inits())) {
             if (!Capture.capturesVariable() ||
                 Capture.getCaptureKind() != LCK_ByCopy)
               continue;
@@ -2441,16 +2442,26 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
             const FieldDecl* field = getCaptureField(LE, capVD);
             if (m_LambdaCaptureSnapshots.contains(field))
               continue;
-            VarDecl* encVD = getEnclosingCaptureClone(capVD);
             QualType valTy = utils::getNonConstType(
                 capVD->getType().getNonReferenceType(), m_Sema);
-            VarDecl* snap = BuildVarDecl(valTy, "_t", BuildDeclRef(encVD));
-            Expr* encDx = nullptr;
-            auto vit = m_Variables.find(encVD);
-            if (vit != m_Variables.end())
-              encDx = buildAdjoint(vit->second);
+            Expr* val = nullptr;
+            Expr* dx = nullptr;
+            if (capVD->isInitCapture()) {
+              // An init-capture's variable belongs to the lambda: differentiate
+              // its initializer here instead.
+              StmtDiff InitDiff = Visit(Init);
+              val = InitDiff.getExpr();
+              dx = InitDiff.getExpr_dx();
+            } else {
+              VarDecl* encVD = getEnclosingCaptureClone(capVD);
+              val = BuildDeclRef(encVD);
+              auto vit = m_Variables.find(encVD);
+              if (vit != m_Variables.end())
+                dx = buildAdjoint(vit->second);
+            }
+            VarDecl* snap = BuildVarDecl(valTy, "_t", val);
             VarDecl* dsnap =
-                BuildVarDecl(valTy, "_d_t", encDx ? encDx : getZeroInit(valTy));
+                BuildVarDecl(valTy, "_d_t", dx ? dx : getZeroInit(valTy));
             m_Variables[snap] = {dsnap};
             m_LambdaCaptureSnapshots.try_emplace(field, snap);
             lambdaDecls.push_back(snap);

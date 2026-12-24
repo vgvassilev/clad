@@ -13,6 +13,7 @@
 
 #include "clad/Differentiator/CladUtils.h"
 #include "clad/Differentiator/DerivativeBuilder.h"
+#include "clad/Differentiator/DiffMode.h"
 #include "clad/Differentiator/DiffPlanner.h"
 #include "clad/Differentiator/StmtClone.h"
 #include "clad/Differentiator/VisitorBase.h"
@@ -38,6 +39,7 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/Sema.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
 #include <cassert>
@@ -83,28 +85,82 @@ clang::Expr* ReverseModeVisitor::buildDerivedLambda(const LambdaExpr* LE) {
 }
 
 StmtDiff ReverseModeVisitor::VisitLambdaExpr(const LambdaExpr* LE) {
-  // Snapshot by value captures at creation; the reverse sweep
-  // feeds the snapshot adjoint back into the capture
-  for (const LambdaCapture& Capture : LE->captures()) {
+  // Snapshot each by-copy capture where the lambda is created, as the closure
+  // does: the expression that initializes the capture is differentiated like
+  // any other initializer, so its reverse sweep feeds the snapshot's adjoint
+  // back into what it was computed from. For a capture of a variable that is
+  // the variable (a copy constructor's pullback for a class, a loop over the
+  // elements for an array); for an init-capture it is its initializer.
+  for (auto [Capture, Init] : llvm::zip(LE->captures(), LE->capture_inits())) {
     if (!Capture.capturesVariable() || Capture.getCaptureKind() != LCK_ByCopy)
       continue;
     auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
     const FieldDecl* field = getCaptureField(LE, capVD);
     if (m_LambdaCaptureSnapshots.contains(field))
       continue;
-    VarDecl* encVD = getEnclosingCaptureClone(capVD);
-    QualType ty =
-        utils::getNonConstType(capVD->getType().getNonReferenceType(), m_Sema);
-    VarDecl* snap = BuildVarDecl(ty, "_t", BuildDeclRef(encVD));
-    addToCurrentBlock(BuildDeclStmt(snap), direction::forward);
-    VarDecl* dsnap = BuildVarDecl(ty, "_d_t", getZeroInit(ty));
-    AddToGlobalBlock(BuildDeclStmt(dsnap));
-    m_Variables[snap] = {dsnap};
-    auto it = m_Variables.find(encVD);
-    if (it != m_Variables.end())
+    QualType ty = getCaptureValueType(capVD);
+    VarDecl* snap = nullptr;
+    VarDecl* dsnap = nullptr;
+    if (const auto* AILE = dyn_cast<ArrayInitLoopExpr>(Init)) {
+      // An array has no copy initialization to write: `T _t[N];` and an
+      // element-wise copy, `clad::move(arr, _t);`. Its adjoint is zeroed
+      // where it is declared and accumulated back element by element.
+      dsnap = BuildVarDecl(ty, "_d_t", getZeroInit(ty));
+      AddToGlobalBlock(BuildDeclStmt(dsnap));
+      Visit(AILE, BuildDeclRef(dsnap));
+      snap = BuildVarDecl(ty, "_t");
+      addToCurrentBlock(BuildDeclStmt(snap), direction::forward);
       addToCurrentBlock(
-          BuildOp(BO_AddAssign, buildAdjoint(it->second), BuildDeclRef(dsnap)),
-          direction::reverse);
+          BuildArrayAssignment(BuildDeclRef(snap),
+                               Clone(AILE->getCommonExpr()->getSourceExpr())),
+          direction::forward);
+      m_Variables[snap] = {dsnap};
+    } else if (ty->isPointerType()) {
+      // The adjoint of a pointer is the pointer to the adjoints of what it
+      // points to; the copy shares it, so there is nothing to feed back.
+      // A pointer to const has an adjoint that points to writable memory.
+      QualType dTy =
+          utils::GetParameterDerivativeType(m_Sema, DiffMode::pullback, ty);
+      StmtDiff InitDiff = Visit(Init);
+      snap = BuildVarDecl(ty, "_t", InitDiff.getExpr());
+      addToCurrentBlock(BuildDeclStmt(snap), direction::forward);
+      dsnap = BuildVarDecl(dTy, "_d_t", getZeroInit(dTy));
+      AddToGlobalBlock(BuildDeclStmt(dsnap));
+      if (Expr* dInit = InitDiff.getExpr_dx())
+        addToCurrentBlock(BuildOp(BO_Assign, BuildDeclRef(dsnap), dInit),
+                          direction::forward);
+      m_Variables[snap] = {dsnap};
+    } else {
+      // A class without a default constructor has no `{}` to start its
+      // adjoint from. It starts from the snapshot instead, as a variable of
+      // such a class does (DifferentiateVarDecl): `clad::zero_like(_t)`.
+      // Until then it is declared with `*nullptr`, as DifferentiateVarDecl
+      // does, since it needs a name to be fed back through before the
+      // snapshot exists.
+      bool FromValue =
+          ty->isRecordType() && !utils::isValueInitializable(m_Sema, ty);
+      Expr* dInit = getZeroInit(ty);
+      if (FromValue)
+        dInit = BuildOp(UO_Deref, getZeroInit(m_Context.getPointerType(ty)));
+      dsnap = BuildVarDecl(ty, "_d_t", dInit);
+      if (!FromValue)
+        AddToGlobalBlock(BuildDeclStmt(dsnap));
+      StmtDiff InitDiff = Visit(Init, BuildDeclRef(dsnap));
+      snap = BuildVarDecl(ty, "_t", InitDiff.getExpr());
+      addToCurrentBlock(BuildDeclStmt(snap), direction::forward);
+      if (FromValue) {
+        if (Expr* Zero = GetCladZeroLike(BuildDeclRef(snap))) {
+          SetDeclInit(dsnap, Zero, /*DirectInit=*/true);
+          addToCurrentBlock(BuildDeclStmt(dsnap), direction::forward);
+        } else {
+          SetDeclInit(dsnap, BuildDeclRef(snap));
+          addToCurrentBlock(BuildDeclStmt(dsnap), direction::forward);
+          llvm::SmallVector<Expr*, 1> ZeroArgs{BuildDeclRef(dsnap)};
+          addToCurrentBlock(GetCladZeroInit(ZeroArgs), direction::forward);
+        }
+      }
+      m_Variables[snap] = {dsnap};
+    }
     m_LambdaCaptureSnapshots.try_emplace(field, snap);
   }
   DiffRequest LambdaReq = m_DiffReq;

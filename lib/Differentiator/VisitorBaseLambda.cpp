@@ -298,11 +298,33 @@ void VisitorBase::LambdaBuilder::cloneCaptures(const LambdaExpr* LE) {
   // from references made outside the new closure, from which Sema infers no
   // capture for a capture-default to cover.
   m_Intro.Default = clang::LCD_None;
-  for (const clang::LambdaCapture& Cap : LE->captures())
-    m_Intro.addCapture(Cap.getCaptureKind(), Cap.getLocation(),
-                       Cap.getCapturedVar()->getIdentifier(), /*EllipsisLoc=*/
-                       noLoc, clang::LambdaCaptureInitKind::NoInit,
-                       clang::ExprResult(), clang::ParsedType(), SourceRange());
+  for (const clang::LambdaCapture& Cap : LE->captures()) {
+    IdentifierInfo* Id = Cap.getCapturedVar()->getIdentifier();
+    if (!LE->isInitCapture(&Cap)) {
+      m_Intro.addCapture(
+          Cap.getCaptureKind(), Cap.getLocation(), Id,
+          /*EllipsisLoc=*/noLoc, clang::LambdaCaptureInitKind::NoInit,
+          clang::ExprResult(), clang::ParsedType(), SourceRange());
+      continue;
+    }
+    // An init-capture is initialized from its snapshot, which holds the value
+    // its initializer computed where the lambda is created: `[y = _t0]`. Its
+    // initializer then runs once, as in the original. buildClonedLambda only
+    // gets here when there is one. Sema deduces the type and performs the
+    // initialization the way the parser has it do for an init-capture.
+    auto* capVD = cast<VarDecl>(Cap.getCapturedVar());
+    VarDecl* Snap = m_V.m_LambdaCaptureSnapshots.lookup(
+        VisitorBase::getCaptureField(LE, capVD));
+    assert(Snap && "an init-capture is cloned only from its snapshot");
+    Expr* Init = m_V.BuildDeclRef(Snap);
+    ParsedType InitTy = m_V.m_Sema.actOnLambdaInitCaptureInitialization(
+        Cap.getLocation(), /*ByRef=*/false, /*EllipsisLoc=*/noLoc, Id,
+        clang::LambdaCaptureInitKind::CopyInit, Init);
+    m_Intro.addCapture(clang::LCK_ByCopy, Cap.getLocation(), Id,
+                       /*EllipsisLoc=*/noLoc,
+                       clang::LambdaCaptureInitKind::CopyInit, Init, InitTy,
+                       SourceRange());
+  }
   m_Intro.Range.setBegin(LE->getBeginLoc());
   m_Intro.Range.setEnd(LE->getEndLoc());
 }
@@ -431,18 +453,26 @@ Expr* VisitorBase::buildClonedLambda(const LambdaExpr* LE) {
   //
   // We reproduce by-copy/by-ref captures of a named variable, implicit ones
   // spelled out (each re-resolves by name against the derivative's in-scope
-  // copy). Fall back to a plain clone for the kinds we do not model --
-  // this-capture, init-capture, and packs.
+  // copy), and by-copy init-captures, from the snapshot the derivative took
+  // of them. Fall back to a plain clone for the kinds we do not model --
+  // this-capture, an init-capture without a snapshot (by reference, or in a
+  // lambda nested in another), and packs.
 #if CLANG_VERSION_MAJOR < 17
   // Lambda differentiation is unsupported below clang-17 (Lambdas.C is
   // UNSUPPORTED there) and the Sema lambda-introduction entry points used
   // below do not exist yet. Never reached; keep the source compilable.
   return cast<Expr>(Clone(LE));
 #else
-  for (const clang::LambdaCapture& Cap : LE->captures())
+  for (const clang::LambdaCapture& Cap : LE->captures()) {
     if (!Cap.capturesVariable() || (Cap.getCaptureKind() != clang::LCK_ByCopy &&
                                     Cap.getCaptureKind() != clang::LCK_ByRef))
       return cast<Expr>(Clone(LE));
+    if (LE->isInitCapture(&Cap) &&
+        (Cap.getCaptureKind() != clang::LCK_ByCopy ||
+         !m_LambdaCaptureSnapshots.contains(
+             getCaptureField(LE, cast<VarDecl>(Cap.getCapturedVar())))))
+      return cast<Expr>(Clone(LE));
+  }
 
   const CXXMethodDecl* CallOp = LE->getCallOperator();
 
@@ -527,6 +557,13 @@ const FieldDecl* VisitorBase::getCaptureField(const LambdaExpr* LE,
   return nullptr;
 }
 
+QualType VisitorBase::getCaptureValueType(const VarDecl* capVD) {
+  QualType T = capVD->getType().getNonReferenceType();
+  if (T->isPointerType())
+    return T.getUnqualifiedType();
+  return utils::getNonConstType(T, m_Sema);
+}
+
 Expr* VisitorBase::getLambdaDerivative(const VarDecl* VD) {
   auto clone = m_DeclReplacements.find(VD);
   if (clone == m_DeclReplacements.end())
@@ -572,7 +609,7 @@ bool VisitorBase::diagnoseUnsupportedLambda(const clang::LambdaExpr* LE) {
   // The function, or the lambda, LE is written in.
   const auto* Enclosing =
       cast<FunctionDecl>(LE->getLambdaClass()->getDeclContext());
-  for (const LambdaCapture& Cap : LE->captures())
+  for (const LambdaCapture& Cap : LE->captures()) {
     if (!Cap.capturesVariable()) {
       diag(DiagnosticsEngine::Error, Cap.getLocation(),
            "differentiation of a lambda that captures %select{'this'|a "
@@ -580,6 +617,16 @@ bool VisitorBase::diagnoseUnsupportedLambda(const clang::LambdaExpr* LE) {
           << !Cap.capturesThis();
       return true;
     }
+    // A by-copy init-capture is snapshotted where the lambda is created, as
+    // any by-copy capture is. A by-reference one names an lvalue the
+    // derivative has no variable for, whose adjoint it could not pass.
+    if (LE->isInitCapture(&Cap) && Cap.getCaptureKind() == LCK_ByRef) {
+      diag(DiagnosticsEngine::Error, Cap.getLocation(),
+           "differentiation of a lambda with a by-reference init-capture is "
+           "not supported yet");
+      return true;
+    }
+  }
   if (LE->capture_size() && m_DiffReq.Mode == DiffMode::vector_forward_mode) {
     diag(DiagnosticsEngine::Error, CallOp->getLocation(),
          "vector-mode differentiation of a lambda with captures is not "

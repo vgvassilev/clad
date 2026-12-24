@@ -3285,7 +3285,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
             pullbackCallArgs.push_back(val);
-            pullbackCallArgs.push_back(BuildOp(UO_AddrOf, adjoint));
+            // The pullback takes the adjoint of a pointer or an array as it
+            // is, as buildDerivedLambda declares it.
+            if (!utils::isArrayOrPointerType(
+                    capVD->getType().getNonReferenceType()))
+              adjoint = BuildOp(UO_AddrOf, adjoint);
+            pullbackCallArgs.push_back(adjoint);
           }
         }
         OverloadedDerivedFn =
@@ -7270,8 +7275,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (LE && LE->capture_size()) {
       for (const LambdaCapture& Capture : LE->captures()) {
         auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
-        QualType valTy = utils::getNonConstType(
-            capVD->getType().getNonReferenceType(), m_Sema);
+        // An array is passed as a pointer to its first element, as
+        // GetLambdaDerivativeType declares it.
+        QualType valTy =
+            m_Context.getAdjustedParameterType(getCaptureValueType(capVD));
         auto* valPVD = utils::BuildParmVarDecl(
             m_Sema, m_Derivative,
             CreateUniqueIdentifier(capVD->getNameAsString()), valTy);
@@ -7282,14 +7289,21 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         auto* adjPVD = utils::BuildParmVarDecl(
             m_Sema, m_Derivative,
             CreateUniqueIdentifier("_d_" + capVD->getNameAsString()),
-            m_Context.getPointerType(valTy));
+            utils::GetParameterDerivativeType(m_Sema, DiffMode::pullback,
+                                              valTy));
         m_Sema.PushOnScopeChains(adjPVD, getCurrentScope(),
                                  /*AddToContext=*/false);
         params.push_back(adjPVD);
-        AdjointInfo::WrapKind wrap = valTy->isRecordType()
-                                         ? AdjointInfo::ParenDeref
-                                         : AdjointInfo::Deref;
-        m_Variables[valPVD] = {adjPVD, wrap};
+        // The adjoint of a pointer or an array is used as it is passed, as
+        // for a parameter; any other is passed by address.
+        if (utils::isArrayOrPointerType(valTy)) {
+          m_Variables[valPVD] = {adjPVD};
+        } else {
+          AdjointInfo::WrapKind wrap = valTy->isRecordType()
+                                           ? AdjointInfo::ParenDeref
+                                           : AdjointInfo::Deref;
+          m_Variables[valPVD] = {adjPVD, wrap};
+        }
       }
     }
   }
