@@ -485,6 +485,12 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// Remove only likelihood hints. Semantic statement attributes remain.
     const clang::Stmt* SkipLikelihoodHints(const clang::Stmt* S);
 
+    /// Appends to \p Parts the statements \p S stands for: `L, R;` is `L; R;`,
+    /// since L is evaluated whole before R and neither value is used. Any other
+    /// statement is appended as it is.
+    void SplitCommaStmt(const clang::Stmt* S,
+                        llvm::SmallVectorImpl<const clang::Stmt*>& Parts);
+
     bool hasNonDifferentiableAttribute(const clang::Decl* D);
 
     bool hasNonDifferentiableAttribute(const clang::Expr* E);

@@ -4982,6 +4982,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   // need to be done to
   StmtDiff ReverseModeVisitor::DifferentiateSingleStmt(const Stmt* S,
                                                        Expr* dfdS) {
+    // Differentiate `L, R;` as `L; R;`, so that R's forward stores come after
+    // L.
+    llvm::SmallVector<const Stmt*, 2> Parts;
+    utils::SplitCommaStmt(S, Parts);
+    if (Parts.size() > 1) {
+      StmtDiff Last;
+      llvm::SmallVector<Stmt*, 2> Reverses;
+      for (const Stmt* Part : Parts) {
+        addToCurrentBlock(Last.getStmt(), direction::forward);
+        Last = DifferentiateSingleStmt(Part,
+                                       Part == Parts.back() ? dfdS : nullptr);
+        Reverses.push_back(Last.getStmt_dx());
+      }
+      Stmts Reverse;
+      for (Stmt* R : llvm::reverse(Reverses))
+        utils::AppendIndividualStmts(Reverse, R);
+      return StmtDiff(Last.getStmt(),
+                      utils::unwrapIfSingleStmt(MakeCompoundStmt(Reverse)));
+    }
     GeneratedCode::StatementScope Statement(m_Builder.getGeneratedCode(), S);
     if (m_ExternalSource)
       m_ExternalSource->ActOnStartOfDifferentiateSingleStmt();

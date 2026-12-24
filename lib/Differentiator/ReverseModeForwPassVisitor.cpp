@@ -306,8 +306,12 @@ StmtDiff
 ReverseModeForwPassVisitor::VisitCompoundStmt(const clang::CompoundStmt* CS) {
   ScopeRAII compoundScope(*this, Scope::DeclScope);
   beginBlock();
-  for (Stmt* S : CS->body())
-    addToCurrentBlock(Visit(S).getStmt());
+  for (const Stmt* S : CS->body()) {
+    llvm::SmallVector<const Stmt*, 2> Parts;
+    utils::SplitCommaStmt(S, Parts);
+    for (const Stmt* Part : Parts)
+      addToCurrentBlock(Visit(Part).getStmt());
+  }
   CompoundStmt* forward = endBlock();
   return {forward};
 }
