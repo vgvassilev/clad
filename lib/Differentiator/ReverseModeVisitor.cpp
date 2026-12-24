@@ -2757,6 +2757,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     calleeFnForwPassReq.Mode = DiffMode::reverse_mode_forward_pass;
     calleeFnForwPassReq.BaseFunctionName =
         clad::utils::ComputeEffectiveFnName(FD);
+    calleeFnForwPassReq.EnableLoopAnalysis = m_DiffReq.EnableLoopAnalysis;
     FunctionDecl* calleeFnForwPassFD = FindDerivedFunction(calleeFnForwPassReq);
     // A pure element accessor called on the adjoint object gives the adjoint
     // of the element, as an elidable custom reverse_forw does.
@@ -6933,6 +6934,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     forwPassReq.Function = CD;
     forwPassReq.Mode = DiffMode::reverse_mode_forward_pass;
     forwPassReq.BaseFunctionName = "constructor";
+    forwPassReq.EnableLoopAnalysis = m_DiffReq.EnableLoopAnalysis;
     FunctionDecl* constrForw = FindDerivedFunction(forwPassReq);
     bool elideReverseForw =
         constrForw && utils::hasElidableReverseForwAttribute(constrForw);
@@ -6990,10 +6992,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
         pullbackRequest.BaseFunctionName = "constructor";
         pullbackRequest.Mode = DiffMode::pullback;
-        pullbackRequest.EnableTBRAnalysis = m_DiffReq.EnableTBRAnalysis;
-        pullbackRequest.EnableVariedAnalysis = m_DiffReq.EnableVariedAnalysis;
-        pullbackRequest.EnableLoopAnalysis = m_DiffReq.EnableLoopAnalysis;
-        pullbackRequest.inheritFallbacksFrom(m_DiffReq);
+        pullbackRequest.inheritAnalysesFrom(m_DiffReq);
         for (size_t i = 0, e = CD->getNumParams(); i < e; ++i)
           if (adjointArgs[i])
             pullbackRequest.DVI.push_back(CD->getParamDecl(i));

@@ -13,6 +13,7 @@ DerivedFnInfo::DerivedFnInfo(const DiffRequest& request,
       m_CUDAGlobalArgsIndexes(request.CUDAGlobalArgsIndexes),
       m_UsesEnzyme(request.use_enzyme),
       m_DeclarationOnly(request.DeclarationOnly),
+      m_AnalysisMask(request.analysisMask()),
       m_FallbacksSeeded(request.FallbacksSeeded) {
 #define CLAD_FALLBACK(Id, Opt, Flag, Default, FirstBit, Desc)                  \
   m_Enable##Id##Fallback = request.Enable##Id##Fallback;
@@ -20,10 +21,13 @@ DerivedFnInfo::DerivedFnInfo(const DiffRequest& request,
 }
 
 bool DerivedFnInfo::SatisfiesRequest(const DiffRequest& request) const {
-  return (request.Function == m_OriginalFn && request.Mode == m_Mode &&
-          request.DVI == m_DiffVarsInfo && request.use_enzyme == m_UsesEnzyme &&
-          request.DeclarationOnly == m_DeclarationOnly &&
-          request.CUDAGlobalArgsIndexes == m_CUDAGlobalArgsIndexes);
+  if (!(request.Function == m_OriginalFn && request.Mode == m_Mode &&
+        request.DVI == m_DiffVarsInfo && request.use_enzyme == m_UsesEnzyme &&
+        request.DeclarationOnly == m_DeclarationOnly &&
+        request.CUDAGlobalArgsIndexes == m_CUDAGlobalArgsIndexes))
+    return false;
+
+  return m_DeclarationOnly || request.analysisMask() == m_AnalysisMask;
 }
 
 const char* DerivedFnInfo::DisagreeingFallback(const DiffRequest& request,
@@ -43,10 +47,13 @@ bool DerivedFnInfo::IsValid() const { return m_OriginalFn && m_DerivedFn; }
 
 bool DerivedFnInfo::RepresentsSameDerivative(const DerivedFnInfo& lhs,
                                              const DerivedFnInfo& rhs) {
-  return lhs.m_OriginalFn == rhs.m_OriginalFn && lhs.m_Mode == rhs.m_Mode &&
-         lhs.m_DiffVarsInfo == rhs.m_DiffVarsInfo &&
-         lhs.m_UsesEnzyme == rhs.m_UsesEnzyme &&
-         lhs.m_DeclarationOnly == rhs.m_DeclarationOnly &&
-         lhs.m_CUDAGlobalArgsIndexes == rhs.m_CUDAGlobalArgsIndexes;
+  if (!(lhs.m_OriginalFn == rhs.m_OriginalFn && lhs.m_Mode == rhs.m_Mode &&
+        lhs.m_DiffVarsInfo == rhs.m_DiffVarsInfo &&
+        lhs.m_UsesEnzyme == rhs.m_UsesEnzyme &&
+        lhs.m_DeclarationOnly == rhs.m_DeclarationOnly &&
+        lhs.m_CUDAGlobalArgsIndexes == rhs.m_CUDAGlobalArgsIndexes))
+    return false;
+
+  return lhs.m_DeclarationOnly || lhs.m_AnalysisMask == rhs.m_AnalysisMask;
 }
 } // namespace clad

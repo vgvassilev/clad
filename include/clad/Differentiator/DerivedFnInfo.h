@@ -19,6 +19,7 @@ struct DerivedFnInfo {
   std::vector<size_t> m_CUDAGlobalArgsIndexes;
   bool m_UsesEnzyme = false;
   bool m_DeclarationOnly = false;
+  unsigned m_AnalysisMask = 0;
   /// Whether the derivative took each fallback. Not part of which request it
   /// satisfies: clad gives one function one derivative name, so a request
   /// differing only in a fallback is a conflict, not another derivative.
