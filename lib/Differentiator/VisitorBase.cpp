@@ -273,6 +273,7 @@ namespace clad {
     /// Whether the copy goes into the derivative, rather than being only
     /// re-pointed to replaced declarations.
     bool m_IntoDerivative;
+    llvm::SmallPtrSet<const VarDecl*, 8> m_LocalDecls;
 
   public:
     ReferencesUpdater(VisitorBase& V, const FunctionDecl* Function,
@@ -284,7 +285,23 @@ namespace clad {
       return m_IntoDerivative;
     }
 
+    bool TraverseVarDecl(VarDecl* VD) {
+      m_LocalDecls.insert(VD);
+      return RecursiveASTVisitor::TraverseVarDecl(VD);
+    }
+
     bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+      // Keep references to variables declared within the traversed subtree so
+      // an identically named declaration in the current scope cannot overwrite
+      // them.
+      if (auto* VD = dyn_cast<VarDecl>(DRE->getDecl()))
+        if (m_LocalDecls.count(VD)) {
+          VD->setReferenced();
+          VD->setIsUsed();
+          updateType(DRE->getType());
+          return true;
+        }
+
       // Only declarations of the function being differentiated are updated.
       DeclContext* Ctx = DRE->getDecl()->getDeclContext();
       // Skip the synthetic capture scope (e.g. OpenMP).
