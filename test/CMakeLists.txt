@@ -1,3 +1,5 @@
+clad_use_clang_for_tests()
+
 # Test runner infrastructure for Clad (copied and adapted from Clang). This
 # configures the Clad test trees for use by Lit, and delegates to LLVM's lit
 # test handlers.
