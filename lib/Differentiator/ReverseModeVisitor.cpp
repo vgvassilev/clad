@@ -6147,13 +6147,16 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       addToCurrentBlock(condVarDiff.getStmt_dx(), direction::reverse);
     }
 
-    StmtDiff condDiff = DifferentiateSingleStmt(SS->getCond());
-    addToCurrentBlock(condDiff.getStmt(), direction::forward);
+    StmtDiff condDiff;
+    StmtDiff condExprDiff;
+    std::tie(condDiff, condExprDiff) = DifferentiateSingleExpr(SS->getCond());
+    for (Stmt* S : cast<CompoundStmt>(condDiff.getStmt())->body())
+      addToCurrentBlock(S, direction::forward);
     addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
-    // condDiff.getExpr() may share nodes with the forward statement added
+    // condExprDiff.getExpr() may share nodes with the forward statements added
     // above; clone it for the stored condition reference.
     Expr* condExpr =
-        GlobalStoreAndRef(CloneNode(condDiff.getExpr()), "_cond",
+        GlobalStoreAndRef(CloneNode(condExprDiff.getExpr()), "_cond",
                           /*force=*/false, m_DiffReq.hasEarlyReturns());
 
     auto* activeBreakContHandler = PushBreakContStmtHandler(
