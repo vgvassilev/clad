@@ -5,16 +5,14 @@
 
 #include <cstdio>
 
-// A builtin cannot be passed as a pointer: the fallback differentiates the
-// library function it stands for.
-double fexpm1(double x) { return __builtin_expm1(x); } // expected-warning 2{{attempted differentiation of function '__builtin_expm1' without definition and no suitable overload was found in namespace 'custom_derivatives'}}
-// expected-note@-1 2{{falling back to numerical differentiation for '__builtin_expm1'}}
+// __builtin_expm1 now uses expm1's analytical derivative instead of numerical diff.
+double fexpm1(double x) { return __builtin_expm1(x); }
 
 // CHECK: double fexpm1_darg0(double x) {
-// CHECK:     return numerical_diff::forward_central_difference_tangent<{{.*}}>(expm1, _d_x, x, 0, 0, x);
+// CHECK:     clad::custom_derivatives::std::expm1_pushforward(
 
 // CHECK: void fexpm1_grad(double x, double *_d_x) {
-// CHECK:     numerical_diff::forward_central_difference<{{.*}}>(expm1, x, 0, 0, x)
+// CHECK:     clad::custom_derivatives::std::expm1_pushforward(
 
 // __builtin_powi stands for no library function, so it has nothing to fall
 // back on.
