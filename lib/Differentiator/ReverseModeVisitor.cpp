@@ -6020,11 +6020,42 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         m_LoopAdjointIterators);
     m_LoopAdjointIterators.push_back(nullptr);
 
-    Expr* condClone = (WS->getCond() ? Clone(WS->getCond()) : nullptr);
     const VarDecl* condVarDecl = WS->getConditionVariable();
     StmtDiff condVarRes;
     if (condVarDecl)
       condVarRes = DifferentiateSingleStmt(WS->getConditionVariableDeclStmt());
+    // The condition's own statements run before each test of it, as for a
+    // `for` loop.
+    StmtDiff condDiff;
+    StmtDiff condExprDiff;
+    if (!condVarDecl)
+      std::tie(condDiff, condExprDiff) = DifferentiateSingleExpr(WS->getCond());
+
+    const Stmt* body = WS->getBody();
+    VarDecl* completed = nullptr;
+    if (condDiff.getStmt_dx())
+      completed = BuildLoopCompletedFlag(body);
+    StmtDiff bodyDiff =
+        DifferentiateLoopBody(body, loopCounter, condVarRes.getStmt_dx(),
+                              /*forLoopIncDiff=*/nullptr,
+                              /*isForLoop=*/false, WS->getWhileLoc());
+    if (completed)
+      // A return can skip the condition only on the first reverse iteration of
+      // the last invocation of this loop.
+      bodyDiff.updateStmtDx(MakeCompoundStmt(
+          {bodyDiff.getStmt_dx(), BuildLoopCompleted(completed, true)}));
+
+    Expr* forwardCond = condExprDiff.getExpr();
+    Expr* counterCondition =
+        loopCounter.getCounterConditionResult().get().second;
+    LowerLoopCondition(condDiff, forwardCond, counterCondition, bodyDiff);
+    auto conditionOrTrue = [&](Expr* E) {
+      if (!E)
+        E = ConstantFolder::synthesizeLiteral(m_Context.BoolTy, m_Context,
+                                              /*val=*/1);
+      return m_Sema.ActOnCondition(getCurrentScope(), noLoc, E,
+                                   Sema::ConditionKind::Boolean);
+    };
 
     // compute condition result object for the forward pass `while`
     // statement.
@@ -6044,29 +6075,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         }
       }
     } else {
-      condResult = m_Sema.ActOnCondition(getCurrentScope(), noLoc, condClone,
-                                         Sema::ConditionKind::Boolean);
+      condResult = conditionOrTrue(forwardCond);
     }
 
-    const Stmt* body = WS->getBody();
-    StmtDiff bodyDiff =
-        DifferentiateLoopBody(body, loopCounter, condVarRes.getStmt_dx(),
-                              /*forLoopIncDiff=*/nullptr,
-                              /*isForLoop=*/false, WS->getWhileLoc());
     // Create forward-pass `while` loop.
     Stmt* forwardWS =
         m_Sema
             .ActOnWhileStmt(/*WhileLoc=*/noLoc, /*LParenLoc=*/noLoc, condResult,
                             /*RParenLoc=*/noLoc, bodyDiff.getStmt())
             .get();
+    if (completed)
+      forwardWS =
+          MakeCompoundStmt({BuildLoopCompleted(completed, false), forwardWS,
+                            BuildLoopCompleted(completed, true)});
 
     // Create reverse-pass `while` loop.
-    Sema::ConditionResult CounterCondition = loopCounter
-                                                 .getCounterConditionResult();
     Stmt* reverseWS =
         m_Sema
             .ActOnWhileStmt(/*WhileLoc=*/noLoc, /*LParenLoc=*/noLoc,
-                            CounterCondition,
+                            conditionOrTrue(counterCondition),
                             /*RParenLoc=*/noLoc, bodyDiff.getStmt_dx())
             .get();
     addToCurrentBlock(reverseWS, direction::reverse);
