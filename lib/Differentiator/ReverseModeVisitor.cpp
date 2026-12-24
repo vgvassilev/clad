@@ -1615,6 +1615,92 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return CL;
   }
 
+  VarDecl* ReverseModeVisitor::BuildLoopCompletedFlag(const Stmt* body) {
+    if (!m_DiffReq.hasEarlyReturns())
+      return nullptr;
+    llvm::SmallVector<const ReturnStmt*, 4> returns;
+    collectReturns(body, returns);
+    if (returns.empty())
+      return nullptr;
+    VarDecl* completed = BuildGlobalVarDecl(m_Context.BoolTy, "_loopCompleted",
+                                            getZeroInit(m_Context.BoolTy));
+    addToBlock(BuildDeclStmt(completed), m_Globals);
+    m_CurrentBreakFlagExpr = BuildDeclRef(completed);
+    return completed;
+  }
+
+  Expr* ReverseModeVisitor::BuildLoopCompleted(VarDecl* completed, bool value) {
+    return BuildOp(
+        BO_Assign, BuildDeclRef(completed),
+        ConstantFolder::synthesizeLiteral(m_Context.BoolTy, m_Context, value));
+  }
+
+  void ReverseModeVisitor::LowerLoopCondition(StmtDiff condDiff,
+                                              Expr*& forwardCond,
+                                              Expr*& counterCondition,
+                                              StmtDiff& bodyDiff) {
+    Stmt* breakStmt =
+        clad_compat::ActOnBreakStmt(m_Sema, noLoc, getCurrentScope()).get();
+
+    if (Stmt* condDiffUnwrap = utils::unwrapIfSingleStmt(condDiff.getStmt())) {
+      /// This part adds the forward pass of loop condition stmt in the body
+      /// In this first loop condition diff stmts execute then loop condition
+      /// is checked if and loop is terminated.
+      beginBlock();
+      addToCurrentBlock(condDiffUnwrap);
+
+      Stmt* IfStmt = clad_compat::IfStmt_Create(
+          /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
+          /*Init=*/nullptr, /*Var=*/nullptr,
+          /*Cond=*/
+          BuildOp(clang::UnaryOperatorKind::UO_LNot, BuildParens(forwardCond)),
+          /*LPL=*/noLoc, /*RPL=*/noLoc,
+          /*Then=*/breakStmt,
+          /*EL=*/noLoc,
+          /*Else=*/nullptr);
+      forwardCond = nullptr;
+      addToCurrentBlock(IfStmt);
+
+      Stmt* forwardCondStmts = endBlock();
+      bodyDiff.updateStmt(utils::PrependAndCreateCompoundStmt(
+          m_Context, bodyDiff.getStmt(), forwardCondStmts));
+    }
+
+    if (!condDiff.getStmt_dx())
+      return;
+
+    /// This part adds the reverse pass of loop condition stmt in the body
+    beginBlock(direction::reverse);
+    Stmt* RevIfStmt = clad_compat::IfStmt_Create(
+        /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
+        /*Init=*/nullptr, /*Var=*/nullptr,
+        /*Cond=*/BuildOp(clang::UnaryOperatorKind::UO_LNot, counterCondition),
+        /*LPL=*/noLoc, /*RPL=*/noLoc,
+        /*Then=*/Clone(breakStmt),
+        /*EL=*/noLoc,
+        /*Else=*/nullptr);
+    addToCurrentBlock(RevIfStmt, direction::reverse);
+
+    if (m_CurrentBreakFlagExpr) {
+      // counterCondition was already consumed by the RevIfStmt above; clone
+      // it so the two guards do not share the negated condition.
+      Expr* loopBreakFlagCond = BuildOp(
+          BinaryOperatorKind::BO_LOr,
+          BuildOp(UnaryOperatorKind::UO_LNot, CloneNode(counterCondition)),
+          BuildParens(CloneNode(m_CurrentBreakFlagExpr)));
+      auto* RevIfStmt = clad_compat::IfStmt_Create(
+          m_Context, noLoc, false, nullptr, nullptr, loopBreakFlagCond, noLoc,
+          noLoc, condDiff.getStmt_dx(), noLoc, nullptr);
+      addToCurrentBlock(RevIfStmt, direction::reverse);
+    } else {
+      addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
+    }
+    counterCondition = nullptr;
+    Stmt* revPassCondStmts = endBlock(direction::reverse);
+    bodyDiff.updateStmtDx(utils::PrependAndCreateCompoundStmt(
+        m_Context, bodyDiff.getStmt_dx(), revPassCondStmts));
+  }
+
   StmtDiff ReverseModeVisitor::VisitForStmt(const ForStmt* FS) {
     beginBlock(direction::reverse);
     const LoopFacts& CLF = m_DiffReq.getLoopFacts(FS);
@@ -1697,17 +1783,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
     const Stmt* body = FS->getBody();
     VarDecl* completed = nullptr;
-    if ((condDiff.getStmt_dx() || incDiff.getStmt_dx()) &&
-        m_DiffReq.hasEarlyReturns()) {
-      llvm::SmallVector<const ReturnStmt*, 4> returns;
-      collectReturns(body, returns);
-      if (!returns.empty()) {
-        completed = BuildGlobalVarDecl(m_Context.BoolTy, "_loopCompleted",
-                                       getZeroInit(m_Context.BoolTy));
-        addToBlock(BuildDeclStmt(completed), m_Globals);
-        m_CurrentBreakFlagExpr = BuildDeclRef(completed);
-      }
-    }
+    if (condDiff.getStmt_dx() || incDiff.getStmt_dx())
+      completed = BuildLoopCompletedFlag(body);
     StmtDiff BodyDiff;
     {
       // Only this loop's own facts apply inside it: an inner loop the analysis
@@ -1744,89 +1821,26 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (condVarRes.getExpr() != nullptr && isa<Expr>(condVarRes.getExpr()))
       forwardCond = cast<Expr>(condVarRes.getExpr());
 
-    Stmt* breakStmt =
-        clad_compat::ActOnBreakStmt(m_Sema, noLoc, getCurrentScope()).get();
-
-    if (Stmt* condDiffUnwrap = utils::unwrapIfSingleStmt(condDiff.getStmt())) {
-      /// This part adds the forward pass of loop condition stmt in the body
-      /// In this first loop condition diff stmts execute then loop condition
-      /// is checked if and loop is terminated.
-      beginBlock();
-      addToCurrentBlock(condDiffUnwrap);
-
-      Stmt* IfStmt = clad_compat::IfStmt_Create(
-          /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
-          /*Init=*/nullptr, /*Var=*/nullptr,
-          /*Cond=*/
-          BuildOp(clang::UnaryOperatorKind::UO_LNot, BuildParens(forwardCond)),
-          /*LPL=*/noLoc, /*RPL=*/noLoc,
-          /*Then=*/breakStmt,
-          /*EL=*/noLoc,
-          /*Else=*/nullptr);
-      forwardCond = nullptr;
-      addToCurrentBlock(IfStmt);
-
-      Stmt* forwardCondStmts = endBlock();
-      BodyDiff.updateStmt(utils::PrependAndCreateCompoundStmt(
-          m_Context, BodyDiff.getStmt(), forwardCondStmts));
-    }
-
-    Stmt* Forward = new (m_Context)
-        ForStmt(m_Context, initResult.getStmt(), forwardCond, condVarClone,
-                incDiff.getExpr(), BodyDiff.getStmt(), noLoc, noLoc, noLoc);
-
     // Create a condition testing counter for being zero, and its decrement.
     // To match the number of iterations in the forward pass, the reverse loop
     // will look like: for(; Counter; Counter--) ...
     Expr*
         CounterCondition = loopCounter.getCounterConditionResult().get().second;
+    LowerLoopCondition(condDiff, forwardCond, CounterCondition, BodyDiff);
+
+    Stmt* Forward = new (m_Context)
+        ForStmt(m_Context, initResult.getStmt(), forwardCond, condVarClone,
+                incDiff.getExpr(), BodyDiff.getStmt(), noLoc, noLoc, noLoc);
+
     Expr* CounterDecrement = loopCounter.getCounterDecrement();
 
     if (completed) {
-      auto setCompleted = [&](bool value) {
-        return BuildOp(BO_Assign, BuildDeclRef(completed),
-                       ConstantFolder::synthesizeLiteral(m_Context.BoolTy,
-                                                         m_Context, value));
-      };
-      Forward =
-          MakeCompoundStmt({setCompleted(false), Forward, setCompleted(true)});
+      Forward = MakeCompoundStmt({BuildLoopCompleted(completed, false), Forward,
+                                  BuildLoopCompleted(completed, true)});
       // A return can skip the increment and condition only on the first
       // reverse iteration of the last invocation of this loop.
-      CounterDecrement =
-          BuildOp(BO_Comma, CounterDecrement, setCompleted(true));
-    }
-
-    if (condDiff.getStmt_dx()) {
-      /// This part adds the reverse pass of loop condition stmt in the body
-      beginBlock(direction::reverse);
-      Stmt* RevIfStmt = clad_compat::IfStmt_Create(
-          /*Ctx=*/m_Context, /*IL=*/noLoc, /*IsConstexpr=*/false,
-          /*Init=*/nullptr, /*Var=*/nullptr,
-          /*Cond=*/BuildOp(clang::UnaryOperatorKind::UO_LNot, CounterCondition),
-          /*LPL=*/noLoc, /*RPL=*/noLoc,
-          /*Then=*/Clone(breakStmt),
-          /*EL=*/noLoc,
-          /*Else=*/nullptr);
-      addToCurrentBlock(RevIfStmt, direction::reverse);
-
-      if (m_CurrentBreakFlagExpr) {
-        // CounterCondition was already consumed by the RevIfStmt above; clone
-        // it so the two guards do not share the negated condition.
-        Expr* loopBreakFlagCond = BuildOp(
-            BinaryOperatorKind::BO_LOr,
-            BuildOp(UnaryOperatorKind::UO_LNot, CloneNode(CounterCondition)),
-            BuildParens(CloneNode(m_CurrentBreakFlagExpr)));
-        auto* RevIfStmt = clad_compat::IfStmt_Create(
-            m_Context, noLoc, false, nullptr, nullptr, loopBreakFlagCond, noLoc,
-            noLoc, condDiff.getStmt_dx(), noLoc, nullptr);
-        addToCurrentBlock(RevIfStmt, direction::reverse);
-      } else {
-        addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
-      }
-      CounterCondition = nullptr;
-      Stmt* revPassCondStmts = endBlock(direction::reverse);
-      BodyDiff.updateStmtDx(utils::PrependAndCreateCompoundStmt(
-          m_Context, BodyDiff.getStmt_dx(), revPassCondStmts));
+      CounterDecrement = BuildOp(BO_Comma, CounterDecrement,
+                                 BuildLoopCompleted(completed, true));
     }
 
     Stmt* revInit = nullptr;
