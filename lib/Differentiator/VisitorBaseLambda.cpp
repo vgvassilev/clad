@@ -548,8 +548,10 @@ std::pair<clang::Expr*, clang::Expr*> VisitorBase::getCaptureValueAndAdjoint(
     return {BuildDeclRef(snap), buildAdjoint(dit->second)};
   }
   VarDecl* encVD = getEnclosingCaptureClone(capVD);
+  // A variable that nothing varied has no adjoint.
   auto it = m_Variables.find(encVD);
-  assert(it != m_Variables.end() && "captured variable has no tracked adjoint");
+  if (it == m_Variables.end())
+    return {BuildDeclRef(encVD), nullptr};
   return {BuildDeclRef(encVD), buildAdjoint(it->second)};
 }
 

@@ -17,6 +17,14 @@ double params(double i, double j) {
   return f(i, j);
 }
 
+// Captures that vary with nothing still have to be passed to the lambda's
+// derivative.
+double constCaptures(double i, double j) {
+  double c = 3.0, d = 4.0;
+  auto f = [c, &d](double t) { return t * 2.0; };
+  return i + f(j);
+}
+
 // A by-copy capture that varies.
 double byCopy(double x, double y) {
   double c = x * x;
@@ -38,6 +46,10 @@ int main() {
   double di = 0, dj = 0;
   clad::gradient(params).execute(2., 3., &di, &dj);
   printf("%.2f %.2f\n", di, dj); // CHECK-EXEC: 3.00 2.00
+
+  di = dj = 0;
+  clad::gradient(constCaptures).execute(2., 3., &di, &dj);
+  printf("%.2f %.2f\n", di, dj); // CHECK-EXEC: 1.00 2.00
 
   di = dj = 0;
   clad::gradient(byCopy).execute(2., 3., &di, &dj);

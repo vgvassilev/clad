@@ -504,6 +504,8 @@ namespace clad {
     /// derivative tracks as the adjoint or tangent of \p VD's clone; null
     /// where none was built.
     clang::Expr* getLambdaDerivative(const clang::VarDecl* VD);
+    /// The value of \p LE's capture of \p capVD and its adjoint or tangent;
+    /// the adjoint is null where \p capVD has none, as when it does not vary.
     std::pair<clang::Expr*, clang::Expr*>
     getCaptureValueAndAdjoint(const clang::LambdaExpr* LE,
                               const clang::VarDecl* capVD, bool isByCopy);
