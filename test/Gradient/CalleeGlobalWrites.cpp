@@ -37,6 +37,7 @@ double f(double x) {
 // CHECK-NEXT: step_pullback(x, _d_x);
 // CHECK-NEXT: counter = _t2[i];
 // CHECK-NEXT: }
+// CHECK-NEXT: *_d_x += _d_x0;
 // CHECK-NEXT: counter = _final0;
 
 // With an early return the forward sweep runs in a closure. The copy of the

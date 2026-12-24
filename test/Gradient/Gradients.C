@@ -134,6 +134,8 @@ double f_div3(double x, double y) {
 }
 
 //CHECK: void f_div3_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     double _t1 = (x = y);
 //CHECK-NEXT:     double _t0 = (y * y);
 //CHECK-NEXT:     {
@@ -144,6 +146,7 @@ double f_div3(double x, double y) {
 //CHECK-NEXT:         *_d_y += _r0 * y;
 //CHECK-NEXT:         *_d_y += y * _r0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 void f_div3_grad(double x, double y, double *_d_x, double *_d_y);
@@ -241,6 +244,8 @@ double f_cond4(double x, double y) {
 }
 
 //CHECK:   void f_cond4_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.;
 //CHECK-NEXT:       bool _cond0;
 //CHECK-NEXT:       int _d_i = 0;
 //CHECK-NEXT:       int i = 0;
@@ -265,6 +270,7 @@ double f_cond4(double x, double y) {
 //CHECK-NEXT:           *_d_x += _d_arr[0];
 //CHECK-NEXT:           *_d_y += _d_arr[1];
 //CHECK-NEXT:       }
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:   }
 
 void f_cond4_grad(double x, double c, double *_d_x, double *_d_y);
@@ -681,6 +687,8 @@ double fn_increment_in_return(double i, double j) {
 void fn_increment_in_return_grad(double i, double j, double *_d_i, double *_d_j);
 
 // CHECK: void fn_increment_in_return_grad(double i, double j, double *_d_i, double *_d_j) {
+// CHECK-NEXT:     double _d_i0 = *_d_i;
+// CHECK-NEXT:     *_d_i = 0.;
 // CHECK-NEXT:     double _d_temp = 0.;
 // CHECK-NEXT:     double temp = i;
 // CHECK-NEXT:     double _t0 = ++i;
@@ -689,6 +697,7 @@ void fn_increment_in_return_grad(double i, double j, double *_d_i, double *_d_j)
 // CHECK-NEXT:         _d_temp += _t0 * 1;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_i += _d_temp;
+// CHECK-NEXT:     *_d_i += _d_i0;
 // CHECK-NEXT: }
 
 template<size_t N>
@@ -787,6 +796,8 @@ double fn_cond_side_eff(double x) {
 } // = 2x
 
 //CHECK:         void fn_cond_side_eff_grad(double x, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     bool _cond0 = false;
 //CHECK-NEXT:     clad::forward_sweep([&] {
 //CHECK-NEXT:         {
@@ -806,6 +817,7 @@ double fn_cond_side_eff(double x) {
 //CHECK-NEXT:             *_d_x += _r_d0;
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 double fn_cond_init(double x) {
@@ -1088,6 +1100,8 @@ double f_mult3(double i, double j) {
 }
 
 //CHECK: void f_mult3_grad(double i, double j, double *_d_i, double *_d_j) {
+//CHECK-NEXT:     double _d_i0 = *_d_i;
+//CHECK-NEXT:     *_d_i = 0.;
 //CHECK-NEXT:     double _t0 = i;
 //CHECK-NEXT:     bool _cond0 = i < 10;
 //CHECK-NEXT:     i = (i + j) * (_cond0 ? i : j);
@@ -1103,6 +1117,7 @@ double f_mult3(double i, double j) {
 //CHECK-NEXT:         else
 //CHECK-NEXT:             *_d_j += (i + j) * _r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_i += _d_i0;
 //CHECK-NEXT: }
 
 double f_const_denom(double x, double y) {
@@ -1133,6 +1148,10 @@ double f_ref_in_rhs(double x, double y) {
 // instead of at null. One dummy per clone: sharing would let a dead
 // statement's write reach a later dead read, and from there a real adjoint.
 //CHECK: void f_ref_in_rhs_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
+//CHECK-NEXT:     double _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.;
 //CHECK-NEXT:     bool _cond0 = false;
 //CHECK-NEXT:     double _dummy0 = 0.;
 //CHECK-NEXT:     double _dummy1 = 0.;
@@ -1161,6 +1180,8 @@ double f_ref_in_rhs(double x, double y) {
 //CHECK-NEXT:             *_d_y += *ref_y * 1;
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT: }
 
 double glob1 = 5; // expected-warning {{gradient uses a global variable 'glob1'; rerunning the gradient requires 'glob1' to be reset}}
@@ -1187,6 +1208,8 @@ double f_reuse_global(double x, double t) {
 } // -x * t
 
 //CHECK: void f_reuse_global_grad(double x, double t, double *_d_x, double *_d_t) {
+//CHECK-NEXT:     double _d_t0 = *_d_t;
+//CHECK-NEXT:     *_d_t = 0.;
 //CHECK-NEXT:     _d_glob1 = 0.;
 //CHECK-NEXT:     double _t0 = t;
 //CHECK-NEXT:     double _t1 = glob1;
@@ -1214,6 +1237,7 @@ double f_reuse_global(double x, double t) {
 //CHECK-NEXT:         *_d_t += _r0;
 //CHECK-NEXT:         *_d_x += _r1;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_t += _d_t0;
 //CHECK-NEXT:     glob1 = _final0;
 //CHECK-NEXT: }
 

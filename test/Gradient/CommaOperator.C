@@ -27,12 +27,15 @@ double comma_side_effect(double a, double b, double c) {
 }
 
 // CHECK: void comma_side_effect_grad(double a, double b, double c, double *_d_a, double *_d_b, double *_d_c) {
+// CHECK-NEXT:     double _d_a0 = *_d_a;
+// CHECK-NEXT:     *_d_a = 0.;
 // CHECK-NEXT:     double _t0 = (a += 1. , b);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *_d_b += 1 * c;
 // CHECK-NEXT:         *_d_a += 0;
 // CHECK-NEXT:         *_d_c += _t0 * 1;
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_a += _d_a0;
 // CHECK-NEXT: }
 
 // Test 3: Comma expression yielding an lvalue target for assignment.

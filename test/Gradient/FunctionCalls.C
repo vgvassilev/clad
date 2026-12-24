@@ -74,6 +74,10 @@ double fn2(double i, double j) {
 }
 
 // CHECK: void fn2_grad(double i, double j, double *_d_i, double *_d_j) {
+// CHECK-NEXT:     double _d_i0 = *_d_i;
+// CHECK-NEXT:     *_d_i = 0.;
+// CHECK-NEXT:     double _d_j0 = *_d_j;
+// CHECK-NEXT:     *_d_j = 0.;
 // CHECK-NEXT:     double _d_temp = 0.;
 // CHECK-NEXT:     double temp = 0;
 // CHECK-NEXT:     double _t0 = i;
@@ -95,6 +99,8 @@ double fn2(double i, double j) {
 // CHECK-NEXT:         modify1_pullback(i, j, _d_temp, _d_i, _d_j);
 // CHECK-NEXT:         _d_temp = 0.;
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_i += _d_i0;
+// CHECK-NEXT:     *_d_j += _d_j0;
 // CHECK-NEXT: }
 
 void update1(double& i, double& j) {
@@ -124,6 +130,10 @@ double fn3(double i, double j) {
 // Only the return reads what the second call writes, so the forward sweep
 // leaves it out.
 // CHECK: void fn3_grad(double i, double j, double *_d_i, double *_d_j) {
+// CHECK-NEXT:     double _d_i0 = *_d_i;
+// CHECK-NEXT:     *_d_i = 0.;
+// CHECK-NEXT:     double _d_j0 = *_d_j;
+// CHECK-NEXT:     *_d_j = 0.;
 // CHECK-NEXT:     double _t0 = j;
 // CHECK-NEXT:     update1(i, j);
 // CHECK-NEXT:     double _t1 = j;
@@ -136,6 +146,8 @@ double fn3(double i, double j) {
 // CHECK-NEXT:         j = _t0;
 // CHECK-NEXT:         update1_pullback(i, j, _d_i, _d_j);
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_i += _d_i0;
+// CHECK-NEXT:     *_d_j += _d_j0;
 // CHECK-NEXT: }
 
 float sum(double* arr, int n) {
@@ -347,6 +359,10 @@ double fn7(double i, double j) {
 // CHECK-NEXT: }
 
 // CHECK: void fn7_grad(double i, double j, double *_d_i, double *_d_j) {
+// CHECK-NEXT:     double _d_i0 = *_d_i;
+// CHECK-NEXT:     *_d_i = 0.;
+// CHECK-NEXT:     double _d_j0 = *_d_j;
+// CHECK-NEXT:     *_d_j = 0.;
 // CHECK-NEXT:     clad::ValueAndAdjoint<double &, double &> _t0 = identity_reverse_forw(i, *_d_i);
 // CHECK-NEXT:     double &_d_k = _t0.adjoint;
 // CHECK-NEXT:     double &k = _t0.value;
@@ -377,6 +393,8 @@ double fn7(double i, double j) {
 // CHECK-NEXT:     }
 // CHECK-NEXT:     identity_pullback(j, _d_j);
 // CHECK-NEXT:     identity_pullback(i, _d_i);
+// CHECK-NEXT:     *_d_i += _d_i0;
+// CHECK-NEXT:     *_d_j += _d_j0;
 // CHECK-NEXT: }
 
 double check_and_return(double x, char c, const char* s) {
@@ -545,7 +563,10 @@ double fn12(double x, double y) {
 }
 
 // CHECK: void fn12_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     do_nothing_pullback(&x, nullptr, 0, 1, _d_x, nullptr, 0);
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double multiply(double* a, double* b) {
@@ -595,11 +616,14 @@ double fn14(double x, double y) {
 }
 
 // CHECK: void fn14_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     emptyFn(x, y);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         *_d_x += 1;
 // CHECK-NEXT:         *_d_y += 1;
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double fn15(double x, double y) {
@@ -608,6 +632,8 @@ double fn15(double x, double y) {
 }
 
 //CHECK: void fn15_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.;
 //CHECK-NEXT:     double _t0 = y;
 //CHECK-NEXT:     A::constantFn(y += x);
 //CHECK-NEXT:     *_d_y += 1;
@@ -615,6 +641,7 @@ double fn15(double x, double y) {
 //CHECK-NEXT:         y = _t0;
 //CHECK-NEXT:         *_d_x += *_d_y;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT: }
 
 double recFun (double x, double y) {
@@ -682,6 +709,8 @@ double fn17 (double x, const double* y) {
 }
 
 //CHECK: void fn17_grad_0(double x, const double *y, double *_d_x) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     double _t0 = x;
 //CHECK-NEXT:     x = add(x, y);
 //CHECK-NEXT:     double _t1 = x;
@@ -703,6 +732,7 @@ double fn17 (double x, const double* y) {
 //CHECK-NEXT:         add_pullback(x, y, _r_d0, &_r0);
 //CHECK-NEXT:         *_d_x += _r0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 double sq_defined_later(double x);
@@ -832,9 +862,12 @@ double fn21(double x) {
 }
 
 // CHECK: void fn21_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_ptr = _d_x;
 // CHECK-NEXT:     double *ptr = &x;
 // CHECK-NEXT:     ptrRef_pullback(ptr, 1, &_d_ptr);
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 namespace clad{
@@ -896,12 +929,15 @@ double fn24(double x) {
 // Only the return reads x after the call, so the forward sweep leaves the
 // call out.
 // CHECK:  void fn24_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:      double _t0 = x;
 // CHECK-NEXT:      *_d_x += 1;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          x = _t0;
 // CHECK-NEXT:          unused_return_pullback(x, 0., _d_x);
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT:  }
  
 double fn25_defined_later(double);
