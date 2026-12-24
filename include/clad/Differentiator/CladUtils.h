@@ -485,6 +485,11 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// Remove only likelihood hints. Semantic statement attributes remain.
     const clang::Stmt* SkipLikelihoodHints(const clang::Stmt* S);
 
+    /// Returns true if \p S is a `[[fallthrough]];` statement, i.e. a null
+    /// statement carrying only a fallthrough (and optionally likelihood)
+    /// attribute. It has no derivative and is cloned as is.
+    bool IsFallThroughStmt(const clang::Stmt* S);
+
     bool hasNonDifferentiableAttribute(const clang::Decl* D);
 
     bool hasNonDifferentiableAttribute(const clang::Expr* E);

@@ -60,6 +60,20 @@ namespace clad {
         S.Diags.getDiagnosticIDs()->getCustomDiagID(severityOf(D), textOf(D));
     return S.Diag(Loc, ID);
   }
+  bool IsFallThroughStmt(const Stmt* S) {
+    const auto* AS = dyn_cast<AttributedStmt>(S);
+    if (!AS || !isa<NullStmt>(AS->getSubStmt()))
+      return false;
+    bool Found = false;
+    for (const Attr* A : AS->getAttrs()) {
+      if (isa<FallThroughAttr>(A))
+        Found = true;
+      else if (!isa<LikelyAttr, UnlikelyAttr>(A))
+        return false;
+    }
+    return Found;
+  }
+
   const Stmt* SkipLikelihoodHints(const Stmt* S) {
     while (const auto* AS = dyn_cast<AttributedStmt>(S)) {
       for (const Attr* A : AS->getAttrs())
