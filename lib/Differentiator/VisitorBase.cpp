@@ -91,7 +91,9 @@ namespace clad {
     if (!S)
       return false;
     if (Expr* E = dyn_cast<Expr>(S)) {
-      if (isUnusedResult(E->IgnoreCasts()))
+      // A value nobody reads, unless computing it has an effect, as in
+      // `k++ + 1;`.
+      if (isUnusedResult(E->IgnoreCasts()) && !E->HasSideEffects(m_Context))
         return false;
     }
     block.push_back(S);

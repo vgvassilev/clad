@@ -4271,12 +4271,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         llvm::SmallVector<Expr*, 4> returnExprs;
         utils::GetInnermostReturnExpr(E, returnExprs);
         if (returnExprs.size() == 1) {
-          addToCurrentBlock(E, direction::forward);
-          // returnExprs[0] is the innermost lvalue still parented inside E,
-          // which was just emitted; clone it so the enclosing assignment
-          // rebuilt below (e.g. the outer `= y` in `(t = x) = y`) does not
-          // share the node with E.
-          Ldiff.updateStmt(CloneNode(returnExprs[0]));
+          // Only an lvalue inside E, such as `t` in `(t = x) = y`, leaves
+          // something to do first. When E is the lvalue itself, evaluating it
+          // as a statement would repeat its side effects.
+          if (returnExprs[0] != E) {
+            addToCurrentBlock(E, direction::forward);
+            // returnExprs[0] is the innermost lvalue still parented inside E,
+            // which was just emitted; clone it so the enclosing assignment
+            // rebuilt below (e.g. the outer `= y` in `(t = x) = y`) does not
+            // share the node with E.
+            Ldiff.updateStmt(CloneNode(returnExprs[0]));
+          }
         } else {
           auto* storeE = GlobalStoreAndRef(BuildOp(UO_AddrOf, E));
           Ldiff.updateStmt(BuildOp(UO_Deref, storeE));

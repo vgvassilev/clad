@@ -814,6 +814,47 @@ short int f25(short int x, short int y) {
 //CHECK-NEXT:    }
 //CHECK-NEXT:}
 
+double f29(double x, double y) {
+  double a[2] = {x, x * y};
+  int k = 0;
+  (void)(k++ + 1);
+  return a[k] * x;
+}
+
+double f30(double x, double y) {
+  double a[2] = {x, x * y};
+  double t = y;
+  int j = 0, k = 0;
+  (void)((t *= a[j++] * x) + k++);
+  return t + a[j] + k * x;
+}
+
+int f31_index(int i) {
+  return i;
+}
+
+double f31(double x, double y) {
+  double a[2] = {x, y};
+  a[f31_index(1)] += x * x;
+  return a[1];
+}
+
+//CHECK: void f31_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_a[2] = {0};
+//CHECK-NEXT:     double a[2] = {x, y};
+//CHECK-NEXT:     a[f31_index(1)] += x * x;
+//CHECK-NEXT:     _d_a[1] += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         double _r_d0 = _d_a[f31_index(1)];
+//CHECK-NEXT:         *_d_x += _r_d0 * x;
+//CHECK-NEXT:         *_d_x += x * _r_d0;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         *_d_x += _d_a[0];
+//CHECK-NEXT:         *_d_y += _d_a[1];
+//CHECK-NEXT:     }
+//CHECK-NEXT: }
+
 // /= with a plain-variable divisor, which reaches the pullback un-stored and
 // must be cloned into the `(y * y)` denominator instead of being shared with
 // the rebuilt primal compound assignment.
@@ -950,6 +991,9 @@ int main() {
   f25_grad.execute(x, y, &grad_x, &grad_y);
   printf("{%d, %d}\n", grad_x, grad_y); // CHECK-EXEC: {4, 0}
 
+  TEST(f29, 3, 4); // CHECK-EXEC: {24.00, 9.00}
+  TEST(f30, 3, 4); // CHECK-EXEC: {29.00, 12.00}
+  TEST(f31, 3, 4); // CHECK-EXEC: {6.00, 1.00}
   TEST(f26, 8, 2); // CHECK-EXEC: {0.50, -2.00}
   TEST(f27, 3, 4); // CHECK-EXEC: {5.00, 3.00}
 }
