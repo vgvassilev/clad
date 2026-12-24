@@ -1737,6 +1737,17 @@ namespace clad {
       return !Seq.Failed();
     }
 
+    bool isAssignable(Sema& S, QualType T) {
+      ASTContext& C = S.getASTContext();
+      TypeSourceInfo* Args[] = {
+          C.getTrivialTypeSourceInfo(C.getLValueReferenceType(T), noLoc),
+          C.getTrivialTypeSourceInfo(T, noLoc)};
+      ExprResult Trait = S.BuildTypeTrait(BTT_IsAssignable, noLoc, Args, noLoc);
+      bool Value = false;
+      return Trait.isUsable() &&
+             Trait.get()->EvaluateAsBooleanCondition(Value, C) && Value;
+    }
+
     bool isMemoryType(QualType T) {
       T = T.getCanonicalType();
       if (T->isReferenceType())
