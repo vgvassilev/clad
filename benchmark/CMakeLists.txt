@@ -76,18 +76,20 @@ set_target_properties(benchmark-clad PROPERTIES FOLDER "Clad benchmarks")
 
 find_package(CUDAToolkit QUIET)
 if(CUDAToolkit_FOUND)
-  execute_process(
-  COMMAND git apply --check "${CMAKE_CURRENT_SOURCE_DIR}/LULESH_diff.patch"
-  WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/LULESH"
-  RESULT_VARIABLE patch_applied_or_not
-  )
-
-  if(patch_applied_or_not EQUAL 0)
+  foreach(bench LULESH XSBench)
     execute_process(
-      COMMAND git apply "${CMAKE_CURRENT_SOURCE_DIR}/LULESH_diff.patch"
-      WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/LULESH"
+      COMMAND git apply --check "${CMAKE_CURRENT_SOURCE_DIR}/${bench}_diff.patch"
+      WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/${bench}"
+      RESULT_VARIABLE patch_applied_or_not
     )
-  endif()  
+
+    if(patch_applied_or_not EQUAL 0)
+      execute_process(
+        COMMAND git apply "${CMAKE_CURRENT_SOURCE_DIR}/${bench}_diff.patch"
+        WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/${bench}"
+      )
+    endif()
+  endforeach()
 
   set(LULESH_SOURCES
     ${lulesh-cuda_SOURCE_DIR}/LULESH/allocator.cu
@@ -106,18 +108,6 @@ if(CUDAToolkit_FOUND)
   )
   
   target_include_directories(LULESH_Benchmark PRIVATE ${lulesh-cuda_SOURCE_DIR}/LULESH) 
-  execute_process(
-    COMMAND git apply --check "${CMAKE_CURRENT_SOURCE_DIR}/XSBench_diff.patch"
-    WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/XSBench"
-    RESULT_VARIABLE xsbench_patch_applied_or_not
-  )
-
-  if(xsbench_patch_applied_or_not EQUAL 0)
-    execute_process(
-      COMMAND git apply "${CMAKE_CURRENT_SOURCE_DIR}/XSBench_diff.patch"
-      WORKING_DIRECTORY "${lulesh-cuda_SOURCE_DIR}/XSBench"
-    )
-  endif()  
 
   set(XSBENCH_SOURCES
     ${lulesh-cuda_SOURCE_DIR}/XSBench/Main.cu
