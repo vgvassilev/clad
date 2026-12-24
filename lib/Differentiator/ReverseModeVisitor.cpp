@@ -3357,6 +3357,15 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
+            // A capture that does not vary has nothing to receive; the
+            // derivative of the lambda still takes somewhere to put it.
+            if (!adjoint) {
+              QualType Ty = utils::getNonConstType(
+                  capVD->getType().getNonReferenceType(), m_Sema);
+              VarDecl* Dummy = BuildGlobalVarDecl(Ty, "_r", getZeroInit(Ty));
+              AddToGlobalBlock(BuildDeclStmt(Dummy));
+              adjoint = BuildDeclRef(Dummy);
+            }
             pullbackCallArgs.push_back(val);
             pullbackCallArgs.push_back(BuildOp(UO_AddrOf, adjoint));
           }

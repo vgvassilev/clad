@@ -1341,6 +1341,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
             auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
+            assert(adjoint && "every variable has a tangent in forward mode");
             args.push_back(val);
             args.push_back(adjoint);
           }
