@@ -16,7 +16,7 @@ __attribute__((always_inline)) double f_cubed_add1(double a, double b) {
 //CHECK-NEXT:}
 
 void f_cubed_add1_hessian(double a, double b, double *hessianMatrix);
-//CHECK:{{[__attribute__((always_inline)) ]*}}inline void f_cubed_add1_pushforward_pullback(double a, double b, double _d_a, double _d_b, clad::ValueAndPushforward<double, double> _d_y, double *_d_a0, double *_d_b0){{[ __attribute__((always_inline))]*}} {
+//CHECK:{{[__attribute__((always_inline)) ]*}}inline void f_cubed_add1_pushforward_pullback(double a, double b, double _d_a, double _d_b, clad::ValueAndPushforward<double, double> _d_y, double *_d_a0, double *_d_b0, clad::no_adjoint, clad::no_adjoint){{[ __attribute__((always_inline))]*}} {
 //CHECK-NEXT:    double _d_t0 = 0.;
 //CHECK-NEXT:    double _t00 = a * a;
 //CHECK-NEXT:    double _d_t1 = 0.;
@@ -51,10 +51,10 @@ void f_cubed_add1_hessian(double a, double b, double *hessianMatrix);
 //CHECK-NEXT:    double _d_a(0.);
 //CHECK-NEXT:    double _d_b(0.);
 //CHECK-NEXT:    _d_a = 1.;
-//CHECK-NEXT:    f_cubed_add1_pushforward_pullback(a, b, _d_a, _d_b, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}});
+//CHECK-NEXT:    f_cubed_add1_pushforward_pullback(a, b, _d_a, _d_b, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_a = 0.;
 //CHECK-NEXT:    _d_b = 1.;
-//CHECK-NEXT:    f_cubed_add1_pushforward_pullback(a, b, _d_a, _d_b, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}});
+//CHECK-NEXT:    f_cubed_add1_pushforward_pullback(a, b, _d_a, _d_b, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_b = 0.;
 //CHECK-NEXT:}
 
@@ -69,10 +69,10 @@ void f_suvat1_hessian(double u, double t, double *hessianMatrix);
 //CHECK-NEXT:    double _d_u(0.);
 //CHECK-NEXT:    double _d_t(0.);
 //CHECK-NEXT:    _d_u = 1.;
-//CHECK-NEXT:    f_suvat1_pushforward_pullback(u, t, _d_u, _d_t, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}});
+//CHECK-NEXT:    f_suvat1_pushforward_pullback(u, t, _d_u, _d_t, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_u = 0.;
 //CHECK-NEXT:    _d_t = 1.;
-//CHECK-NEXT:    f_suvat1_pushforward_pullback(u, t, _d_u, _d_t, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}});
+//CHECK-NEXT:    f_suvat1_pushforward_pullback(u, t, _d_u, _d_t, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_t = 0.;
 //CHECK-NEXT:}
 
@@ -92,10 +92,10 @@ void f_cond3_hessian(double x, double c, double *hessianMatrix);
 //CHECK-NEXT:    double _d_x(0.);
 //CHECK-NEXT:    double _d_c(0.);
 //CHECK-NEXT:    _d_x = 1.;
-//CHECK-NEXT:    f_cond3_pushforward_pullback(x, c, _d_x, _d_c, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}});
+//CHECK-NEXT:    f_cond3_pushforward_pullback(x, c, _d_x, _d_c, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, hessianMatrix + {{1U|1UL|1ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_x = 0.;
 //CHECK-NEXT:    _d_c = 1.;
-//CHECK-NEXT:    f_cond3_pushforward_pullback(x, c, _d_x, _d_c, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}});
+//CHECK-NEXT:    f_cond3_pushforward_pullback(x, c, _d_x, _d_c, _d_y, hessianMatrix + {{2U|2UL|2ULL}}, hessianMatrix + {{3U|3UL|3ULL}}, clad::no_adjoint(), clad::no_adjoint());
 //CHECK-NEXT:    _d_c = 0.;
 //CHECK-NEXT:}
 
@@ -109,7 +109,7 @@ void f_power10_hessian(double x, double *hessianMatrix);
 //CHECK-NEXT:    _d_y.pushforward = 1.;
 //CHECK-NEXT:    double _d_x(0.);
 //CHECK-NEXT:    _d_x = 1.;
-//CHECK-NEXT:    f_power10_pushforward_pullback(x, _d_x, _d_y, hessianMatrix + {{0U|0UL|0ULL}});
+//CHECK-NEXT:    f_power10_pushforward_pullback(x, _d_x, _d_y, hessianMatrix + {{0U|0UL|0ULL}}, clad::no_adjoint());
 //CHECK-NEXT:    _d_x = 0.;
 //CHECK-NEXT:}
 

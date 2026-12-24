@@ -114,7 +114,7 @@ namespace clad::custom_derivatives {
     return {::std::sqrt(x), 1. / (2. * ::std::sqrt(x)) * d_x};
   }
 
-  void sq_pullback(double x, double d_x) { // expected-note {{unused}}
+  void sq_pullback(double x, double d_x, clad::no_adjoint) { // expected-note {{unused}}
     assert(false && "Must not be called!");
   }
   void sq_pullback(double x) { // expected-note {{unused}}
@@ -135,7 +135,7 @@ namespace clad::custom_derivatives {
   clad::ValueAndPushforward<double, double> mypow_pushforward(double x, double y, double d_x, double d_y) {
     return pow_pushforward(x, y, d_x, d_y);
   }
-  void mypow_pullback(double x, double d_x) { // expected-note {{unused}}
+  void mypow_pullback(double x, double d_x, clad::no_adjoint) { // expected-note {{unused}}
     assert(false && "Must not be called!");
   }
 } // end namespace clad::custom_derivatives

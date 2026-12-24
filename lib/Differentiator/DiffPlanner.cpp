@@ -1107,22 +1107,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // wrapper fills in.
     pass.Mode = DiffMode::pullback;
     pass.EnableVariedAnalysis = EnableVariedAnalysis;
-    std::string subsetSuffix;
     for (unsigned i = 0, e = Function->getNumParams(); i != e; ++i) {
       const ParmVarDecl* PVD = Function->getParamDecl(i);
       bool requested = !Args || llvm::any_of(DVI, [PVD](const auto& dParam) {
         return dParam.param == PVD;
       });
-      if (requested) {
+      if (requested)
         pass.DVI.push_back(FirstDerivative->getParamDecl(i));
-        subsetSuffix += "_" + std::to_string(i);
-      }
     }
-    // A pullback w.r.t. a subset of the parameters is its own function: two
-    // subsets of equal size would otherwise produce two inline definitions
-    // with one signature and different bodies.
-    if (pass.DVI.size() != Function->getNumParams())
-      pass.BaseFunctionName += subsetSuffix;
     return pass;
   }
 
@@ -2913,17 +2905,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           }
         };
         planParams(request, /*dropNoAdjoint=*/true);
-        // A user's pullback takes every parameter. Where there is one, plan it,
-        // and reverse mode passes a zero adjoint for what activity analysis
-        // leaves without one: every call then uses the user's derivative. A
-        // pullback whose signature is wrong is then reported against the one
-        // the user has to write.
+        // Prefer a custom pullback with markers for the omitted outputs.
+        // Otherwise try its full signature, passing disposable adjoints for
+        // the missing outputs as before.
         if (droppedNoAdjoint) {
-          DiffRequest full = request;
-          planParams(full, /*dropNoAdjoint=*/false);
-          full.BaseFunctionName = utils::ComputeEffectiveFnName(FD);
+          DiffRequest partial = request;
+          partial.BaseFunctionName = utils::ComputeEffectiveFnName(FD);
           bool declared = false;
-          if (LookupCustomDerivativeDecl(full, &declared) || declared)
+          if (!LookupCustomDerivativeDecl(partial, &declared) && declared)
             planParams(request, /*dropNoAdjoint=*/false);
         }
       }
