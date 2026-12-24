@@ -2382,7 +2382,8 @@ namespace clad {
           break;
         QualType PVDTy = FnTypes[i];
         if (mode == DiffMode::jacobian &&
-            !(utils::isArrayOrPointerType(PVDTy) || PVDTy->isReferenceType()))
+            (!utils::IsDifferentiableType(PVDTy) ||
+             !(utils::isArrayOrPointerType(PVDTy) || PVDTy->isReferenceType())))
           continue;
         // FIXME: Make this system consistent across modes.
         if (returnVoid) {
