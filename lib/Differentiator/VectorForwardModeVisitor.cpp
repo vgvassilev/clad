@@ -555,4 +555,14 @@ VectorForwardModeVisitor::VisitIntegerLiteral(const clang::IntegerLiteral* IL) {
   return StmtDiff(Clone(IL), zero_vec);
 }
 
+StmtDiff VectorForwardModeVisitor::VisitStmt(const clang::Stmt* S) {
+  StmtDiff Result = BaseForwardModeVisitor::VisitStmt(S);
+  if (Result.getStmt_dx()) {
+    Expr* dCount = buildIndVarCountRef();
+    Result.updateStmtDx(BuildCallExprToCladFunction(
+        "zero_vector", {dCount}, {cast<Expr>(S)->getType()}));
+  }
+  return Result;
+}
+
 } // namespace clad
