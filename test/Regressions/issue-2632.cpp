@@ -14,7 +14,7 @@ double emptyBody(double x) {
 }
 
 // CHECK: double emptyBody_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_r = _d_x;
 // CHECK-NEXT:     double r = x;
 // CHECK-NEXT:     int _d_i;
@@ -35,7 +35,7 @@ double nestedEmptyBody(double x) {
 }
 
 // CHECK: double nestedEmptyBody_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_r = _d_x;
 // CHECK-NEXT:     double r = x;
 // CHECK-NEXT:     {

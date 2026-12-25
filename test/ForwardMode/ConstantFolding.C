@@ -33,7 +33,7 @@ double fn_mul_skip_store(double x) {
   return (x + x) * 3.14;
 }
 // CHECK: double fn_mul_skip_store_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return (_d_x + _d_x) * 3.1400000000000001;
 // CHECK-NEXT: }
 
@@ -42,7 +42,7 @@ double fn_div_skip_store(double x) {
   return (x + x) / 3.14;
 }
 // CHECK: double fn_div_skip_store_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return ((_d_x + _d_x) * 3.1400000000000001) / 9.8596000000000004;
 // CHECK-NEXT: }
 
@@ -52,7 +52,7 @@ double fn_keep_value_category(double x) {
   return x * 1.0;
 }
 // CHECK: double fn_keep_value_category_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return _d_x * 1.;
 // CHECK-NEXT: }
 
@@ -63,7 +63,7 @@ double fn_side_effect_tangent(double x) {
   return (y = 0.0) * x;
 }
 // CHECK: double fn_side_effect_tangent_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_y = 0;
 // CHECK-NEXT:     double y = 1;
 // CHECK-NEXT:     double &_t0 = (y = 0.);
@@ -76,8 +76,8 @@ double fn_paren_cond(double x, bool c) {
   return (c ? x : 2.0) * 3.0;
 }
 // CHECK: double fn_paren_cond_darg0(double x, bool c) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     bool _d_c = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     bool _d_c = false;
 // CHECK-NEXT:     return (c ? _d_x : 0.) * 3.;
 // CHECK-NEXT: }
 
@@ -87,7 +87,7 @@ double fn_sizeof_opaque(double x) {
   return x * sizeof(double);
 }
 // CHECK: double fn_sizeof_opaque_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     unsigned {{(int|long)}} _t0 = sizeof(double);
 // CHECK-NEXT:     return _d_x * _t0;
 // CHECK-NEXT: }
@@ -98,7 +98,7 @@ double fn_sizeof_one(double x) {
   return x * sizeof(char);
 }
 // CHECK: double fn_sizeof_one_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     unsigned {{(int|long)}} _t0 = sizeof(char);
 // CHECK-NEXT:     return _d_x * _t0;
 // CHECK-NEXT: }
@@ -108,7 +108,7 @@ double fn_type_trait(double x) {
   return x * __is_trivially_copyable(double);
 }
 // CHECK: double fn_type_trait_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     bool _t0 = __is_trivially_copyable(double);
 // CHECK-NEXT:     return _d_x * _t0;
 // CHECK-NEXT: }
@@ -119,7 +119,7 @@ double fn_keep_literal_spelling(double x) {
   return x *= 2;
 }
 // CHECK: double fn_keep_literal_spelling_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return _d_x = _d_x * 2;
 // CHECK-NEXT: }
 
@@ -129,8 +129,8 @@ double fn_bool_constant(double x, bool b) {
   return ((b = (2 > 1)), x * x);
 }
 // CHECK: double fn_bool_constant_darg0(double x, bool b) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     bool _d_b = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     bool _d_b = false;
 // CHECK-NEXT:     return (((_d_b = false) , (b = true)) , (_d_x * x + x * _d_x));
 // CHECK-NEXT: }
 

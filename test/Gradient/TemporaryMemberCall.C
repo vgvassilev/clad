@@ -25,12 +25,12 @@ double vector_temporary_method(double x) {
 }
 
 // CHECK: void temporary_method_grad(double x, double *_d_x) {
-// CHECK:     get_pullback(&{{.*}}, 1, &{{.*}});
+// CHECK:     get_pullback(&{{.*}}, 1., &{{.*}});
 // CHECK:     make_box_pullback(x, {{.*}}, &{{.*}});
 // CHECK: }
 
 // CHECK: void vector_temporary_method_grad(double x, double *_d_x) {
-// CHECK:     *_d_x += 1;
+// CHECK:     *_d_x += 1.;
 // CHECK: }
 
 int main() {

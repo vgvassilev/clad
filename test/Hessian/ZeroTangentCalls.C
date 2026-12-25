@@ -15,15 +15,15 @@ double sumOfCubes(const double x, const double y) {
 }
 
 // CHECK: double sumOfCubes_darg0(const double x, const double y) {
-// CHECK-NEXT:     const double _d_x = 1;
-// CHECK-NEXT:     const double _d_y = 0;
+// CHECK-NEXT:     const double _d_x = 1.;
+// CHECK-NEXT:     const double _d_y = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(x, _d_x);
 // CHECK-NEXT:     return _t0.pushforward + 0.;
 // CHECK-NEXT: }
 
 // CHECK: double sumOfCubes_darg1(const double x, const double y) {
-// CHECK-NEXT:     const double _d_x = 0;
-// CHECK-NEXT:     const double _d_y = 1;
+// CHECK-NEXT:     const double _d_x = 0.;
+// CHECK-NEXT:     const double _d_y = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(y, _d_y);
 // CHECK-NEXT:     return 0. + _t0.pushforward;
 // CHECK-NEXT: }
@@ -36,15 +36,15 @@ double sumOfCubesNonConst(double x, double y) {
 }
 
 // CHECK: double sumOfCubesNonConst_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(x, _d_x);
 // CHECK-NEXT:     return _t0.pushforward + 0.;
 // CHECK-NEXT: }
 
 // CHECK: double sumOfCubesNonConst_darg1(double x, double y) {
-// CHECK-NEXT:     double _d_x = 0;
-// CHECK-NEXT:     double _d_y = 1;
+// CHECK-NEXT:     double _d_x = 0.;
+// CHECK-NEXT:     double _d_y = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(y, _d_y);
 // CHECK-NEXT:     return 0. + _t0.pushforward;
 // CHECK-NEXT: }
@@ -81,18 +81,18 @@ struct SumOfCubesArr {
 
 // CHECK: void operator_call_darg0_grad(const double x, const double y, SumOfCubes *_d_this, double *_d_x, double *_d_y) const {
 // CHECK-NEXT:     double _d_d_x = 0.;
-// CHECK-NEXT:     const double _d_x0 = 1;
+// CHECK-NEXT:     const double _d_x0 = 1.;
 // CHECK-NEXT:     double _d_d_y = 0.;
-// CHECK-NEXT:     const double _d_y0 = 0;
+// CHECK-NEXT:     const double _d_y0 = 0.;
 // CHECK:          clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(x, _d_x0);
 // CHECK-NOT:      cube_pushforward(y
 
 // CHECK: void operator_call_darg1_grad(const double x, const double y, SumOfCubes *_d_this, double *_d_x, double *_d_y) const {
 // CHECK-NEXT:     double _d_d_x = 0.;
-// CHECK-NEXT:     const double _d_x0 = 0;
+// CHECK-NEXT:     const double _d_x0 = 0.;
 // CHECK-NEXT:     double _d_d_y = 0.;
-// CHECK-NEXT:     const double _d_y0 = 1;
+// CHECK-NEXT:     const double _d_y0 = 1.;
 // CHECK:          clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(y, _d_y0);
 // CHECK-NOT:      cube_pushforward(x

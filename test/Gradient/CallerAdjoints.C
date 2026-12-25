@@ -34,5 +34,5 @@ int main() {
 // CHECK-SAME: double *_d_y)
 // CHECK-LABEL: void loss_grad_1(
 // CHECK-NOT: double _r
-// CHECK: multiply_pullback(x, y, 1,
+// CHECK: multiply_pullback(x, y, 1.,
 // CHECK-SAME: _d_y);

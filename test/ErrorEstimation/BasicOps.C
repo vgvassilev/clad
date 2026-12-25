@@ -25,7 +25,7 @@ float func(float x, float y) {
 //CHECK-NEXT:     y = y + y++ + y;
 //CHECK-NEXT:     float _d_z = 0.F;
 //CHECK-NEXT:     float z = y * x;
-//CHECK-NEXT:     _d_z += 1;
+//CHECK-NEXT:     _d_z += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(_d_z * z * {{.+}});
 //CHECK-NEXT:         *_d_y += _d_z * x;
@@ -71,7 +71,7 @@ float func2(float x, float y) {
 //CHECK-NEXT:     x = x - y - y * y;
 //CHECK-NEXT:     float _d_z = 0.F;
 //CHECK-NEXT:     float z = y / x;
-//CHECK-NEXT:     _d_z += 1;
+//CHECK-NEXT:     _d_z += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(_d_z * z * {{.+}});
 //CHECK-NEXT:         *_d_y += _d_z / x;
@@ -115,7 +115,7 @@ float func3(float x, float y) {
 //CHECK-NEXT:     float _t1 = (y = x + x);
 //CHECK-NEXT:     float _d_t = 0.F;
 //CHECK-NEXT:     float t = x * z * _t1;
-//CHECK-NEXT:     _d_t += 1;
+//CHECK-NEXT:     _d_t += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(_d_t * t * {{.+}});
 //CHECK-NEXT:         _final_error += std::abs(*_d_y * y * {{.+}});
@@ -153,7 +153,7 @@ float func4(float x, float y) { return std::pow(x, y); }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         float _r0 = 0.F;
 //CHECK-NEXT:         float _r1 = 0.F;
-//CHECK-NEXT:         clad::custom_derivatives::std::pow_pullback(x, y, 1, &_r0, &_r1);
+//CHECK-NEXT:         clad::custom_derivatives::std::pow_pullback(x, y, 1.F, &_r0, &_r1);
 //CHECK-NEXT:         *_d_x += _r0;
 //CHECK-NEXT:         *_d_y += _r1;
 //CHECK-NEXT:     }
@@ -176,8 +176,8 @@ float func5(float x, float y) {
 //CHECK-NEXT:     y = std::sin(x);
 //CHECK-NEXT:     _ret_value0 = y * y;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_d_y += 1 * y;
-//CHECK-NEXT:         *_d_y += y * 1;
+//CHECK-NEXT:         *_d_y += 1.F * y;
+//CHECK-NEXT:         *_d_y += y * 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(*_d_y * y * {{.+}});
@@ -219,8 +219,8 @@ float func6(float x, float y) {
 //CHECK-NEXT:     float z = helper(x, y);
 //CHECK-NEXT:     _ret_value0 = z * z;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_z += 1 * z;
-//CHECK-NEXT:         _d_z += z * 1;
+//CHECK-NEXT:         _d_z += 1.F * z;
+//CHECK-NEXT:         _d_z += z * 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         double _r0 = 0.;
@@ -243,8 +243,8 @@ float func7(float x) {
 //CHECK-NEXT:     int _d_z = 0;
 //CHECK-NEXT:     int z = x;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         _d_z += 1;
-//CHECK-NEXT:         _d_z += 1;
+//CHECK-NEXT:         _d_z += 1.F;
+//CHECK-NEXT:         _d_z += 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     *_d_x += _d_z;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
@@ -278,7 +278,7 @@ float func8(float x, float y) {
 //CHECK-NEXT:     float _t1 = x;
 //CHECK-NEXT:     double _t2 = helper2(x);
 //CHECK-NEXT:     z = y + _t2;
-//CHECK-NEXT:     _d_z += 1;
+//CHECK-NEXT:     _d_z += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         z = _t0;
 //CHECK-NEXT:         *_d_y += _d_z;
@@ -314,7 +314,7 @@ float func9(float x, float y) {
 //CHECK-NEXT:     double _t7 = helper2(y);
 //CHECK-NEXT:     double _t3 = _t7;
 //CHECK-NEXT:     z += _t5 * _t3;
-//CHECK-NEXT:     _d_z += 1;
+//CHECK-NEXT:     _d_z += 1.F;
 //CHECK-NEXT:     {
 //CHECK-NEXT:         z = _t2;
 //CHECK-NEXT:         x = _t4;
@@ -350,7 +350,7 @@ double func10(double x, double y) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
-// CHECK-NEXT:         helper_pullback(x, y, 1, &_r0, &_r1, _final_error);
+// CHECK-NEXT:         helper_pullback(x, y, 1., &_r0, &_r1, _final_error);
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:         *_d_y += _r1;
 // CHECK-NEXT:     }

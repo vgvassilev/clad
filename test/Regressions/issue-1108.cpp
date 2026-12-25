@@ -16,9 +16,9 @@ double f(double C, double A) {
 // CHECK: void f_grad(double C, double A, double *_d_C, double *_d_A) {
 // CHECK-NEXT:     double a = std::acos(-C / A);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_C += 2 * 1 * A * C;
-// CHECK-NEXT:         *_d_C += 2 * C * 1 * A;
-// CHECK-NEXT:         *_d_A += 2 * C * C * 1;
+// CHECK-NEXT:         *_d_C += 2 * 1. * A * C;
+// CHECK-NEXT:         *_d_C += 2 * C * 1. * A;
+// CHECK-NEXT:         *_d_A += 2 * C * C * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -42,7 +42,7 @@ double g(double x) {
 // CHECK-NEXT:         unused = std::log(-x);
 // CHECK-NEXT:         s += x * i;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     _d_s += 1.;
 // CHECK-NEXT:     for (_t0 = 3U; _t0; _t0--) {
 // CHECK-NEXT:         --i;
 // CHECK-NEXT:         {
@@ -68,7 +68,7 @@ double h(double x) {
 // CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     double y = 0;
 // CHECK-NEXT:     double unused = set(x * x, y);
-// CHECK-NEXT:     _d_y += 1;
+// CHECK-NEXT:     _d_y += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         set_pullback(x * x, y, 0., &_r0, &_d_y);

@@ -61,7 +61,7 @@ float test_1(float x) {
 }
 
 // CHECK: float test_1_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::overloaded_pushforward(x, _d_x);
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::custom_fn_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + _t1.pushforward;
@@ -72,7 +72,7 @@ float test_2(float x) {
 }
 
 // CHECK: float test_2_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::overloaded_pushforward(x, _d_x);
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::custom_fn_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + _t1.pushforward;
@@ -83,7 +83,7 @@ float test_4(float x) {
 }
 
 // CHECK: float test_4_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: return 0.F;
 // CHECK-NEXT: }
 
@@ -102,8 +102,8 @@ double fn1(double i, double j) {
 }
 
 // CHECK: double fn1_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = sum_of_squares_pushforward(i, j, _d_i, _d_j);
 // CHECK-NEXT:     double _d_res = _t0.pushforward;
 // CHECK-NEXT:     double res = _t0.value;
@@ -138,8 +138,8 @@ double fn2(double i, double j) {
 }
 
 // CHECK: double fn2_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = fn1_pushforward(i, j, _d_i, _d_j);
 // CHECK-NEXT:     double _d_res = _t0.pushforward;
 // CHECK-NEXT:     double res = _t0.value;
@@ -165,8 +165,8 @@ double fn3(double i, double j) {
 }
 
 // CHECK: double fn3_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     square_inplace_pushforward(i, _d_i);
 // CHECK-NEXT:     double _d_res = _d_i;
 // CHECK-NEXT:     double res = i;
@@ -184,8 +184,8 @@ double fn4(double i, double j) {
 }
 
 // CHECK: double fn4_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = nonRealParamFn(0, 0);
 // CHECK-NEXT:     _d_res += _d_i;
@@ -209,8 +209,8 @@ double fn5(double i, double j) {
 // CHECK-NEXT: }
 
 // CHECK: double fn5_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     if (i < 2) {
 // CHECK-NEXT:         return _d_j;
 // CHECK-NEXT:     }
@@ -232,9 +232,9 @@ double fn6(double i, double j, double k) {
 // CHECK-NEXT: }
 
 // CHECK: double fn6_darg0(double i, double j, double k) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     double _d_k = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
+// CHECK-NEXT:     double _d_k = 0.;
 // CHECK-NEXT:     if (i < 0.5)
 // CHECK-NEXT:         return 0;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = fn6_pushforward(i - 1, j - 1, k - 1, _d_i - 0, _d_j - 0, _d_k - 0);
@@ -254,8 +254,8 @@ double fn7(double i, double j) {
 }
 
 // CHECK: double fn7_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = helperFn_pushforward(7 * i, 9 * j, 7 * _d_i, 9 * _d_j);
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t1 = helperFn_pushforward(static_cast<double &&>(_t0.value), i + j, static_cast<double &&>(_t0.pushforward), _d_i + _d_j);
 // CHECK-NEXT:     return _t1.pushforward;
@@ -315,8 +315,8 @@ double fn8(double i, double j) {
 }
 
 // CHECK: double fn8_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double _d_arr[5] = {};
 // CHECK-NEXT:     double arr[5] = {};
 // CHECK-NEXT:     modifyArr_pushforward(arr, 5, i * j, _d_arr, 0, _d_i * j + i * _d_j);
@@ -338,8 +338,8 @@ double fn9 (double i, double j) {
 }
 
 // CHECK: double fn9_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     const int _d_k = 0;
 // CHECK-NEXT:     const int k = 1;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = g_pushforward(i, _d_i);
@@ -355,7 +355,7 @@ double fn10(double x) {
 }
 
 // CHECK: double fn10_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   std::mt19937 _d_gen64;
 // CHECK-NEXT:   std::mt19937 gen64;
 // CHECK-NEXT:   std::uniform_real_distribution<{{(double)?}}> _d_distribution{0., 0.};

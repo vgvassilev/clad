@@ -28,13 +28,13 @@ int main () {
 
   clad::differentiate(simple_return<float>, 0);
   // CHECK: float simple_return_darg0(float x) {
-  // CHECK-NEXT: float _d_x = 1;
+  // CHECK-NEXT: float _d_x = 1.F;
   // CHECK-NEXT: return _d_x;
   // CHECK-NEXT: }
 
   clad::differentiate(simple_return<double>, 0);
   // CHECK: double simple_return_darg0(double x) {
-  // CHECK-NEXT: double _d_x = 1;
+  // CHECK-NEXT: double _d_x = 1.;
   // CHECK-NEXT: return _d_x;
   // CHECK-NEXT: }
 
@@ -46,13 +46,13 @@ int main () {
 
   clad::differentiate(addition<float>, 0);
   // CHECK: float addition_darg0(float x) {
-  // CHECK-NEXT: float _d_x = 1;
+  // CHECK-NEXT: float _d_x = 1.F;
   // CHECK-NEXT: return _d_x + _d_x;
   // CHECK-NEXT: }
 
   clad::differentiate(addition<double>, 0);
   // CHECK: double addition_darg0(double x) {
-  // CHECK-NEXT: double _d_x = 1;
+  // CHECK-NEXT: double _d_x = 1.;
   // CHECK-NEXT: return _d_x + _d_x;
   // CHECK-NEXT: }
 
@@ -64,13 +64,13 @@ int main () {
 
   clad::differentiate(multiplication<float>, 0);
   // CHECK: float multiplication_darg0(float x) {
-  // CHECK-NEXT: float _d_x = 1;
+  // CHECK-NEXT: float _d_x = 1.F;
   // CHECK-NEXT: return _d_x * x + x * _d_x;
   // CHECK-NEXT: }
 
   clad::differentiate(multiplication<double>, 0);
   // CHECK: double multiplication_darg0(double x) {
-  // CHECK: double _d_x = 1;
+  // CHECK: double _d_x = 1.;
   // CHECK-NEXT: return _d_x * x + x * _d_x;
   // CHECK-NEXT: }
 

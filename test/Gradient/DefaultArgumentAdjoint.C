@@ -54,10 +54,10 @@ double use_global_default(double value) {
 
 // CHECK-LABEL: void use_default_factor_grad(double value, double *_d_value) {
 // CHECK: OptionalFactor _r1 = {clad::zero_like(defaultFactor), 0};
-// CHECK: clad::custom_derivatives::configured_scale_pullback(value, {defaultFactor, 0}, 1, &_r0, &_r1);
+// CHECK: clad::custom_derivatives::configured_scale_pullback(value, {defaultFactor, 0}, 1., &_r0, &_r1);
 // CHECK: *_d_value += _r0;
 // CHECK-LABEL: void use_global_default_grad(double value, double *_d_value) {
-// CHECK: scale_with_global_default_pullback(value, global_default, 1, &_r0, &_r1);
+// CHECK: scale_with_global_default_pullback(value, global_default, 1., &_r0, &_r1);
 // CHECK: *_d_value += _r0;
 // CHECK: _d_global_default += _r1;
 // CHECK: *_d_value += _d_global_default;
@@ -205,7 +205,7 @@ double f2(double x) {
 }
 
 // CHECK-LABEL: void f2_grad(double x, double *_d_x) {
-// CHECK: _d_global_default += 1;
+// CHECK: _d_global_default += 1.;
 // CHECK: effects::f1_pullback
 // CHECK: _d_global_default += _r_d0 * 2;
 // CHECK: *_d_x += _d_global_default;

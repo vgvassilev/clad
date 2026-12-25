@@ -37,7 +37,7 @@ double through_box(double x) {
 }
 
 // CHECK: double product_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double &_t0 = gp->v;
 // CHECK-NEXT:     return _t0 * _d_x;
 // CHECK-NEXT: }

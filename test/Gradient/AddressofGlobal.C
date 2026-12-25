@@ -19,7 +19,7 @@ double viaAddressofOfConst(double x) {
 
 // CHECK: void viaAddressofOfConst_grad(double x, double *_d_x) {
 // CHECK-NEXT:     const double *s = std::addressof(addressofScale);
-// CHECK-NEXT:     *_d_x += *s * 1;
+// CHECK-NEXT:     *_d_x += *s * 1.;
 // CHECK-NEXT: }
 
 int main() {

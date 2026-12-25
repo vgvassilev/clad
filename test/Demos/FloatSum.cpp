@@ -16,7 +16,7 @@
 // CHECK:        clad::push(_t1, sum);
 // CHECK:        sum = sum + x;
 // CHECK:    }
-// CHECK:    _d_sum += 1;
+// CHECK:    _d_sum += 1.F;
 // CHECK:    for (_t0 = n > 0 ? (unsigned {{int|long|long long}})n : 0{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK:        i--;
 // CHECK:        {

@@ -239,7 +239,7 @@ namespace clad {
                                           uint64_t val) {
     // SourceLocation noLoc;
     Expr* Result = 0;
-    QT = QT.getCanonicalType();
+    QT = QT.getCanonicalType().getUnqualifiedType();
     if (QT->isEnumeralType()) {
       llvm::APInt APVal(C.getIntWidth(QT), val,
                         QT->isSignedIntegerOrEnumerationType());

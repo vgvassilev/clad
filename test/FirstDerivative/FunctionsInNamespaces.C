@@ -99,8 +99,8 @@ double fn1(double i, double j) {
 }
 
 // CHECK: double fn1_darg1(double i, double j) {
-// CHECK-NEXT:     double _d_i = 0;
-// CHECK-NEXT:     double _d_j = 1;
+// CHECK-NEXT:     double _d_i = 0.;
+// CHECK-NEXT:     double _d_j = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = A::B::C::someFn_pushforward(i, j, _d_i, _d_j);
 // CHECK-NEXT:     return _d_i + _d_j;
 // CHECK-NEXT: }

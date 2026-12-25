@@ -96,8 +96,8 @@ float IntegerLiteralToFloatLiteral(float x, float y) {
   return x * x - y;
 }
 // CHECK: float IntegerLiteralToFloatLiteral_darg0(float x, float y) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: return _d_x * x + x * _d_x - _d_y;
 // CHECK-NEXT: }
 

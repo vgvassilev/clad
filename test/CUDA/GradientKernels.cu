@@ -515,7 +515,7 @@ double fn_memory(double *out, double *in) {
 //CHECK-NEXT:        _t1[i] = res;
 //CHECK-NEXT:        res += out_host[i];
 //CHECK-NEXT:    }
-//CHECK-NEXT:    _d_res += 1;
+//CHECK-NEXT:    _d_res += 1.;
 //CHECK-NEXT:    for (_t0 = 10U; _t0; _t0--) {
 //CHECK-NEXT:        --i;
 //CHECK-NEXT:        {

@@ -222,7 +222,7 @@ double fallback_parameter_loss(FallbackMemoryValue values, double input) {
 // CHECK-NEXT:     for (i = 0; i < 2; ++i) {
 // CHECK-NEXT:         result += make_fallback_memory_value(input).value;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_result += 1;
+// CHECK-NEXT:     _d_result += 1.;
 // CHECK-NEXT:     for (_t0 = 2{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         FallbackMemoryValue _r0 = {0., nullptr};
 // CHECK-NEXT:         _r0.value += _d_result;
@@ -269,7 +269,7 @@ double fallback_parameter_loss(FallbackMemoryValue values, double input) {
 // CHECK: void fallback_operator_loss_grad(double input, double *_d_input) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         FallbackMemoryValue _r0 = {0., nullptr};
-// CHECK-NEXT:         _r0.value += 1;
+// CHECK-NEXT:         _r0.value += 1.;
 // CHECK-NEXT:         FallbackMemoryValue _r1 = {0., nullptr};
 // CHECK-NEXT:         double _r2 = 0.;
 // CHECK-NEXT:         clad::custom_derivatives::operator_plus_pullback(FallbackMemoryValue({input, nullptr}), input, _r0, &_r1, &_r2);

@@ -13,7 +13,7 @@ double f1(double x){
 }
 
 // CHECK: double f1_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double b = 1;
 // CHECK-NEXT:    return _d_x;
 // CHECK-NEXT:}
@@ -25,7 +25,7 @@ double f2(double x){
 }
 
 // CHECK: double f2_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double a = 0;
 // CHECK-NEXT:    a = 1;
 // CHECK-NEXT:    return _d_x;
@@ -43,7 +43,7 @@ double f3(double x){
 }
 
 // CHECK: double f3_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_x1 = 0, _d_x2 = 0, _d_x3 = 0, _d_x4 = 0, _d_x5 = 0;
 // CHECK-NEXT:     double x1 = 0, x2 = 1, x3 = 1, x4 = 1, x5 = 1;
 // CHECK-NEXT:     while (x5)
@@ -68,7 +68,7 @@ double f4(double x){
 }
 
 // CHECK: double f4_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_a = 0;
 // CHECK-NEXT:     double a = 0;
 // CHECK-NEXT:     if (0) {
@@ -95,7 +95,7 @@ double f5(double x){
 // CHECK-NEXT:     return {c, _d_c};
 // CHECK-NEXT: }
 // CHECK-NEXT: double f5_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = f5_1_pushforward(x, _d_x);
 // CHECK-NEXT:     double _d_a = _t0.pushforward;
 // CHECK-NEXT:     double a = _t0.value;
@@ -110,7 +110,7 @@ double f6(double x){
 }
 
 // CHECK: double f6_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double _d_j = 0;
 // CHECK-NEXT:    double j = 0;
 // CHECK-NEXT:    for (int i = 0; i < 5; i++) {

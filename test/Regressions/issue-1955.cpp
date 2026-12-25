@@ -63,7 +63,7 @@ double ref_to_literal(double* params) {
 // CHECK-NEXT: double _d_r = {};
 // CHECK-NEXT: const double &r = 5.;
 // CHECK-NEXT: {
-// CHECK-NEXT: _d_params[0] += 1 * r;
+// CHECK-NEXT: _d_params[0] += 1. * r;
 
 // Outside the hessian there is no tangent to inherit: the alias gets none,
 // and uses of it derive to a plain 0.

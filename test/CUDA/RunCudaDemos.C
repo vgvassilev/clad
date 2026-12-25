@@ -28,8 +28,8 @@
 // CHECK_LINEAR_REGRESSION-NEXT:     double _d_error = 0.;
 // CHECK_LINEAR_REGRESSION-NEXT:     double error = y_pred - y_true;
 // CHECK_LINEAR_REGRESSION-NEXT:     {
-// CHECK_LINEAR_REGRESSION-NEXT:         _d_error += 1 * error;
-// CHECK_LINEAR_REGRESSION-NEXT:         _d_error += error * 1;
+// CHECK_LINEAR_REGRESSION-NEXT:         _d_error += 1. * error;
+// CHECK_LINEAR_REGRESSION-NEXT:         _d_error += error * 1.;
 // CHECK_LINEAR_REGRESSION-NEXT:     }
 // CHECK_LINEAR_REGRESSION-NEXT:     {
 // CHECK_LINEAR_REGRESSION-NEXT:         _d_y_pred += _d_error;
