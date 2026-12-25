@@ -5183,6 +5183,33 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // double _d_y = _d_x; double y = x;
     for (auto* D : DS->decls()) {
       if (auto* VD = dyn_cast<VarDecl>(D)) {
+        // Promotion turns the initialization into an assignment. A local of a
+        // class that has none stays in its scope, without an adjoint: nothing
+        // names it, so neither sweep reads it. Its constructor and destructor
+        // must not write either, since the reverse sweep would not undo that.
+        const auto* RD = VD->getType()->getAsCXXRecordDecl();
+        if (promoteToFnScope && RD && VD->hasInit() &&
+            !utils::isAssignable(m_Sema, VD->getType().getUnqualifiedType())) {
+          if (VD->isReferenced())
+            diag(DiagnosticsEngine::Error, VD->getLocation(),
+                 "cannot differentiate local variable '%0' of type %1: "
+                 "reverse-mode promotion requires an unavailable "
+                 "assignment operator")
+                << VD->getName() << VD->getType();
+          else if (!RD->hasTrivialDestructor() ||
+                   VD->getInit()->HasSideEffects(m_Context))
+            diag(DiagnosticsEngine::Error, VD->getLocation(),
+                 "cannot differentiate local variable '%0' of type %1: its "
+                 "constructor or destructor may write to something the reverse "
+                 "sweep does not undo")
+                << VD->getName() << VD->getType();
+          VarDecl* Local =
+              BuildVarDecl(CloneType(VD->getType()), VD->getNameAsString(),
+                           Clone(VD->getInit()), VD->isDirectInit());
+          m_DeclReplacements[VD] = Local;
+          inits.push_back(BuildDeclStmt(Local));
+          continue;
+        }
         DeclDiff<VarDecl> VDDiff;
 
         VDDiff = DifferentiateVarDecl(VD);

@@ -691,6 +691,9 @@ clang::Sema::SemaDiagnosticBuilder diag(
     bool isMemoryType(clang::QualType T);
     /// Whether `T{}` compiles, as Sema decides it.
     bool isValueInitializable(clang::Sema& S, clang::QualType T);
+    /// Whether an lvalue of type \p T can be assigned a value of \p T, as
+    /// `__is_assignable(T&, T)` answers.
+    bool isAssignable(clang::Sema& S, clang::QualType T);
     /// Returns true if a function returning T must return its adjoint too.
     bool returnsAdjoint(clang::QualType T);
 
