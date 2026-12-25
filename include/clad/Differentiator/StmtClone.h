@@ -42,6 +42,11 @@ namespace utils {
     // VisitPseudoObjectExpr.
     llvm::DenseMap<clang::OpaqueValueExpr*, clang::OpaqueValueExpr*>*
         m_OVESubst = nullptr;
+    // Maps each VarDecl cloned within the outermost Clone() call to its
+    // clone so DeclRefExprs inside the cloned subtree reference the cloned
+    // declaration rather than the original (null outside a Clone() call).
+    llvm::DenseMap<const clang::VarDecl*, clang::VarDecl*>* m_DeclSubst =
+        nullptr;
 
     clang::Decl* CloneDecl(clang::Decl* Node);
     clang::VarDecl* CloneDeclOrNull(clang::VarDecl* Node);
@@ -152,7 +157,12 @@ namespace utils {
     if (!S)
       return 0;
 
+    llvm::DenseMap<const clang::VarDecl*, clang::VarDecl*> LocalDeclSubst;
+    if (!m_DeclSubst)
+      m_DeclSubst = &LocalDeclSubst;
     clang::Stmt* clonedStmt = Visit(const_cast<StmtTy*>(S));
+    if (m_DeclSubst == &LocalDeclSubst)
+      m_DeclSubst = nullptr;
     return static_cast<StmtTy*>(clonedStmt);
   }
 } // namespace utils
