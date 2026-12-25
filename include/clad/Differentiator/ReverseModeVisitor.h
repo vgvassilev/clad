@@ -971,6 +971,8 @@ namespace clad {
     void BuildParams(llvm::SmallVectorImpl<clang::ParmVarDecl*>& params,
                      const clang::LambdaExpr* LE = nullptr);
 
+    clang::Expr* castAwayAdjointConst(clang::Expr* Adjoint,
+                                      clang::QualType ParamTy);
     void MarkDeclThreadPrivate(clang::VarDecl* decl);
 
     /// Stores data required for differentiating a switch statement.

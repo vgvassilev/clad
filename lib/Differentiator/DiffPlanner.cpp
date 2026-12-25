@@ -3284,6 +3284,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           (!hasCustomPullback &&
            (utils::returnsAdjoint(returnType) || shouldUseRestoreTracker ||
             utils::allocatesIntoRecordParam(request.Function)))) {
+        if (!hasCustomReverseForw && nonDiff && request->isDefined())
+          noteElementAccesses(forwPassRequest);
+        else
+          forwPassRequest.ElementAccesses = request.ElementAccesses;
         m_DiffRequestGraph.addNode(forwPassRequest, /*isSource=*/true);
       }
       if (!nonDiff && Saved.get() && request.PullbackStateParam.isNull() &&

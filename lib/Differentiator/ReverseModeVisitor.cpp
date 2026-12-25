@@ -2675,8 +2675,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   /// \p Adjoint, cast to \p ParamTy where it differs from it only in being
   /// const: a pointer to a const object passed for a pointer to it, or a const
   /// object for a reference to it.
-  static Expr* castAwayAdjointConst(Sema& S, Expr* Adjoint, QualType ParamTy) {
-    ASTContext& C = S.getASTContext();
+  Expr* ReverseModeVisitor::castAwayAdjointConst(Expr* Adjoint,
+                                                   QualType ParamTy) {
+    Sema& S = m_Sema;
+    ASTContext& C = m_Context;
     QualType ArgTy = Adjoint->getType();
     QualType Want;
     QualType Have;
@@ -3723,7 +3725,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                            calleeFnForwPassFD->getNumParams());
            I < E; ++I)
         forwCallArgs[I] = castAwayAdjointConst(
-            m_Sema, forwCallArgs[I],
+            forwCallArgs[I],
             calleeFnForwPassFD->getParamDecl(I)->getType());
       // Pass the same _state carrier the pullback receives, so the reverse_forw
       // fills it in the forward sweep. It precedes any restore_tracker, which
