@@ -189,6 +189,9 @@ bool VariedAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
   if (BinOp->isAssignmentOp()) {
     m_Varied = false;
     TraverseStmt(R);
+    // `a *= b` reads a as well: what a carried stays in it.
+    if (opCode != BO_Assign)
+      TraverseStmt(L);
     m_Marking = true;
     TraverseStmt(L);
     m_Marking = false;

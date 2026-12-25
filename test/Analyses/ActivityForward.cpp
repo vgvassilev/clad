@@ -41,6 +41,25 @@ double through_local(double x, double y) {
 // CHECK-NEXT:     return _t0.pushforward;
 // CHECK-NEXT: }
 
+// A compound assignment reads what it writes: t stays varied although y, all
+// that is on the right, is not.
+double compound_assign(double x, double y) {
+  double t = x;
+  t *= y;
+  return h(t);
+}
+
+// CHECK: double compound_assign_darg0(double x, double y) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_t = _d_x;
+// CHECK-NEXT:     double t = x;
+// CHECK-NEXT:     _d_t = _d_t * y + t * _d_y;
+// CHECK-NEXT:     t *= y;
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = h_pushforward(t, _d_t);
+// CHECK-NEXT:     return _t0.pushforward;
+// CHECK-NEXT: }
+
 // The analysis passes over a loop body more than once, and the first pass
 // reaches the call before `t = x` makes t varied. The verdict has to be the
 // one of the last pass, or the derivative loses the term.
@@ -168,6 +187,9 @@ int main() {
 
   auto d1 = clad::differentiate(through_local, "y");
   printf("%.2f\n", d1.execute(3, 4)); // CHECK-EXEC: 14.00
+
+  auto dCompound = clad::differentiate(compound_assign, "x");
+  printf("%.2f\n", dCompound.execute(3, 4)); // CHECK-EXEC: 96.00
 
   auto d2 = clad::differentiate(varied_late_in_loop, "x");
   printf("%.2f\n", d2.execute(3, 4)); // CHECK-EXEC: 6.00
