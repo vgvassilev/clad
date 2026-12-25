@@ -400,6 +400,23 @@ double intCastReturned(double x, double y) { return truncated(x) * y; }
     printf("Result is = {%.2f, %.2f}\n", result[0], result[1]);                \
   }
 
+void earlyReturnHelper(double& r, double x) {
+  r = x * x;
+  if (x > 0)
+    return;
+  r = 100 * x;
+}
+
+// CHECK: void earlyReturnHelper_
+// CHECK:     if (x > 0)
+// CHECK-NEXT:         return;
+
+double earlyReturnVoid(double x, double y) {
+  double r = 0;
+  earlyReturnHelper(r, x);
+  return r * y;
+}
+
 int main() {
   double result[3];
 
@@ -489,4 +506,8 @@ int main() {
   TEST(intCastReturned, 1, 2); // CHECK-EXEC: Result is = {0.00, 1.00}
   // 2 x y: {2 y, 2 x}.
   TEST(voidReturned, 1, 2); // CHECK-EXEC: Result is = {4.00, 2.00}
+  auto d_early = clad::differentiate<clad::opts::vector_mode>(earlyReturnVoid);
+  double dx_e = 0, dy_e = 0;
+  d_early.execute(2, 3, &dx_e, &dy_e);
+  printf("Result is = {%.2f, %.2f}\n", dx_e, dy_e); // CHECK-EXEC: Result is = {12.00, 4.00}
 }
