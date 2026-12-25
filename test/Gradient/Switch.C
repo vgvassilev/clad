@@ -294,8 +294,13 @@ double fn3(double i, double j) {
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
 // CHECK-NEXT:     _d_res += 1;
-// CHECK-NEXT:     while (_t0)
+// CHECK-NEXT:     while (true)
 // CHECK-NEXT:         {
+// CHECK-NEXT:             {
+// CHECK-NEXT:                 counter++;
+// CHECK-NEXT:                 if (!_t0)
+// CHECK-NEXT:                     break;
+// CHECK-NEXT:             }
 // CHECK-NEXT:             {
 // CHECK-NEXT:                 {
 // CHECK-NEXT:                     switch (clad::back(_cond0)) {
@@ -406,8 +411,13 @@ double fn4(double i, double j) {
 // CHECK-NEXT:         switch (1) {
 // CHECK-NEXT:           case 1:
 // CHECK-NEXT:             ;
-// CHECK-NEXT:             while (_t1)
+// CHECK-NEXT:             while (true)
 // CHECK-NEXT:                 {
+// CHECK-NEXT:                     {
+// CHECK-NEXT:                         counter++;
+// CHECK-NEXT:                         if (!_t1)
+// CHECK-NEXT:                             break;
+// CHECK-NEXT:                     }
 // CHECK-NEXT:                     {
 // CHECK-NEXT:                         {
 // CHECK-NEXT:                             res = clad::pop(_t2);

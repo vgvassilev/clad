@@ -555,6 +555,16 @@ namespace clad {
     StmtDiff VisitFloatingLiteral(const clang::FloatingLiteral* FL);
     StmtDiff VisitCXXForRangeStmt(const clang::CXXForRangeStmt* FRS);
     StmtDiff VisitForStmt(const clang::ForStmt* FS);
+    /// Declares the flag that is false while a loop with \p body has been left
+    /// by a return, and makes it the current break flag. Returns null when no
+    /// return can leave the loop.
+    clang::VarDecl* BuildLoopCompletedFlag(const clang::Stmt* body);
+    clang::Expr* BuildLoopCompleted(clang::VarDecl* completed, bool value);
+    /// Moves the statements that differentiating a loop's condition produced
+    /// into \p bodyDiff, ahead of the body, each followed by the test that ends
+    /// its loop. A condition moved into the body is set to null.
+    void LowerLoopCondition(StmtDiff condDiff, clang::Expr*& forwardCond,
+                            clang::Expr*& counterCondition, StmtDiff& bodyDiff);
     StmtDiff VisitIfStmt(const clang::IfStmt* If);
     StmtDiff VisitImplicitCastExpr(const clang::ImplicitCastExpr* ICE);
     StmtDiff VisitGNUNullExpr(const clang::GNUNullExpr* E);
