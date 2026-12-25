@@ -52,8 +52,12 @@ const Stmt* findPrimalSharedNode(const Stmt* Derivative, const Stmt* Primal) {
   Work.push_back(Derivative);
   while (!Work.empty()) {
     const Stmt* Cur = Work.pop_back_val();
+    // A lambda passed on as it is keeps its closure type, which the callee may
+    // be instantiated on, and the body belongs to that type.
+    const auto* LE = dyn_cast<LambdaExpr>(Cur);
     for (const Stmt* Ch : Cur->children())
-      if (Ch && Seen.insert(Ch).second) {
+      if (Ch && !(LE && Ch == LE->getBody() && PrimalNodes.count(Ch)) &&
+          Seen.insert(Ch).second) {
         if (PrimalNodes.count(Ch))
           return Ch;
         Work.push_back(Ch);
@@ -73,16 +77,33 @@ const ValueDecl* findOriginalRef(const Stmt* Derivative,
   struct Finder : RecursiveASTVisitor<Finder> {
     const FunctionDecl* Original;
     const ValueDecl* Stray = nullptr;
+    llvm::DenseSet<const ValueDecl*> Captured;
     bool shouldVisitImplicitCode() const { return true; }
+    // In the body of a lambda, a captured variable is the closure's own field;
+    // the variable bound to it is the one the capture's initializer names.
+    bool TraverseLambdaExpr(LambdaExpr* LE) {
+      for (Expr* Init : LE->capture_inits())
+        if (!TraverseStmt(Init))
+          return false;
+      llvm::DenseSet<const ValueDecl*> Outer = Captured;
+      for (const LambdaCapture& Cap : LE->captures())
+        if (Cap.capturesVariable())
+          Captured.insert(Cap.getCapturedVar());
+      bool Continue = TraverseStmt(LE->getBody());
+      Captured = std::move(Outer);
+      return Continue;
+    }
     bool VisitDeclRefExpr(DeclRefExpr* DRE) {
       const ValueDecl* D = DRE->getDecl();
+      if (Captured.count(D) || DRE->isNonOdrUse() != NOUR_None)
+        return true;
       // Flag only params/locals declared DIRECTLY in Original -- those are what
       // BuildParams/VisitDeclStmt clone and must remap. A nested lambda's own
       // parameter (context is the lambda's CXXMethod, not Original) is
       // referenced by design when the lambda is preserved, not a forgotten
       // clone, so exact-context match excludes it.
       const auto* DC = dyn_cast<FunctionDecl>(D->getDeclContext());
-      if (isa<VarDecl>(D) && DC &&
+      if (isa<VarDecl, BindingDecl>(D) && DC &&
           DC->getCanonicalDecl() == Original->getCanonicalDecl()) {
         Stray = D;
         return false; // stop at the first offender
@@ -111,13 +132,21 @@ static const ValueDecl* walkStmt(const Stmt* S,
     const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
     // Only block-scope locals can be used before their declaration. Parameters
     // and globals are live for the whole body.
-    if (VD && VD->isLocalVarDecl() && !Declared.count(VD))
+    if (VD && VD->isLocalVarDecl() && !Declared.count(VD) &&
+        DRE->isNonOdrUse() == NOUR_None)
       return VD;
     return nullptr;
   }
 
   if (const auto* LE = dyn_cast<LambdaExpr>(S)) {
+    for (const Expr* Init : LE->capture_inits())
+      if (const ValueDecl* Bad = walkStmt(Init, Declared))
+        return Bad;
     llvm::DenseSet<const VarDecl*> Inner = Declared;
+    for (const LambdaCapture& Cap : LE->captures())
+      if (Cap.capturesVariable())
+        if (const auto* VD = dyn_cast<VarDecl>(Cap.getCapturedVar()))
+          Inner.insert(VD);
     if (const CXXMethodDecl* Call = LE->getCallOperator())
       for (const ParmVarDecl* P : Call->parameters())
         Inner.insert(P);
