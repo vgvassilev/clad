@@ -351,6 +351,15 @@ namespace clad {
       return true;
     }
 
+    /// A cloned lambda keeps the closure type, whose body belongs to the
+    /// original function: only the initializers of the captures are the
+    /// clone's own. The default traversal skips those of implicit captures.
+    bool TraverseLambdaExpr(LambdaExpr* LE) {
+      for (Expr* Init : LE->capture_inits())
+        TraverseStmt(Init);
+      return VisitStmt(LE);
+    }
+
     /// Updates the size expression of a variable-length array type and the
     /// expression of a decltype.
     void updateType(QualType QT) {
