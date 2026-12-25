@@ -21,7 +21,7 @@ double f(double x) {
 // CHECK-NEXT:     double _d_x = 1;
 // CHECK-NEXT:     S _d_a{_d_x}, _d_b{0.};
 // CHECK-NEXT:     S a{x}, b{1.};
-// CHECK-NEXT:     bool _t0 = (a < b);
+// CHECK-NEXT:     bool _t0 = a < b;
 // CHECK-NEXT:     return _t0 ? _d_x : _d_x * 2;
 // CHECK-NEXT: }
 

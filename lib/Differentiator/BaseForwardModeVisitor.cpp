@@ -614,7 +614,16 @@ StmtDiff BaseForwardModeVisitor::VisitIfStmt(const IfStmt* If) {
 
 StmtDiff BaseForwardModeVisitor::VisitConditionalOperator(
     const ConditionalOperator* CO) {
-  Expr* cond = Clone(CO->getCond());
+  Expr* cond = nullptr;
+  if (CO->getCond()->HasSideEffects(m_Context)) {
+    StmtDiff condDiff = Visit(CO->getCond());
+    cond = condDiff.getExpr();
+    if (Expr* condDx = condDiff.getExpr_dx())
+      if (!isUnusedResult(condDx))
+        cond = BuildOp(BO_Comma, BuildParens(condDx), BuildParens(cond));
+  } else {
+    cond = Clone(CO->getCond());
+  }
   // Each arm may need statements before its value, e.g. the call to the
   // pushforward of a callee. Those must run only when their arm is taken:
   // run unconditionally, a recursive call in the untaken arm never stops.
