@@ -31,7 +31,8 @@ DerivativeAndOverload ReverseModeForwPassVisitor::Derive() {
   const FunctionDecl* FD = m_DiffReq.Function;
 
   assert(m_DiffReq.Mode == DiffMode::reverse_mode_forward_pass);
-  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative());
+  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative() ||
+                                             m_DiffReq.isFriend());
 
   assert(m_DiffReq.Function && "Must not be null.");
 

@@ -77,7 +77,8 @@ DerivativeAndOverload BaseForwardModeVisitor::Derive() {
 
   llvm::SaveAndRestore<bool> saveInFlight(m_DerivativeInFlight,
                                           /*NewValue=*/true);
-  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative());
+  AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative() ||
+                                             m_DiffReq.isFriend());
 
   if (m_DiffReq.Mode == DiffMode::forward) {
     DiffInputVarsInfo DVI = m_DiffReq.DVI;

@@ -23,6 +23,7 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
@@ -31,6 +32,7 @@
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/AST/Redeclarable.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/Type.h"
@@ -1694,6 +1696,20 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     // declaration with this name there was written by the user.
     ASTContext& C = MD->getASTContext();
     return RD->lookup(&C.Idents.get(ComputeDerivativeName())).empty();
+  }
+
+  bool DiffRequest::isFriend() const {
+    const auto* M = Function;
+    if (!M)
+      return false;
+    // checks if any declaration of original function is a friend
+    // allows for body declarations for friend members
+    for (const auto* i : M->redecls()) {
+      Decl::FriendObjectKind flag = i->getFriendObjectKind();
+      if (flag != Decl::FOK_None)
+        return true;
+    }
+    return false;
   }
 
   bool DiffRequest::takesSelf() const {
