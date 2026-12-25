@@ -355,7 +355,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     assert(m_DiffReq.Function && "Must not be null.");
     PrettyStackTraceDerivative CrashInfo(m_DiffReq, m_Blocks, m_Sema,
                                          &m_CurVisitedStmt);
-    AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative());
+    AccessChecksOff NoAccessChecks(m_Sema, m_DiffReq.isFreeMemberDerivative() ||
+                                               m_DiffReq.isFriend());
 
     if (m_ExternalSource)
       m_ExternalSource->ActOnStartOfDerive();

@@ -718,6 +718,10 @@ public:
   /// derivatives clad calls from other derivatives, unless the class itself
   /// declares the derivative: then the derivative defines that member.
   bool isFreeMemberDerivative() const;
+  /// Works alongside isFreeMemberDerivative(); used to check
+  /// if function is a friend to allow for non erroneous
+  /// private member accesses from classes
+  bool isFriend() const;
   /// Whether the free derivative takes the object as its first parameter,
   /// `self`. True for member functions; false for constructors, whose
   /// derivative creates the object.

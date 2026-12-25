@@ -285,9 +285,10 @@ namespace clad {
     // expression to be of object type in the reverse mode as well.
     clang::Expr* m_ThisExprDerivative = nullptr;
 
-    /// Turns off access checks while a free derivative of a member is built.
-    /// It reads the private members of the object, as the member function it
-    /// differentiates does. Clang does the same when it parses an explicit
+    /// Turns off access checks while a free derivative of a member or
+    /// a friend is built. It reads the private members of the object,
+    /// as the member function or friend it differentiates does.
+    /// Clang does the same when it parses an explicit
     /// instantiation (Parser::SuppressAccessChecks, [temp.spec.general]).
     class AccessChecksOff {
       clang::Sema& m_S;
