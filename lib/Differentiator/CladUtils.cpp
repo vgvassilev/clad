@@ -728,7 +728,7 @@ namespace clad {
       id.setIdentifier(GetIdentifierInfo(semaRef, memberName), noLoc);
       CXXScopeSpec SS;
       bool isArrow = base->getType()->isPointerType();
-      base = ParenthesizeMemberBase(semaRef, base);
+      base = ParenthesizePostfixBase(semaRef, base);
       auto ME =
           semaRef
               .ActOnMemberAccessExpr(S, base, noLoc,
@@ -748,7 +748,7 @@ namespace clad {
       return semaRef.ActOnParenExpr(noLoc, noLoc, E).getAs<ParenExpr>();
     }
 
-    Expr* ParenthesizeMemberBase(Sema& semaRef, Expr* base) {
+    Expr* ParenthesizePostfixBase(Sema& semaRef, Expr* base) {
       // A member access binds tighter than a prefix, binary or conditional
       // operator, a C-style cast or a new-expression, so such a base needs
       // parentheses to print back the same expression: `(&f)->x`, not `&f->x`.
