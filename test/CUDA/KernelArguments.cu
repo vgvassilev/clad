@@ -57,6 +57,15 @@ __global__ void scaled(float* out, float x, int flag) {
   *out = x * x * (flag ? 2 : 1);
 }
 
+// execute takes its arguments by reference: one that cannot be copied has to
+// get through as it does without CUDA.
+struct Factor {
+  explicit Factor(float v) : value(v) {}
+  Factor(const Factor&) = delete;
+  float value;
+};
+float weighted(float x, const Factor& factor) { return x * factor.value; }
+
 int main() {
   float *out, *seed, *dx;
   Derived* input;
@@ -144,6 +153,12 @@ int main() {
   CUDA_CHECK(cudaDeviceSynchronize());
   std::printf("gradient: %g\n", *dx); // CHECK-EXEC: gradient: 4
   failures += *dx != 4;
+
+  Factor factor(5), d_factor(0);
+  float d_x = 0;
+  clad::gradient(weighted).execute(3.f, factor, &d_x, &d_factor);
+  std::printf("weighted: %g %g\n", d_x, d_factor.value); // CHECK-EXEC: weighted: 5 3
+  failures += d_x != 5 || d_factor.value != 3;
 
   CUDA_CHECK(cudaFree(optional));
   CUDA_CHECK(cudaFree(input));
