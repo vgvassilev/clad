@@ -3057,7 +3057,7 @@ namespace clad {
         llvm::StringRef Name = II->getName();
 
         if (Name == "threadIdx" || Name == "blockIdx" || Name == "blockDim" ||
-            Name == "gridDim") {
+            Name == "gridDim" || Name == "warpSize") {
           const clang::SourceManager& SM = Context.getSourceManager();
           return SM.isInSystemHeader(VD->getLocation());
         }

@@ -84,6 +84,27 @@ double func2(double* in) {
 // CHECK-NEXT:     square_pullback<<<1, 1>>>(tmp, in, _d_tmp, _d_in);
 // CHECK-NEXT: }
 
+__global__ void rows(double* out, const double* in) {
+    double* row = out + blockIdx.x * blockDim.x;
+    const double* irow = in + blockIdx.x * blockDim.x;
+    row[threadIdx.x] = irow[threadIdx.x] * irow[threadIdx.x];
+}
+
+// CHECK-LABEL: void rows_grad(double *out, const double *in, double *_d_out, double *_d_in) {
+// CHECK-NEXT:     double *_d_row = _d_out + blockIdx.x * blockDim.x;
+// CHECK-NEXT:     double *row = out + blockIdx.x * blockDim.x;
+// CHECK-NEXT:     double *_d_irow = _d_in + blockIdx.x * blockDim.x;
+// CHECK-NEXT:     const double *irow = in + blockIdx.x * blockDim.x;
+// CHECK-NOT:      = row[threadIdx.x];
+// CHECK:          row[threadIdx.x] =
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _r_d0 = _d_row[threadIdx.x];
+// CHECK-NEXT:         _d_row[threadIdx.x] = 0.;
+// CHECK:              _d_irow[threadIdx.x] +=
+// CHECK:              _d_irow[threadIdx.x] +=
+// CHECK:          }
+// CHECK-NEXT: }
+
 int main() {
     double *d_out, *d_out_d, *d_x;
     cudaMalloc(&d_out, sizeof(double) * 2);
@@ -99,6 +120,7 @@ int main() {
     auto df = clad::gradient(func);
     auto d_func1 = clad::gradient(func1);
     auto d_func2 = clad::gradient(func2);
+    auto d_rows = clad::gradient(rows);
     df.execute_kernel(dim3(1), dim3(2), d_out, 5.0, d_out_d, d_x);
     cudaDeviceSynchronize();
 
@@ -106,6 +128,26 @@ int main() {
     cudaMemcpy(&grad_x, d_x, sizeof(double), cudaMemcpyDeviceToHost);
     std::cout << "Grad x: " << grad_x << std::endl;
     // CHECK-EXEC: Grad x: 1
+
+    double *d_in, *d_in_d;
+    cudaMalloc(&d_in, sizeof(double) * 2);
+    cudaMalloc(&d_in_d, sizeof(double) * 2);
+    double in_vals[2] = {3.0, 4.0};
+    double ones_out[2] = {1.0, 1.0};
+    cudaMemcpy(d_in, in_vals, sizeof(double) * 2, cudaMemcpyHostToDevice);
+    cudaMemset(d_in_d, 0, sizeof(double) * 2);
+    cudaMemcpy(d_out_d, ones_out, sizeof(double) * 2, cudaMemcpyHostToDevice);
+
+    d_rows.execute_kernel(dim3(2), dim3(1), d_out, d_in, d_out_d, d_in_d);
+    cudaDeviceSynchronize();
+
+    double grad_in[2];
+    cudaMemcpy(grad_in, d_in_d, sizeof(double) * 2, cudaMemcpyDeviceToHost);
+    std::cout << "Grad rows: " << grad_in[0] << " " << grad_in[1] << std::endl;
+    // CHECK-EXEC: Grad rows: 6 8
+
+    cudaFree(d_in);
+    cudaFree(d_in_d);
     
     cudaFree(d_out);
     cudaFree(d_out_d);
