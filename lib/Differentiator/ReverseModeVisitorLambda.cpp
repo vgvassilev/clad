@@ -60,6 +60,7 @@ clang::Expr* ReverseModeVisitor::buildDerivedLambda(const LambdaExpr* LE) {
   beginBlock();
 
   StmtDiff BodyDiff = Visit(LE->getCallOperator()->getBody());
+  assert(m_EnclosingLoopCases.empty() && "unplaced enclosing loop return case");
   for (auto* S : cast<CompoundStmt>(BodyDiff.getStmt())->body())
     addToCurrentBlock(S);
   for (auto* S : cast<CompoundStmt>(BodyDiff.getStmt_dx())->body())
