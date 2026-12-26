@@ -162,6 +162,70 @@ double sumsq2(double t, const double* c) {
 }
 double sumsq2_darg0(double t, const double* c);
 
+// A call in one branch of an if/else inside a loop reads a local that the other
+// branch makes varied on an earlier iteration. The second pass over the loop
+// body has to see that, not what the first pass stored in the branch.
+double branch_in_loop(double x, double y) {
+  double t = x;
+  for (int i = 0; i < 2; ++i) {
+    if (i == 0)
+      t = t * y;
+    else
+      t = h(t);
+  }
+  return t;
+}
+
+// The same through a do-while back edge and through the cases of a switch.
+double branch_in_do_while(double x, double y) {
+  double t = x;
+  int i = 0;
+  do {
+    if (i == 0)
+      t = t * y;
+    else
+      t = h(t);
+    ++i;
+  } while (i < 2);
+  return t;
+}
+
+double case_in_loop(double x, double y) {
+  double t = x;
+  for (int i = 0; i < 2; ++i) {
+    switch (i) {
+    case 0:
+      t = t * y;
+      break;
+    default:
+      t = h(t);
+      break;
+    }
+  }
+  return t;
+}
+
+// CHECK: double branch_in_loop_darg1(double x, double y) {
+// CHECK-NEXT:     double _d_x = 0;
+// CHECK-NEXT:     double _d_y = 1;
+// CHECK-NEXT:     double _d_t = _d_x;
+// CHECK-NEXT:     double t = x;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int _d_i = 0;
+// CHECK-NEXT:         for (int i = 0; i < 2; ++i) {
+// CHECK-NEXT:             if (i == 0) {
+// CHECK-NEXT:                 _d_t = _d_t * y + t * _d_y;
+// CHECK-NEXT:                 t = t * y;
+// CHECK-NEXT:             } else {
+// CHECK-NEXT:                 clad::ValueAndPushforward<double, double> _t0 = h_pushforward(t, _d_t);
+// CHECK-NEXT:                 _d_t = _t0.pushforward;
+// CHECK-NEXT:                 t = _t0.value;
+// CHECK-NEXT:             }
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return _d_t;
+// CHECK-NEXT: }
+
 int main() {
   auto d0 = clad::differentiate(two_calls, "x");
   printf("%.2f\n", d0.execute(3, 4)); // CHECK-EXEC: 6.00
@@ -201,4 +265,12 @@ int main() {
   dc[0] = dc[1] = 0;
   clad::gradient<clad::opts::enable_ua>(sumsq2_darg0, "c").execute(0., c, dc);
   printf("%.2f %.2f\n", dc[0], dc[1]); // CHECK-EXEC: 2.00 2.00
+
+  // t = (x * y)^2, so d/dy = 2 x^2 y.
+  auto d8 = clad::differentiate(branch_in_loop, "y");
+  printf("%.2f\n", d8.execute(3, 2)); // CHECK-EXEC: 36.00
+  auto d9 = clad::differentiate(branch_in_do_while, "y");
+  printf("%.2f\n", d9.execute(3, 2)); // CHECK-EXEC: 36.00
+  auto d10 = clad::differentiate(case_in_loop, "y");
+  printf("%.2f\n", d10.execute(3, 2)); // CHECK-EXEC: 36.00
 }
