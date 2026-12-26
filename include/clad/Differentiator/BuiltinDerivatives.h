@@ -1469,35 +1469,36 @@ CUDA_HOST_DEVICE void pow_pullback(T1 x, T2 exponent, T3 d_y, T1* d_x,
   *d_exponent += t.pushforward * d_y;
 }
 
-// The min/max pushforwards return ValueAndPushforward<T, T> by value even
-// though std::min/max return `const T&`: with reference members the struct
-// is neither default-constructible nor assignable, which breaks
+// The min/max/clamp pushforwards return ValueAndPushforward<T, dT> by value
+// even though std::min/max/clamp return `const T&`: with reference members the
+// struct is neither default-constructible nor assignable, which breaks
 // differentiating the generated code again at higher orders (issue #1872).
 // GetDerivedFunctionType in DiffPlanner relaxes the expected overload type
-// to match.
-template <typename T, class Compare>
-CUDA_HOST_DEVICE ValueAndPushforward<T, T>
-min_pushforward(const T& a, const T& b, Compare comp, const T& d_a,
-                const T& d_b, Compare /*dcomp*/) {
+// to match. The tangent has its own type: in vector mode it is a clad::array
+// with one element per independent variable.
+template <typename T, typename dT, class Compare>
+CUDA_HOST_DEVICE ValueAndPushforward<T, dT>
+min_pushforward(const T& a, const T& b, Compare comp, const dT& d_a,
+                const dT& d_b, Compare /*dcomp*/) {
   return {::std::min(a, b, comp), comp(a, b) ? d_a : d_b};
 }
 
-template <typename T>
-CUDA_HOST_DEVICE ValueAndPushforward<T, T>
-min_pushforward(const T& a, const T& b, const T& d_a, const T& d_b) {
+template <typename T, typename dT>
+CUDA_HOST_DEVICE ValueAndPushforward<T, dT>
+min_pushforward(const T& a, const T& b, const dT& d_a, const dT& d_b) {
   return {::std::min(a, b), a < b ? d_a : d_b};
 }
 
-template <typename T, class Compare>
-CUDA_HOST_DEVICE ValueAndPushforward<T, T>
-max_pushforward(const T& a, const T& b, Compare comp, const T& d_a,
-                const T& d_b, Compare /*dcomp*/) {
+template <typename T, typename dT, class Compare>
+CUDA_HOST_DEVICE ValueAndPushforward<T, dT>
+max_pushforward(const T& a, const T& b, Compare comp, const dT& d_a,
+                const dT& d_b, Compare /*dcomp*/) {
   return {::std::max(a, b, comp), comp(a, b) ? d_b : d_a};
 }
 
-template <typename T>
-CUDA_HOST_DEVICE ValueAndPushforward<T, T>
-max_pushforward(const T& a, const T& b, const T& d_a, const T& d_b) {
+template <typename T, typename dT>
+CUDA_HOST_DEVICE ValueAndPushforward<T, dT>
+max_pushforward(const T& a, const T& b, const dT& d_a, const dT& d_b) {
   return {::std::max(a, b), a < b ? d_b : d_a};
 }
 
@@ -1532,10 +1533,10 @@ CUDA_HOST_DEVICE void max_pullback(const T& a, const T& b, U d_y, T* d_a,
 }
 
 #if __cplusplus >= 201703L
-template <typename T>
-CUDA_HOST_DEVICE ValueAndPushforward<T, T>
-clamp_pushforward(const T& v, const T& lo, const T& hi, const T& d_v,
-                  const T& d_lo, const T& d_hi) {
+template <typename T, typename dT>
+CUDA_HOST_DEVICE ValueAndPushforward<T, dT>
+clamp_pushforward(const T& v, const T& lo, const T& hi, const dT& d_v,
+                  const dT& d_lo, const dT& d_hi) {
   return {::std::clamp(v, lo, hi), v < lo ? d_lo : hi < v ? d_hi : d_v};
 }
 
