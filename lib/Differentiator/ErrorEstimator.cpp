@@ -449,12 +449,19 @@ void ErrorEstimationHandler::ActBeforeFinalizingAssignOp(
     EmitBinaryOpErrorStmts(LCloned, oldValue);
 }
 
+void ErrorEstimationHandler::ActOnStartOfDifferentiateSingleStmt() {
+  m_ErrorFromFunctionCall = false;
+}
+
 void ErrorEstimationHandler::ActBeforeFinalizingDifferentiateSingleStmt(
     const direction& d) {
   // We might have some expressions to emit, so do that here.
   if (m_ShouldEmit.top())
     EmitErrorEstimationStmts(d);
   m_ShouldEmit.pop();
+  // The increment of a for loop is not a statement of its own, so a call in the
+  // init must not carry over to it.
+  m_ErrorFromFunctionCall = false;
 }
 
 void ErrorEstimationHandler::ActBeforeFinalizingDifferentiateSingleExpr(

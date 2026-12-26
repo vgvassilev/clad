@@ -59,7 +59,8 @@ class ErrorEstimationHandler : public ExternalRMVSource {
   /// A map from var decls to their size variables (e.g. `var_size`).
   std::unordered_map<const clang::VarDecl*, clang::Expr*> m_ArrSizes;
   // FIXME: Solve this in a more general way.
-  /// A flag signaling if the current error comes from a function call.
+  /// A flag signaling if the error of the current statement comes from a
+  /// function call. Reset for every statement.
   bool m_ErrorFromFunctionCall = false;
 
   std::stack<bool> m_ShouldEmit;
@@ -185,6 +186,7 @@ public:
       llvm::SmallVectorImpl<clang::Expr*>& ArgResult, bool asGrad) override;
   void ActBeforeFinalizingAssignOp(clang::Expr*&, clang::Expr*&, clang::Expr*&,
                                    clang::BinaryOperator::Opcode&) override;
+  void ActOnStartOfDifferentiateSingleStmt() override;
   void ActBeforeFinalizingDifferentiateSingleStmt(const direction& d) override;
   void ActBeforeFinalizingDifferentiateSingleExpr(const direction& d) override;
   void ActBeforeDifferentiatingCallExpr(
