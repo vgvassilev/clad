@@ -733,13 +733,16 @@ BaseForwardModeVisitor::VisitCXXForRangeStmt(const CXXForRangeStmt* FRS) {
   const Stmt* BeginDecl = FRS->getBeginStmt();
   const Stmt* EndDecl = FRS->getEndStmt();
 
+  // Add each declaration before visiting the next one: for a class-type range,
+  // visiting __begin1 and __end1 stores the begin() and end() pushforward
+  // calls, which use __range1, in the current block.
   StmtDiff VisitRange = Visit(RangeDecl);
-  StmtDiff VisitBegin = Visit(BeginDecl);
-  StmtDiff VisitEnd = Visit(EndDecl);
   addToCurrentBlock(VisitRange.getStmt_dx());
   addToCurrentBlock(VisitRange.getStmt());
+  StmtDiff VisitBegin = Visit(BeginDecl);
   addToCurrentBlock(VisitBegin.getStmt_dx());
   addToCurrentBlock(VisitBegin.getStmt());
+  StmtDiff VisitEnd = Visit(EndDecl);
   addToCurrentBlock(VisitEnd.getStmt());
   // Build d_begin preincrementation.
 
@@ -761,15 +764,21 @@ BaseForwardModeVisitor::VisitCXXForRangeStmt(const CXXForRangeStmt* FRS) {
   Expr* cond = BuildOp(BO_NE, BuildDeclRef(BeginVarDecl), EndExpr);
 
   const VarDecl* VD = FRS->getLoopVariable();
+  // The loop variable is initialized from *__begin1 on every iteration. For a
+  // class-type iterator, differentiating it stores the operator* pushforward
+  // call in the current block, so build it in a block that goes in the body.
+  beginBlock();
   DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
-  // Differentiate body and add both Item and it's derivative.
+  addToCurrentBlock(BuildDeclStmt(VDDiff.getDecl_dx()));
+  addToCurrentBlock(BuildDeclStmt(VDDiff.getDecl()));
+  CompoundStmt* ItemBlock = endBlock();
+  // Differentiate the body and put the loop variable and its derivative first.
   Stmt* body = Clone(FRS->getBody());
   Stmt* bodyResult = Visit(body).getStmt();
   Visit(body).getStmt();
-  Stmt* bodyWithItem = utils::PrependAndCreateCompoundStmt(
-      m_Sema.getASTContext(), bodyResult, BuildDeclStmt(VDDiff.getDecl()));
-  bodyResult = utils::PrependAndCreateCompoundStmt(
-      m_Sema.getASTContext(), bodyWithItem, BuildDeclStmt(VDDiff.getDecl_dx()));
+  for (Stmt* S : llvm::reverse(ItemBlock->body()))
+    bodyResult = utils::PrependAndCreateCompoundStmt(m_Sema.getASTContext(),
+                                                     bodyResult, S);
 
   Stmt* forStmtDiff = new (m_Context)
       ForStmt(m_Context, nullptr, cond, /*condVar=*/nullptr, Inc, bodyResult,
