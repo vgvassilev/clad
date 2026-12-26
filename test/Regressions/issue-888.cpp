@@ -17,7 +17,7 @@ double assign(double x) { x = -x; return x; }
 // CHECK-NEXT:     double _d_x0 = *_d_x;
 // CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     x = -x;
-// CHECK-NEXT:     *_d_x += 1;
+// CHECK-NEXT:     *_d_x += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = *_d_x;
 // CHECK-NEXT:         *_d_x = 0.;

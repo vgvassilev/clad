@@ -18,7 +18,7 @@ double f(double x) {
 }
 
 // CHECK-LABEL: double f_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     S _d_a{_d_x}, _d_b{0.};
 // CHECK-NEXT:     S a{x}, b{1.};
 // CHECK-NEXT:     bool _t0 = (a < b);
@@ -32,7 +32,7 @@ double g(double x) {
 }
 
 // CHECK-LABEL: double g_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     S _d_a{_d_x}, _d_b{0.};
 // CHECK-NEXT:     S a{x}, b{1.};
 // CHECK-NEXT:     bool _d_c = false;

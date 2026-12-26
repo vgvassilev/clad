@@ -27,7 +27,7 @@ double fn1(const double *x, int n) {
 // CHECK-NEXT:                      total += x[i];
 // CHECK-NEXT:                  }
 // CHECK-NEXT:              }
-// CHECK-NEXT:          _d_total += 1;
+// CHECK-NEXT:          _d_total += 1.;
 // CHECK-NEXT:          #pragma omp parallel private(total) firstprivate(_d_total)
 // CHECK-NEXT:              {
 // CHECK-NEXT:                  int _t_chunklo1 = 0;
@@ -789,7 +789,7 @@ double fn20(const double* x, int n) {
 // CHECK-NEXT:                  total += b.v * b.v;
 // CHECK-NEXT:              }
 // CHECK-NEXT:          }
-// CHECK-NEXT:      _d_total += 1;
+// CHECK-NEXT:      _d_total += 1.;
 // CHECK-NEXT:      #pragma omp parallel private(total) firstprivate(_d_total)
 // CHECK-NEXT:          {
 // CHECK-NEXT:              int _t_chunklo1 = 0;
@@ -841,7 +841,7 @@ double fn21(const double *x, int n) {
 // CHECK-NEXT:                      }
 // CHECK-NEXT:              }
 // CHECK-NEXT:          }
-// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      _d_result += 1.;
 // CHECK-NEXT:      #pragma omp parallel
 // CHECK-NEXT:          {
 // CHECK-NEXT:              double _acc0 = 0.;
@@ -892,7 +892,7 @@ double fn22(const double *x, int n) {
 // CHECK-NEXT:                      }
 // CHECK-NEXT:              }
 // CHECK-NEXT:          }
-// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      _d_result += 1.;
 // CHECK-NEXT:      #pragma omp parallel
 // CHECK-NEXT:          {
 // CHECK-NEXT:              int _t_chunklo1 = 0;
@@ -931,7 +931,7 @@ double fn23(const double *x, int n) {
 // CHECK-NEXT:                 total += x[i] * x[i];
 // CHECK-NEXT:             }
 // CHECK-NEXT:         }
-// CHECK-NEXT:     _d_total += 1;
+// CHECK-NEXT:     _d_total += 1.;
 // CHECK-NEXT:     #pragma omp parallel private(total) firstprivate(_d_total)
 // CHECK-NEXT:         {
 // CHECK-NEXT:             int _t_chunklo1 = 0;
@@ -967,7 +967,7 @@ double fn24(const double *x, int n) {
 // CHECK-NEXT:              result += x[1] * x[2];
 // CHECK-NEXT:              result += x[2] * x[3];
 // CHECK-NEXT:          }
-// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      _d_result += 1.;
 // CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
 // CHECK-NEXT:          #pragma omp critical (_clad_reverse_guard)
 // CHECK-NEXT:              {

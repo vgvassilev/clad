@@ -62,5 +62,5 @@ int main() {
   host_grad.execute(4, 5, &du, &dv);
   std::cout << du << " " << dv << "\n"; // prints: 2 3
   host_grad.dump();
-  // prints: clad::custom_derivatives::class_functions::fn_pullback(&a, u, v, 1, &_d_a, &_r0, &_r1);
+  // prints: clad::custom_derivatives::class_functions::fn_pullback(&a, u, v, 1., &_d_a, &_r0, &_r1);
 }

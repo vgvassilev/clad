@@ -56,8 +56,8 @@ int main() {
   std::cout << f_dx.execute(3, 4) << std::endl; // prints: 4
   f_dx.dump();
   // prints: double f_darg0(double x, double y) {
-  // prints:     double _d_x = 1;
-  // prints:     double _d_y = 0;
+  // prints:     double _d_x = 1.;
+  // prints:     double _d_y = 0.;
   // prints:     return _d_x * y + x * _d_y;
   // prints: }
 }

@@ -36,7 +36,7 @@ double offsetSlot(double x) {
 // CHECK-NEXT:         _t1[i - 2] = t;
 // CHECK-NEXT:         t *= x * i;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_t += 1;
+// CHECK-NEXT:     _d_t += 1.;
 // CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         i--;
 // CHECK-NEXT:         t = _t1[i - 2];

@@ -12,12 +12,12 @@ template <typename T> struct Experiment {
 };
 
 // CHECK: double operator_call_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     Experiment<double> _d_this_obj;
 // CHECK-NEXT:     Experiment<double> *_d_this = &_d_this_obj;
-// CHECK-NEXT:     double _d_x = 0;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 0.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     double &_t0 = this->x;
 // CHECK-NEXT:     double _t1 = _t0 * i;
 // CHECK-NEXT:     double &_t2 = this->y;
@@ -33,12 +33,12 @@ template <> struct Experiment<long double> {
 };
 
 // CHECK: long double operator_call_darg0(long double i, long double j) {
-// CHECK-NEXT:     long double _d_i = 1;
-// CHECK-NEXT:     long double _d_j = 0;
+// CHECK-NEXT:     long double _d_i = 1.L;
+// CHECK-NEXT:     long double _d_j = 0.L;
 // CHECK-NEXT:     Experiment<long double> _d_this_obj;
 // CHECK-NEXT:     Experiment<long double> *_d_this = &_d_this_obj;
-// CHECK-NEXT:     long double _d_x = 0;
-// CHECK-NEXT:     long double _d_y = 0;
+// CHECK-NEXT:     long double _d_x = 0.L;
+// CHECK-NEXT:     long double _d_y = 0.L;
 // CHECK-NEXT:     long double &_t0 = this->x;
 // CHECK-NEXT:     long double _t1 = _t0 * i;
 // CHECK-NEXT:     long double _t2 = _t1 * i;
@@ -55,12 +55,12 @@ template <typename T> struct ExperimentConstVolatile {
 };
 
 // CHECK: double operator_call_darg0(double i, double j) const volatile {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     const volatile ExperimentConstVolatile<double> _d_this_obj;
 // CHECK-NEXT:     const volatile ExperimentConstVolatile<double> *_d_this = &_d_this_obj;
-// CHECK-NEXT:     double _d_x = 0;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 0.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     volatile double &_t0 = this->x;
 // CHECK-NEXT:     double _t1 = _t0 * i;
 // CHECK-NEXT:     volatile double &_t2 = this->y;
@@ -78,12 +78,12 @@ template <> struct ExperimentConstVolatile<long double> {
 };
 
 // CHECK: long double operator_call_darg0(long double i, long double j) const volatile {
-// CHECK-NEXT:     long double _d_i = 1;
-// CHECK-NEXT:     long double _d_j = 0;
+// CHECK-NEXT:     long double _d_i = 1.L;
+// CHECK-NEXT:     long double _d_j = 0.L;
 // CHECK-NEXT:     const volatile ExperimentConstVolatile<long double> _d_this_obj;
 // CHECK-NEXT:     const volatile ExperimentConstVolatile<long double> *_d_this = &_d_this_obj;
-// CHECK-NEXT:     long double _d_x = 0;
-// CHECK-NEXT:     long double _d_y = 0;
+// CHECK-NEXT:     long double _d_x = 0.L;
+// CHECK-NEXT:     long double _d_y = 0.L;
 // CHECK-NEXT:     volatile long double &_t0 = this->x;
 // CHECK-NEXT:     long double _t1 = _t0 * i;
 // CHECK-NEXT:     long double _t2 = _t1 * i;

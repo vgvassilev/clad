@@ -57,9 +57,9 @@ double numMultIndex(const double* arr, size_t n, double x) {
 }
 
 // CHECK:   double numMultIndex_darg2(const double *arr, size_t n, double x) {
-// CHECK-NEXT:     size_t _d_n = 0;
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     bool _d_flag = 0;
+// CHECK-NEXT:     size_t _d_n = {{0U|0UL|0ULL}};
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     bool _d_flag = false;
 // CHECK-NEXT:     bool flag = false;
 // CHECK-NEXT:     size_t _d_idx = 0;
 // CHECK-NEXT:     size_t idx = 0;
@@ -67,7 +67,7 @@ double numMultIndex(const double* arr, size_t n, double x) {
 // CHECK-NEXT:         size_t _d_i = 0;
 // CHECK-NEXT:         for (size_t i = 0; i < n; ++i) {
 // CHECK-NEXT:             if (arr[i] == x) {
-// CHECK-NEXT:                 _d_flag = 0;
+// CHECK-NEXT:                 _d_flag = false;
 // CHECK-NEXT:                 flag = true;
 // CHECK-NEXT:                 _d_idx = _d_i;
 // CHECK-NEXT:                 idx = i;

@@ -23,8 +23,8 @@ double f_rem(double x, int y) {
 // CHECK-NEXT:     int n = 10;
 // CHECK-NEXT:     n %= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -41,8 +41,8 @@ double f_and(double x, int y) {
 // CHECK-NEXT:     int n = 7;
 // CHECK-NEXT:     n &= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -59,8 +59,8 @@ double f_or(double x, int y) {
 // CHECK-NEXT:     int n = 3;
 // CHECK-NEXT:     n |= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -77,8 +77,8 @@ double f_xor(double x, int y) {
 // CHECK-NEXT:     int n = 5;
 // CHECK-NEXT:     n ^= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -95,8 +95,8 @@ double f_shl(double x, int y) {
 // CHECK-NEXT:     int n = 3;
 // CHECK-NEXT:     n <<= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -113,8 +113,8 @@ double f_shr(double x, int y) {
 // CHECK-NEXT:     int n = 20;
 // CHECK-NEXT:     n >>= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * n;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * n;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_n = 0;
 // CHECK-NEXT: }
@@ -147,7 +147,7 @@ double f_loop(double x, int count) {
 // CHECK-NEXT:         clad::push(_t1, mask);
 // CHECK-NEXT:         mask += 5;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     for (_t0 = count > 0 ? (unsigned {{int|long|long long}})count : {{0U|0UL|0ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         mask = clad::pop(_t1);
 // CHECK-NEXT:         {
@@ -171,8 +171,8 @@ double f_nested(double x, int y) {
 // CHECK-NEXT:     int n = 10;
 // CHECK-NEXT:     double _t0 = (n %= y);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * _t0;
-// CHECK-NEXT:         _d_n += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * _t0;
+// CHECK-NEXT:         _d_n += x * 1.;
 // CHECK-NEXT:         _d_n = 0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
@@ -193,7 +193,7 @@ double f_under_mul_assign(double x, int y) {
 // CHECK-NEXT:     int n = 12;
 // CHECK-NEXT:     double _t0 = r;
 // CHECK-NEXT:     r *= (n ^= y);
-// CHECK-NEXT:     _d_r += 1;
+// CHECK-NEXT:     _d_r += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         r = _t0;
 // CHECK-NEXT:         double _r_d0 = _d_r;
@@ -221,8 +221,8 @@ double f_element(double x, int y) {
 // CHECK-NEXT:     int i = 1;
 // CHECK-NEXT:     a[i] %= y;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * a[i];
-// CHECK-NEXT:         _d_a[i] += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * a[i];
+// CHECK-NEXT:         _d_a[i] += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_a[i] = 0;
 // CHECK-NEXT: }
@@ -245,8 +245,8 @@ double f_bitfield(double x, int mask) {
 // CHECK-NEXT:     s.bits = 12;
 // CHECK-NEXT:     s.bits &= mask;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_x += 1 * s.bits;
-// CHECK-NEXT:         _d_s.bits += x * 1;
+// CHECK-NEXT:         *_d_x += 1. * s.bits;
+// CHECK-NEXT:         _d_s.bits += x * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_s.bits = 0;
 // CHECK-NEXT:     {

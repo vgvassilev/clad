@@ -14,9 +14,9 @@ double f_1(double x, double y, double z) {
 // all
 //CHECK:   void f_1_grad(double x, double y, double z, double *_d_x, double *_d_y, double *_d_z) {
 //CHECK-NEXT:       {
-//CHECK-NEXT:           *_d_x += 0 * 1;
-//CHECK-NEXT:           *_d_y += 1 * 1;
-//CHECK-NEXT:           *_d_z += 2 * 1;
+//CHECK-NEXT:           *_d_x += 0 * 1.;
+//CHECK-NEXT:           *_d_y += 1 * 1.;
+//CHECK-NEXT:           *_d_z += 2 * 1.;
 //CHECK-NEXT:       }
 //CHECK-NEXT:   }
 
@@ -24,29 +24,29 @@ double f_1(double x, double y, double z) {
 //CHECK:   void f_1_grad_0(double x, double y, double z, double *_d_x) {
 //CHECK-NEXT:       double _d_y = 0.;
 //CHECK-NEXT:       double _d_z = 0.;
-//CHECK-NEXT:     *_d_x += 0 * 1;
+//CHECK-NEXT:     *_d_x += 0 * 1.;
 //CHECK-NEXT:   }
 
 // y
 //CHECK:   void f_1_grad_1(double x, double y, double z, double *_d_y) {
 //CHECK-NEXT:       double _d_x = 0.;
 //CHECK-NEXT:       double _d_z = 0.;
-//CHECK-NEXT:     *_d_y += 1 * 1;
+//CHECK-NEXT:     *_d_y += 1 * 1.;
 //CHECK-NEXT:   }
 
 // z
 //CHECK:   void f_1_grad_2(double x, double y, double z, double *_d_z) {
 //CHECK-NEXT:       double _d_x = 0.;
 //CHECK-NEXT:       double _d_y = 0.;
-//CHECK-NEXT:     *_d_z += 2 * 1;
+//CHECK-NEXT:     *_d_z += 2 * 1.;
 //CHECK-NEXT:   }
 
 // x, y
 //CHECK:   void f_1_grad_0_1(double x, double y, double z, double *_d_x, double *_d_y) {
 //CHECK-NEXT:       double _d_z = 0.;
 //CHECK-NEXT:       {
-//CHECK-NEXT:           *_d_x += 0 * 1;
-//CHECK-NEXT:           *_d_y += 1 * 1;
+//CHECK-NEXT:           *_d_x += 0 * 1.;
+//CHECK-NEXT:           *_d_y += 1 * 1.;
 //CHECK-NEXT:       }
 //CHECK-NEXT:   }
 
@@ -54,8 +54,8 @@ double f_1(double x, double y, double z) {
 //CHECK:   void f_1_grad_1_2(double x, double y, double z, double *_d_y, double *_d_z) {
 //CHECK-NEXT:       double _d_x = 0.;
 //CHECK-NEXT:       {
-//CHECK-NEXT:           *_d_y += 1 * 1;
-//CHECK-NEXT:           *_d_z += 2 * 1;
+//CHECK-NEXT:           *_d_y += 1 * 1.;
+//CHECK-NEXT:           *_d_z += 2 * 1.;
 //CHECK-NEXT:       }
 //CHECK-NEXT:   }
 
@@ -66,8 +66,8 @@ double f_2 (const double& x, const double& y) {
 //CHECK:   void f_2_grad_0(const double &x, const double &y, double *_d_x) {
 //CHECK-NEXT:       double _d_y = 0.;
 //CHECK-NEXT:       {
-//CHECK-NEXT:           *_d_x += 1;
-//CHECK-NEXT:           _d_y += 1;
+//CHECK-NEXT:           *_d_x += 1.;
+//CHECK-NEXT:           _d_y += 1.;
 //CHECK-NEXT:       }
 //CHECK-NEXT:   }
 

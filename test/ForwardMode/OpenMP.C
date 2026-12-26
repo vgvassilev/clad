@@ -25,7 +25,7 @@ double sum_scaled_parallel_for(const double* x, int n, double scale) {
 
 // CHECK: double sum_scaled_parallel_for_darg0_1(const double *x, int n, double scale) {
 // CHECK-NEXT:     int _d_n = 0;
-// CHECK-NEXT:     double _d_scale = 0;
+// CHECK-NEXT:     double _d_scale = 0.;
 // CHECK-NEXT:     double _d_total = 0.;
 // CHECK-NEXT:     double total = 0.;
 // CHECK-NEXT:     double _d_tmp = 0.;
@@ -64,7 +64,7 @@ double accumulate_scale_parallel(double scale, int n) {
 }
 
 // CHECK: double accumulate_scale_parallel_darg0(double scale, int n) {
-// CHECK-NEXT:     double _d_scale = 1;
+// CHECK-NEXT:     double _d_scale = 1.;
 // CHECK-NEXT:     int _d_n = 0;
 // CHECK-NEXT:     double _d_sum = 0.;
 // CHECK-NEXT:     double sum = 0.;

@@ -359,8 +359,7 @@ void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
     } else if (dParamType->isRealType()) {
       // If param is independent variable, its derivative is 1, otherwise 0.
       int dValue = (param == m_IndependentVar);
-      dParam =
-          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, dValue);
+      dParam = ConstantFolder::synthesizeLiteral(dParamType, m_Context, dValue);
     } else if (dParamType->isRecordType()) {
       // Zero, so that only the field the request names is seeded below; a
       // default-initialized tangent would leave the other fields indeterminate.
@@ -402,7 +401,7 @@ void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
              "numerical types.");
       addToCurrentBlock(BuildOp(BinaryOperatorKind::BO_Assign, memRef,
                                 ConstantFolder::synthesizeLiteral(
-                                    m_Context.IntTy, m_Context, /*val=*/1)));
+                                    memRef->getType(), m_Context, /*val=*/1)));
     }
     // Memorize the derivative of param, i.e. whenever the param is visited
     // in the future, it's derivative dParam is found (unless reassigned with
@@ -464,7 +463,7 @@ void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
           int dValue =
               (fieldDecl == m_IndependentVar && i == m_IndependentVarIndex);
           auto* dValueLiteral = ConstantFolder::synthesizeLiteral(
-              m_Context.IntTy, m_Context, dValue);
+              arrType->getElementType(), m_Context, dValue);
           dArrVal.push_back(dValueLiteral);
         }
         dInitializer = BuildInitList(dArrVal);
@@ -476,8 +475,10 @@ void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
         dInitializer = m_Sema.ActOnCXXNullPtrLiteral(validLoc).get();
       } else {
         int dValue = (fieldDecl == m_IndependentVar);
-        dInitializer = ConstantFolder::synthesizeLiteral(m_Context.IntTy,
-                                                         m_Context, dValue);
+        QualType fieldValType = fieldType.getNonReferenceType();
+        dInitializer = dValue ? ConstantFolder::synthesizeLiteral(
+                                    fieldValType, m_Context, dValue)
+                              : getZeroInit(fieldValType);
       }
       VarDecl* derivedFieldDecl =
           BuildVarDecl(fieldType.getNonReferenceType(),
@@ -950,12 +951,9 @@ StmtDiff BaseForwardModeVisitor::VisitMemberExpr(const MemberExpr* ME) {
         return StmtDiff(clonedME, buildAdjoint(it->second));
     }
     // Is not a real variable. Therefore, derivative is 0.
-    auto zero =
-        ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
-    return StmtDiff(clonedME, zero);
+    return StmtDiff(clonedME, getZeroInit(ME->getType()));
   } else {
-    auto zero =
-        ConstantFolder::synthesizeLiteral(m_Context.DoubleTy, m_Context, 0);
+    auto zero = getZeroInit(ME->getType());
     if (clad::utils::hasNonDifferentiableAttribute(ME))
       return {clonedME, zero};
     auto baseDiff = Visit(ME->getBase());
@@ -1397,12 +1395,8 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
             .ActOnCallExpr(getCurrentScope(), Clone(CE->getCallee()), validLoc,
                            ClonedArgs, validLoc, CUDAExecConfig)
             .get();
-    // Creating a zero derivative
-    auto* zero =
-        ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
-
     // Returning the function call and zero derivative
-    return StmtDiff(Call, zero);
+    return StmtDiff(Call, getZeroInit(CE->getType()));
   }
 
   // Find the built-in derivatives namespace.
@@ -2073,9 +2067,7 @@ StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
     return {op, derivedOp};
   } else {
     unsupportedOpWarn(UnOp->getOperatorLoc());
-    auto zero =
-        ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
-    return StmtDiff(op, zero);
+    return StmtDiff(op, getZeroInit(UnOp->getType()));
   }
 }
 
@@ -2194,7 +2186,7 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
            "derivative of an assignment attempts to assign to unassignable "
            "expr, assignment ignored")
           << L;
-      opDiff = ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
+      opDiff = getZeroInit(BinOp->getType());
     } else if (opCode == BO_Assign || opCode == BO_AddAssign ||
                opCode == BO_SubAssign) {
       Expr* derivedL = nullptr;
@@ -2308,7 +2300,7 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
   } else {
     // FIXME: add support for other binary operators
     unsupportedOpWarn(BinOp->getOperatorLoc());
-    opDiff = ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
+    opDiff = getZeroInit(BinOp->getType());
   }
   if (opDiff)
     opDiff = folder.fold(opDiff);
@@ -2621,18 +2613,18 @@ BaseForwardModeVisitor::VisitCStyleCastExpr(const CStyleCastExpr* CSCE) {
 }
 
 StmtDiff BaseForwardModeVisitor::VisitGNUNullExpr(const clang::GNUNullExpr* E) {
-  auto* Constant0 =
-      ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, /*val=*/0);
   // Clone so the derivative owns its copy rather than the primal's node.
-  return StmtDiff(CloneNode(E), Constant0);
+  return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
 }
 
 StmtDiff
 BaseForwardModeVisitor::VisitPredefinedExpr(const clang::PredefinedExpr* E) {
-  auto* Constant0 =
-      ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, /*val=*/0);
   // Clone so the derivative owns its copy rather than the primal's node.
-  return StmtDiff(CloneNode(E), Constant0);
+  if (const StringLiteral* FN = E->getFunctionName())
+    return StmtDiff(CloneNode(E), StringLiteral::Create(
+                                      m_Context, "", FN->getKind(),
+                                      FN->isPascal(), E->getType(), GenLoc()));
+  return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
 }
 
 StmtDiff
@@ -2696,18 +2688,12 @@ BaseForwardModeVisitor::VisitCXXDefaultArgExpr(const CXXDefaultArgExpr* DE) {
 
 StmtDiff
 BaseForwardModeVisitor::VisitCXXBoolLiteralExpr(const CXXBoolLiteralExpr* BL) {
-  llvm::APInt zero(m_Context.getIntWidth(m_Context.IntTy), /*value*/ 0);
-  auto* constant0 =
-      IntegerLiteral::Create(m_Context, zero, m_Context.IntTy, noLoc);
-  return StmtDiff(Clone(BL), constant0);
+  return StmtDiff(Clone(BL), getZeroInit(BL->getType()));
 }
 
 StmtDiff
 BaseForwardModeVisitor::VisitCharacterLiteral(const CharacterLiteral* CL) {
-  llvm::APInt zero(m_Context.getIntWidth(m_Context.IntTy), /*value*/ 0);
-  auto* constant0 =
-      IntegerLiteral::Create(m_Context, zero, m_Context.IntTy, noLoc);
-  return StmtDiff(Clone(CL), constant0);
+  return StmtDiff(Clone(CL), getZeroInit(CL->getType()));
 }
 
 StmtDiff BaseForwardModeVisitor::VisitStringLiteral(const StringLiteral* SL) {
@@ -2718,9 +2704,7 @@ StmtDiff BaseForwardModeVisitor::VisitStringLiteral(const StringLiteral* SL) {
 
 StmtDiff
 BaseForwardModeVisitor::VisitSourceLocExpr(const clang::SourceLocExpr* E) {
-  auto* Constant0 =
-      ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, /*val=*/0);
-  return StmtDiff(CloneNode(E), Constant0);
+  return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
 }
 
 StmtDiff BaseForwardModeVisitor::VisitWhileStmt(const WhileStmt* WS) {
@@ -3387,8 +3371,7 @@ BaseForwardModeVisitor::VisitTypeTraitExpr(const clang::TypeTraitExpr* TTE) {
 
 StmtDiff BaseForwardModeVisitor::VisitPseudoObjectExpr(
     const clang::PseudoObjectExpr* POE) {
-  return {Clone(POE),
-          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0)};
+  return {Clone(POE), getZeroInit(POE->getType())};
 }
 
 StmtDiff BaseForwardModeVisitor::VisitSubstNonTypeTemplateParmExpr(

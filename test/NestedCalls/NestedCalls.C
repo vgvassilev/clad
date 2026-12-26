@@ -29,8 +29,8 @@ double f(double x, double y) {
 //CHECK-NEXT:}
 
 // CHECK: double f_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = one_pushforward(x, _d_x);
 // CHECK-NEXT:     double _d_t = _t0.pushforward;
 // CHECK-NEXT:     double t = _t0.value;
@@ -41,8 +41,8 @@ double f(double x, double y) {
 //CHECK-NEXT:    double _d_t = 0.;
 //CHECK-NEXT:    double t = one(x);
 //CHECK-NEXT:    {
-//CHECK-NEXT:        _d_t += 1 * y;
-//CHECK-NEXT:        *_d_y += t * 1;
+//CHECK-NEXT:        _d_t += 1. * y;
+//CHECK-NEXT:        *_d_y += t * 1.;
 //CHECK-NEXT:    }
 //CHECK-NEXT:    {
 //CHECK-NEXT:        double _r0 = 0.;

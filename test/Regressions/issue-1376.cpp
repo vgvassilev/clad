@@ -18,7 +18,7 @@ double differentiable_code(double x) {
 // CHECK: void differentiable_code_grad(double x, double *_d_x) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _r0 += 1 * clad::custom_derivatives::overrides::std::exp_pushforward(x, 1.).pushforward;
+// CHECK-NEXT:         _r0 += 1. * clad::custom_derivatives::overrides::std::exp_pushforward(x, 1.).pushforward;
 // CHECK-NEXT:         *_d_x += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }

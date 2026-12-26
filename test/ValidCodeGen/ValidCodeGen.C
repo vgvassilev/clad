@@ -52,7 +52,7 @@ int main() {
 }
 
 //CHECK:     double fn_darg0(double x) {
-//CHECK-NEXT:         double _d_x = 1;
+//CHECK-NEXT:         double _d_x = 1.;
 //CHECK-NEXT:         return _d_x * TN::coefficient;
 //CHECK-NEXT:     }
 
@@ -60,8 +60,8 @@ int main() {
 //CHECK-NEXT:  void fn_grad(double x, double *_d_x) {
 //CHECK-NEXT:      _d_coefficient = 0;
 //CHECK-NEXT:      {
-//CHECK-NEXT:          *_d_x += 1 * TN::coefficient;
-//CHECK-NEXT:          _d_coefficient += x * 1;
+//CHECK-NEXT:          *_d_x += 1. * TN::coefficient;
+//CHECK-NEXT:          _d_coefficient += x * 1.;
 //CHECK-NEXT:      }
 //CHECK-NEXT:  }
 
@@ -70,7 +70,7 @@ int main() {
 //CHECK-NEXT:         TN::Test2<double> t;
 //CHECK-NEXT:         double _d_q = 0.;
 //CHECK-NEXT:         double q = t[x];
-//CHECK-NEXT:         _d_q += 1;
+//CHECK-NEXT:         _d_q += 1.;
 //CHECK-NEXT:         {
 //CHECK-NEXT:             double _r0 = 0.;
 //CHECK-NEXT:             clad::custom_derivatives::class_functions::operator_subscript_pullback(&t, x, _d_q, &_d_t, &_r0);

@@ -29,9 +29,9 @@ double f1(double i, double j) {
 // CHECK-NEXT:         }
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1;
+// CHECK-NEXT:         *_d_i += 1.;
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__f(j, 1, &_r0);
+// CHECK-NEXT:         _d__f(j, 1., &_r0);
 // CHECK-NEXT:         *_d_j += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
@@ -61,7 +61,7 @@ double f2(double i, double j) {
 // CHECK-NEXT:     };
 // CHECK-NEXT:     double _d_x = 0.;
 // CHECK-NEXT:     double x = _f(i + j, i);
-// CHECK-NEXT:     _d_x += 1;
+// CHECK-NEXT:     _d_x += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
@@ -95,9 +95,9 @@ double f3(double i, double j) {
 // CHECK-NEXT:         }
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1;
+// CHECK-NEXT:         *_d_i += 1.;
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__f(j, 1, &_r0, _t0, &_d_t);
+// CHECK-NEXT:         _d__f(j, 1., &_r0, _t0, &_d_t);
 // CHECK-NEXT:         *_d_j += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_c += _d_t;
@@ -126,9 +126,9 @@ double f4(double i, double j) {
 // CHECK-NEXT:         *_d_t0 += _d_y * 2.;
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1;
+// CHECK-NEXT:         *_d_i += 1.;
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__f(j, 1, &_r0, _t0, &_d_t, d, &_d_d);
+// CHECK-NEXT:         _d__f(j, 1., &_r0, _t0, &_d_t, d, &_d_d);
 // CHECK-NEXT:         *_d_j += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_c += _d_t;
@@ -139,7 +139,7 @@ const auto _global_f = [](double t) {
 };
 
 // CHECK: inline constexpr void operator_call_grad(double t, double *_d_t) const {
-// CHECK-NEXT:     *_d_t += 1 * 3.;
+// CHECK-NEXT:     *_d_t += 1. * 3.;
 // CHECK-NEXT: }
 
 double f6(double i) {
@@ -178,7 +178,7 @@ double f6(double i) {
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__outer(i, 1, &_r0);
+// CHECK-NEXT:         _d__outer(i, 1., &_r0);
 // CHECK-NEXT:         *_d_i += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
@@ -205,7 +205,7 @@ double f7(double i, double j) {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         double _r1 = 0.;
-// CHECK-NEXT:         _d__f(i, j, 1, &_r0, &_r1);
+// CHECK-NEXT:         _d__f(i, j, 1., &_r0, &_r1);
 // CHECK-NEXT:         *_d_i += _r0;
 // CHECK-NEXT:         *_d_j += _r1;
 // CHECK-NEXT:     }
@@ -232,9 +232,9 @@ double f8(double i, double j) {
 // CHECK-NEXT:         }
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1;
+// CHECK-NEXT:         *_d_i += 1.;
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__f(j, 1, &_r0, _t0, &_d_t);
+// CHECK-NEXT:         _d__f(j, 1., &_r0, _t0, &_d_t);
 // CHECK-NEXT:         *_d_j += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     _d_c += _d_t;
@@ -259,9 +259,9 @@ double f9(double i, double j) {
 // CHECK-NEXT:         }
 // CHECK-NEXT:     };
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1;
+// CHECK-NEXT:         *_d_i += 1.;
 // CHECK-NEXT:         double _r0 = 0.;
-// CHECK-NEXT:         _d__f(j, 1, &_r0, d, &_d_d);
+// CHECK-NEXT:         _d__f(j, 1., &_r0, d, &_d_d);
 // CHECK-NEXT:         *_d_j += _r0;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
@@ -278,8 +278,8 @@ double f10(double i, double j) {
 // CHECK: void f10_grad(double i, double j, double *_d_i, double *_d_j) {
 // CHECK: double _t0 = c;
 // CHECK: double _t1 = c;
-// CHECK: _d_f(j, 1, &_r0, _t0, &_d_t);
-// CHECK: _d_g(j, 1, &_r1, _t1, &_d_t0);
+// CHECK: _d_f(j, 1., &_r0, _t0, &_d_t);
+// CHECK: _d_g(j, 1., &_r1, _t1, &_d_t0);
 
 // d is read through the capture when g is called, after a write to it: TBR
 // has to keep that value for the reverse sweep.
@@ -384,7 +384,7 @@ double f16(double x, double y) {
 // CHECK-NEXT:         clad::push(_t2, s);
 // CHECK-NEXT:         s *= x + i * y;
 // CHECK-NEXT:     });
-// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     _d_s += 1.;
 // CHECK-NEXT:     while (_t0)
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {

@@ -9,8 +9,8 @@ double fn1(double& i, double& j) {
 }
 
 // CHECK: double fn1_darg0(double &i, double &j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double _t0 = i * i;
 // CHECK-NEXT:     double _d_res = (_d_i * i + i * _d_i) * j + _t0 * _d_j;
 // CHECK-NEXT:     double res = _t0 * j;
@@ -23,10 +23,10 @@ double fn1(double& i, double& j) {
 void fn2(double i, double j, double k, double& res) { res = i * j * k; }
 
 // CHECK: double fn2_darg0(double i, double j, double k, double &res) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
-// CHECK-NEXT:     double _d_k = 0;
-// CHECK-NEXT:     double _d_res = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
+// CHECK-NEXT:     double _d_k = 0.;
+// CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double _t0 = i * j;
 // CHECK-NEXT:     _d_res = (_d_i * j + i * _d_j) * k + _t0 * _d_k;
 // CHECK-NEXT:     res = _t0 * k;
@@ -38,9 +38,9 @@ void fn2(double i, double j, double k, double& res) { res = i * j * k; }
 void fn3(double i, const double& c, double& res) { res = i * c; }
 
 // CHECK: double fn3_darg0(double i, const double &c, double &res) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     const double _d_c = 0;
-// CHECK-NEXT:     double _d_res = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     const double _d_c = 0.;
+// CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     _d_res = _d_i * c;
 // CHECK-NEXT:     res = i * c;
 // CHECK-NEXT:     return _d_res;
@@ -51,7 +51,7 @@ void fn3(double i, const double& c, double& res) { res = i * c; }
 void fn4(double i) { double t = i * i; (void)t; }
 
 // CHECK: void fn4_darg0(double i) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     double _d_t = _d_i * i + i * _d_i;
 // CHECK-NEXT:     double t = i * i;
 // CHECK-NEXT: }
@@ -65,8 +65,8 @@ struct A {
 };
 
 // CHECK: static double sf_darg0(double i, double &out) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_out = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_out = 0.;
 // CHECK-NEXT:     _d_out = _d_i * i + i * _d_i;
 // CHECK-NEXT:     out = i * i;
 // CHECK-NEXT:     return _d_out;
@@ -82,8 +82,8 @@ struct B {
 };
 
 // CHECK: void im_darg0(double i, double &out) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_out = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_out = 0.;
 // CHECK-NEXT:     B _d_this_obj;
 // CHECK-NEXT:     B *_d_this = &_d_this_obj;
 // CHECK-NEXT:     double &_t0 = this->m;
@@ -101,8 +101,8 @@ void early(double x, double& out) {
 }
 
 // CHECK: double early_darg0(double x, double &out) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_out = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_out = 0.;
 // CHECK-NEXT:     if (x < 0)
 // CHECK-NEXT:         return _d_out;
 // CHECK-NEXT:     _d_out = _d_x * x + x * _d_x;
@@ -119,8 +119,8 @@ void tail(double x, double& out) {
 }
 
 // CHECK: double tail_darg0(double x, double &out) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_out = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_out = 0.;
 // CHECK-NEXT:     _d_out = _d_x * x + x * _d_x;
 // CHECK-NEXT:     out = x * x;
 // CHECK-NEXT:     return _d_out;

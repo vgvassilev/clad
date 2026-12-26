@@ -21,8 +21,8 @@ double usesPicks(double x) { return pick<0>(x) + pick<1>(x); }
 // CHECK: inline clad::ValueAndPushforward<double, double> pick_pushforward(std::integral_constant<int, 0>, double x, double _d_x) {
 // CHECK: inline clad::ValueAndPushforward<double, double> pick_pushforward(std::integral_constant<int, 1>, double x, double _d_x) {
 // CHECK: void usesPicks_grad(double x, double *_d_x) {
-// CHECK: _r0 += 1 * pick_pushforward(std::integral_constant<int, 0>(), x, 1.).pushforward;
-// CHECK: _r1 += 1 * pick_pushforward(std::integral_constant<int, 1>(), x, 1.).pushforward;
+// CHECK: _r0 += 1. * pick_pushforward(std::integral_constant<int, 0>(), x, 1.).pushforward;
+// CHECK: _r1 += 1. * pick_pushforward(std::integral_constant<int, 1>(), x, 1.).pushforward;
 
 // CHECK: double usesPicks_darg0(double x) {
 // CHECK: pick_pushforward(std::integral_constant<int, 0>(), x, _d_x);
@@ -53,8 +53,8 @@ double usesScaleAndGet(double x) {
 
 // CHECK: inline clad::ValueAndPushforward<double, double> scale_pushforward(clad::Tag<One>, double x, double _d_x) {
 // CHECK: inline clad::ValueAndPushforward<double, double> scale_pushforward(clad::Tag<Two>, double x, double _d_x) {
-// CHECK: get_pullback(&s, std::integral_constant<int, 1>(), x, 1, &_d_s, &_r2);
-// CHECK: get_pullback(&s, std::integral_constant<int, 5>(), x, 1, &_d_s, &_r3);
+// CHECK: get_pullback(&s, std::integral_constant<int, 1>(), x, 1., &_d_s, &_r2);
+// CHECK: get_pullback(&s, std::integral_constant<int, 5>(), x, 1., &_d_s, &_r3);
 
 // A reference return: reverse mode calls a reverse_forw, which takes the tag
 // too.
@@ -105,7 +105,7 @@ double usesCustomGet(double x) {
   return m.get<1>(x) + m.get<2>(x);
 }
 
-// CHECK: clad::custom_derivatives::class_functions::get_pullback(&m, std::integral_constant<int, 1>(), x, 1, &_d_m, &_r0);
+// CHECK: clad::custom_derivatives::class_functions::get_pullback(&m, std::integral_constant<int, 1>(), x, 1., &_d_m, &_r0);
 
 // A null pointer and a pack of values take tags too. A pointer to a function
 // is covered in NonTypeTemplateCall.cpp.

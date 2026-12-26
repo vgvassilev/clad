@@ -33,8 +33,8 @@ double fn1(double i, double j) {
 }
 
 // CHECK:  double fn1_darg0(double i, double j) {
-// CHECK-NEXT:      double _d_i = 1;
-// CHECK-NEXT:      double _d_j = 0;
+// CHECK-NEXT:      double _d_i = 1.;
+// CHECK-NEXT:      double _d_j = 0.;
 // CHECK-NEXT:      double _d_t = 0;
 // CHECK-NEXT:      double t = 1;
 // CHECK-NEXT:      double &_t0 = (_d_t = _d_t * j + t * _d_j);
@@ -53,8 +53,8 @@ double fn2(double i, double j) {
 }
 
 // CHECK:  double fn2_darg0(double i, double j) {
-// CHECK-NEXT:      double _d_i = 1;
-// CHECK-NEXT:      double _d_j = 0;
+// CHECK-NEXT:      double _d_i = 1.;
+// CHECK-NEXT:      double _d_j = 0.;
 // CHECK-NEXT:      double _t0 = i * i;
 // CHECK-NEXT:      double _t1 = _t0 * j;
 // CHECK-NEXT:      double _d_t = ((_d_i * i + i * _d_i) * j + _t0 * _d_j) * j + _t1 * _d_j;
@@ -75,8 +75,8 @@ double fn3(double i, double j) {
 }
 
 // CHECK:  double fn3_darg0(double i, double j) {
-// CHECK-NEXT:      double _d_i = 1;
-// CHECK-NEXT:      double _d_j = 0;
+// CHECK-NEXT:      double _d_i = 1.;
+// CHECK-NEXT:      double _d_j = 0.;
 // CHECK-NEXT:      double _d_t = 0;
 // CHECK-NEXT:      double t = 1;
 // CHECK-NEXT:      double _t0 = (_d_i * j + i * _d_j);

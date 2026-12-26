@@ -8,7 +8,7 @@ double func(double x) { return std::tgamma(x); } // expected-warning 2{{attempte
 // expected-note@7 2{{the numerical-diff fallback is off for this request}}
 
 //CHECK: double func_darg0(double x) {
-//CHECK-NEXT:     double _d_x = 1;
+//CHECK-NEXT:     double _d_x = 1.;
 //CHECK-NEXT:     return 0.;
 //CHECK-NEXT: }
 

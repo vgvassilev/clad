@@ -16,8 +16,8 @@ double h(double u) { return u * u; }
 double two_calls(double x, double y) { return h(x) + h(y); }
 
 // CHECK: double two_calls_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = h_pushforward(x, _d_x);
 // CHECK-NEXT:     return _t0.pushforward + 0.;
 // CHECK-NEXT: }
@@ -31,8 +31,8 @@ double through_local(double x, double y) {
 }
 
 // CHECK: double through_local_darg1(double x, double y) {
-// CHECK-NEXT:     double _d_x = 0;
-// CHECK-NEXT:     double _d_y = 1;
+// CHECK-NEXT:     double _d_x = 0.;
+// CHECK-NEXT:     double _d_y = 1.;
 // CHECK-NEXT:     double _d_t = _d_y;
 // CHECK-NEXT:     double t = y;
 // CHECK-NEXT:     _d_t = _d_t + _d_x;
@@ -65,7 +65,7 @@ struct MemberState {
 };
 
 // CHECK: double m_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     MemberState _d_this_obj;
 // CHECK-NEXT:     MemberState *_d_this = &_d_this_obj;
 // CHECK-NEXT:     _d_this->c = _d_x;
@@ -84,7 +84,7 @@ struct Functor {
 // CHECK: double operator_call_darg0() {
 // CHECK-NEXT:     Functor _d_this_obj;
 // CHECK-NEXT:     Functor *_d_this = &_d_this_obj;
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = h_pushforward(this->x, _d_x);
 // CHECK-NEXT:     return _t0.pushforward;
 // CHECK-NEXT: }
@@ -98,7 +98,7 @@ double with_indirect_call(double x, int (*f)(int)) {
 }
 
 // CHECK: double with_indirect_call_darg0(double x, int (*f)(int)) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     f(1);
 // CHECK-NEXT:     return _d_x * x + x * _d_x;
 // CHECK-NEXT: }
@@ -137,7 +137,7 @@ double through_ref_capture(double x) {
 }
 
 // CHECK: double through_ref_capture_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_out = 0;
 // CHECK-NEXT:     double out = 0;
 // CHECK-NEXT:     RefCapture _d_f{_d_out, _d_x};

@@ -45,8 +45,8 @@ float func(float x, float y) {
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _ret_value0 = x + y;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_d_x += 1;
-//CHECK-NEXT:         *_d_y += 1;
+//CHECK-NEXT:         *_d_x += 1.F;
+//CHECK-NEXT:         *_d_y += 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         {
@@ -109,11 +109,11 @@ float func2(float x) {
 //CHECK-NEXT:         }
 //CHECK-NEXT:     });
 //CHECK-NEXT:     if (_cond0) {
-//CHECK-NEXT:         *_d_x += 1;
-//CHECK-NEXT:         *_d_x += 1;
+//CHECK-NEXT:         *_d_x += 1.F;
+//CHECK-NEXT:         *_d_x += 1.F;
 //CHECK-NEXT:     } else {
-//CHECK-NEXT:         *_d_x += 1 * x;
-//CHECK-NEXT:         *_d_x += x * 1;
+//CHECK-NEXT:         *_d_x += 1.F * x;
+//CHECK-NEXT:         *_d_x += x * 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     {
 //CHECK-NEXT:         _final_error += std::abs(_d_z * z * {{.+}});
@@ -130,11 +130,11 @@ float func3(float x, float y) { return x > 30 ? x * y : x + y; }
 //CHECK-NEXT:     double _ret_value0 = 0.;
 //CHECK-NEXT:     _ret_value0 = x > 30 ? x * y : x + y;
 //CHECK-NEXT:     if (x > 30) {
-//CHECK-NEXT:         *_d_x += 1 * y;
-//CHECK-NEXT:         *_d_y += x * 1;
+//CHECK-NEXT:         *_d_x += 1.F * y;
+//CHECK-NEXT:         *_d_y += x * 1.F;
 //CHECK-NEXT:     } else {
-//CHECK-NEXT:         *_d_x += 1;
-//CHECK-NEXT:         *_d_y += 1;
+//CHECK-NEXT:         *_d_x += 1.F;
+//CHECK-NEXT:         *_d_y += 1.F;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
@@ -160,8 +160,8 @@ float func4(float x, float y) {
 //CHECK-NEXT:     _cond0 ? (x += 1) : (x *= x);
 //CHECK-NEXT:     _ret_value0 = y / x;
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_d_y += 1 / x;
-//CHECK-NEXT:         float _r0 = 1 * -(y / (x * x));
+//CHECK-NEXT:         *_d_y += 1.F / x;
+//CHECK-NEXT:         float _r0 = 1.F * -(y / (x * x));
 //CHECK-NEXT:         *_d_x += _r0;
 //CHECK-NEXT:     }
 //CHECK-NEXT:     if (_cond0) {

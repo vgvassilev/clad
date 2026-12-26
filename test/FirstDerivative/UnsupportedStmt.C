@@ -17,7 +17,7 @@ double fn_StmtExpr_used(double x) {
 }
 
 // CHECK: double fn_StmtExpr_used_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_val = 0.;
 // CHECK-NEXT:     double val = ({
 // CHECK-NEXT:         double z = 1;
@@ -32,7 +32,7 @@ double fn_indirect_call_init(double x, double (*fp)(double)) {
 }
 
 // CHECK: double fn_indirect_call_init_darg0(double x, double (*fp)(double)) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_r = 0.;
 // CHECK-NEXT:     double r = fp(x);
 // CHECK-NEXT:     return _d_r + _d_x;

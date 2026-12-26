@@ -71,8 +71,8 @@ double repeatedInitName(double x) {
 }
 
 // CHECK-LABEL: void repeatedInitName_grad(double x, double *_d_x) {
-// CHECK:         double _d_values[2] = {0};
-// CHECK:         double _d_values0[1] = {0};
+// CHECK:         double _d_values[2] = {0.};
+// CHECK:         double _d_values0[1] = {0.};
 // CHECK:         clad::move({x, x}, values);
 // CHECK:         clad::move({x * x}, values0);
 

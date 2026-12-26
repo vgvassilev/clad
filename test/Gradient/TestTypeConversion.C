@@ -27,7 +27,7 @@ void fn_type_conversion_grad(float z, int a, float *_d_z, int *_d_a);
 // CHECK-NEXT:         clad::push(_t1, z);
 // CHECK-NEXT:         z = z * a;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     *_d_z += 1;
+// CHECK-NEXT:     *_d_z += 1.F;
 // CHECK-NEXT:     for (_t0 = a > 1 ? ((unsigned {{int|long|long long}})a - 1{{U|UL|ULL}}) : 0{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         {
 // CHECK-NEXT:             z = clad::pop(_t1);
@@ -51,7 +51,7 @@ float fn_enum_cast(float z, int a) {
 // CHECK: void fn_enum_cast_grad(float z, int a, float *_d_z, int *_d_a) {
 // CHECK-NEXT:     Scale _d_s = Scale(0);
 // CHECK-NEXT:     Scale s = Scale(2);
-// CHECK-NEXT:     *_d_z += 1 * (int)s;
+// CHECK-NEXT:     *_d_z += 1.F * (int)s;
 // CHECK-NEXT: }
 
 #define TEST(F, x, y)                                                 \

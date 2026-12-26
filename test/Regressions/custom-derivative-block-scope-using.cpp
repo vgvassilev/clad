@@ -71,7 +71,7 @@ clad::ValueAndPushforward<double, double> quad_pushforward(double x,
 // CHECK-NEXT: using namespace impactx;
 
 // CHECK: double g_darg0(double x) {
-// CHECK-NEXT: double _d_x = 1;
+// CHECK-NEXT: double _d_x = 1.;
 // CHECK-NEXT: using impactx::sq;
 
 int main() {

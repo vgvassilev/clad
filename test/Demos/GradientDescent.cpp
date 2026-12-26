@@ -16,10 +16,10 @@
 // CHECK-NEXT:     double _d_f_x = 0.;
 // CHECK-NEXT:     double f_x = f(theta_0, theta_1, x);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_f_x += 1 * (f_x - y);
-// CHECK-NEXT:         *_d_y += -1 * (f_x - y);
-// CHECK-NEXT:         _d_f_x += (f_x - y) * 1;
-// CHECK-NEXT:         *_d_y += -(f_x - y) * 1;
+// CHECK-NEXT:         _d_f_x += 1. * (f_x - y);
+// CHECK-NEXT:         *_d_y += -1. * (f_x - y);
+// CHECK-NEXT:         _d_f_x += (f_x - y) * 1.;
+// CHECK-NEXT:         *_d_y += -(f_x - y) * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r0 = 0.;

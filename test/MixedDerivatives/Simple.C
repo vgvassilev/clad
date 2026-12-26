@@ -12,8 +12,8 @@ double h_darg0(double t, double c);
 static auto h_darg0_clad_func = clad::differentiate(h, "t");
 
 // CHECK: float f1_darg0(float x, float y) {
-// CHECK-NEXT:    float _d_x = 1;
-// CHECK-NEXT:    float _d_y = 0;
+// CHECK-NEXT:    float _d_x = 1.F;
+// CHECK-NEXT:    float _d_y = 0.F;
 // CHECK-NEXT:    return _d_x * x + x * _d_x + _d_y * y + y * _d_y;
 // CHECK-NEXT: }
 
@@ -40,12 +40,12 @@ float f1(float x, float y) {
 // CHECK: double *_d_d_q = (_d_p ? _d_d_p + 1 : nullptr);
 
 //CHECK:   float f1_darg0_darg1(float x, float y) {
-//CHECK-NEXT:       float _d_x = 0;
-//CHECK-NEXT:       float _d_y = 1;
-//CHECK-NEXT:       float _d__d_x = 0;
-//CHECK-NEXT:       float _d_x0 = 1;
-//CHECK-NEXT:       float _d__d_y = 0;
-//CHECK-NEXT:       float _d_y0 = 0;
+//CHECK-NEXT:       float _d_x = 0.F;
+//CHECK-NEXT:       float _d_y = 1.F;
+//CHECK-NEXT:       float _d__d_x = 0.F;
+//CHECK-NEXT:       float _d_x0 = 1.F;
+//CHECK-NEXT:       float _d__d_y = 0.F;
+//CHECK-NEXT:       float _d_y0 = 0.F;
 //CHECK-NEXT:       return _d__d_x * x + _d_x0 * _d_x + _d_x * _d_x0 + x * _d__d_x + _d__d_y * y + _d_y0 * _d_y + _d_y * _d_y0 + y * _d__d_y;
 //CHECK-NEXT:   }
 

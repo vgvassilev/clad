@@ -28,7 +28,7 @@ template <class T> double named(double x) {
 }
 
 // CHECK: double named_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = length_pushforward(Name({Drift::type, Alloc()}), Name(Name()));
 
 // A temporary, of a class that reads its `const char*` like std::string.
@@ -44,7 +44,7 @@ template <class T> double labeled(double x) {
 }
 
 // CHECK: double labeled_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Label _d_l = Label();
 // CHECK-NEXT:     Label l = Label(Drift::type, 2);
 
@@ -64,7 +64,7 @@ double object(double x) {
 }
 
 // CHECK: double object_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     V _d_arg = {0.};
 // CHECK-NEXT:     W _d_w(_d_arg);
 // CHECK-NEXT:     W w(hp->v);

@@ -15,12 +15,12 @@ struct Experiment {
   }
 
   // CHECK: double operator_call_darg0(double i, double j) {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     Experiment _d_this_obj;
   // CHECK-NEXT:     Experiment *_d_this = &_d_this_obj;
-  // CHECK-NEXT:     double _d_x = 0;
-  // CHECK-NEXT:     double _d_y = 0;
+  // CHECK-NEXT:     double _d_x = 0.;
+  // CHECK-NEXT:     double _d_y = 0.;
   // CHECK-NEXT:     double &_t0 = this->x;
   // CHECK-NEXT:     double _t1 = _t0 * i;
   // CHECK-NEXT:     return (_d_x * i + _t0 * _d_i) * j + _t1 * _d_j;
@@ -39,12 +39,12 @@ struct ExperimentConst {
   }
 
   // CHECK: double operator_call_darg0(double i, double j) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const ExperimentConst _d_this_obj;
   // CHECK-NEXT:     const ExperimentConst *_d_this = &_d_this_obj;
-  // CHECK-NEXT:     double _d_x = 0;
-  // CHECK-NEXT:     double _d_y = 0;
+  // CHECK-NEXT:     double _d_x = 0.;
+  // CHECK-NEXT:     double _d_y = 0.;
   // CHECK-NEXT:     double &_t0 = this->x;
   // CHECK-NEXT:     double _t1 = _t0 * i;
   // CHECK-NEXT:     return (_d_x * i + _t0 * _d_i) * j + _t1 * _d_j;
@@ -63,12 +63,12 @@ struct ExperimentVolatile {
   }
 
   // CHECK: double operator_call_darg0(double i, double j) volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     volatile ExperimentVolatile _d_this_obj;
   // CHECK-NEXT:     volatile ExperimentVolatile *_d_this = &_d_this_obj;
-  // CHECK-NEXT:     double _d_x = 0;
-  // CHECK-NEXT:     double _d_y = 0;
+  // CHECK-NEXT:     double _d_x = 0.;
+  // CHECK-NEXT:     double _d_y = 0.;
   // CHECK-NEXT:     volatile double &_t0 = this->x;
   // CHECK-NEXT:     double _t1 = _t0 * i;
   // CHECK-NEXT:     return (_d_x * i + _t0 * _d_i) * j + _t1 * _d_j;
@@ -87,12 +87,12 @@ struct ExperimentConstVolatile {
   }
 
   // CHECK: double operator_call_darg0(double i, double j) const volatile {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     const volatile ExperimentConstVolatile _d_this_obj;
   // CHECK-NEXT:     const volatile ExperimentConstVolatile *_d_this = &_d_this_obj;
-  // CHECK-NEXT:     double _d_x = 0;
-  // CHECK-NEXT:     double _d_y = 0;
+  // CHECK-NEXT:     double _d_x = 0.;
+  // CHECK-NEXT:     double _d_y = 0.;
   // CHECK-NEXT:     volatile double &_t0 = this->x;
   // CHECK-NEXT:     double _t1 = _t0 * i;
   // CHECK-NEXT:     return (_d_x * i + _t0 * _d_i) * j + _t1 * _d_j;
@@ -113,12 +113,12 @@ namespace outer {
       }
 
       // CHECK: double operator_call_darg0(double i, double j) {
-      // CHECK-NEXT:     double _d_i = 1;
-      // CHECK-NEXT:     double _d_j = 0;
+      // CHECK-NEXT:     double _d_i = 1.;
+      // CHECK-NEXT:     double _d_j = 0.;
       // CHECK-NEXT:     outer::inner::ExperimentNNS _d_this_obj;
       // CHECK-NEXT:     outer::inner::ExperimentNNS *_d_this = &_d_this_obj;
-      // CHECK-NEXT:     double _d_x = 0;
-      // CHECK-NEXT:     double _d_y = 0;
+      // CHECK-NEXT:     double _d_x = 0.;
+      // CHECK-NEXT:     double _d_y = 0.;
       // CHECK-NEXT:     double &_t0 = this->x;
       // CHECK-NEXT:     double _t1 = _t0 * i;
       // CHECK-NEXT:     return (_d_x * i + _t0 * _d_i) * j + _t1 * _d_j;
@@ -145,8 +145,8 @@ struct Widget {
   // CHECK:   double operator_call_darg0() {
   // CHECK-NEXT:       Widget _d_this_obj;
   // CHECK-NEXT:       Widget *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 1;
-  // CHECK-NEXT:       double _d_j = 0;
+  // CHECK-NEXT:       double _d_i = 1.;
+  // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       double &_t0 = this->i;
   // CHECK-NEXT:       double &_t1 = this->i;
   // CHECK-NEXT:       _d_j = _d_i * _t1 + _t0 * _d_i;
@@ -184,8 +184,8 @@ struct WidgetConstVolatile {
   // CHECK:   double operator_call_darg0() const volatile {
   // CHECK-NEXT:       const volatile WidgetConstVolatile _d_this_obj;
   // CHECK-NEXT:       const volatile WidgetConstVolatile *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 1;
-  // CHECK-NEXT:       double _d_j = 0;
+  // CHECK-NEXT:       double _d_i = 1.;
+  // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       volatile double &_t0 = this->i;
   // CHECK-NEXT:       volatile double &_t1 = this->i;
   // CHECK-NEXT:       _d_j = _d_i * _t1 + _t0 * _d_i;
@@ -230,9 +230,9 @@ struct WidgetArr {
   // CHECK:   double operator_call_darg2_3() {
   // CHECK-NEXT:       WidgetArr _d_this_obj;
   // CHECK-NEXT:       WidgetArr *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 0;
-  // CHECK-NEXT:       double _d_j = 0;
-  // CHECK-NEXT:       double _d_arr[10] = {0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+  // CHECK-NEXT:       double _d_i = 0.;
+  // CHECK-NEXT:       double _d_j = 0.;
+  // CHECK-NEXT:       double _d_arr[10] = {0., 0., 0., 1., 0., 0., 0., 0., 0., 0.};
   // CHECK-NEXT:       double _d_temp = 0;
   // CHECK-NEXT:       double temp = 0;
   // CHECK-NEXT:       {
@@ -256,9 +256,9 @@ struct WidgetArr {
   // CHECK:   double operator_call_darg2_5() {
   // CHECK-NEXT:       WidgetArr _d_this_obj;
   // CHECK-NEXT:       WidgetArr *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 0;
-  // CHECK-NEXT:       double _d_j = 0;
-  // CHECK-NEXT:       double _d_arr[10] = {0, 0, 0, 0, 0, 1, 0, 0, 0, 0};
+  // CHECK-NEXT:       double _d_i = 0.;
+  // CHECK-NEXT:       double _d_j = 0.;
+  // CHECK-NEXT:       double _d_arr[10] = {0., 0., 0., 0., 0., 1., 0., 0., 0., 0.};
   // CHECK-NEXT:       double _d_temp = 0;
   // CHECK-NEXT:       double temp = 0;
   // CHECK-NEXT:       {
@@ -315,8 +315,8 @@ struct WidgetPointer {
   // CHECK:   double operator_call_darg2_3() {
   // CHECK-NEXT:       WidgetPointer _d_this_obj;
   // CHECK-NEXT:       WidgetPointer *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 0;
-  // CHECK-NEXT:       double _d_j = 0;
+  // CHECK-NEXT:       double _d_i = 0.;
+  // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       double *_d_arr = nullptr;
   // CHECK-NEXT:       double _d_temp = 0;
   // CHECK-NEXT:       double temp = 0;
@@ -344,8 +344,8 @@ struct WidgetPointer {
   // CHECK:   double operator_call_darg2_5() {
   // CHECK-NEXT:       WidgetPointer _d_this_obj;
   // CHECK-NEXT:       WidgetPointer *_d_this = &_d_this_obj;
-  // CHECK-NEXT:       double _d_i = 0;
-  // CHECK-NEXT:       double _d_j = 0;
+  // CHECK-NEXT:       double _d_i = 0.;
+  // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       double *_d_arr = nullptr;
   // CHECK-NEXT:       double _d_temp = 0;
   // CHECK-NEXT:       double temp = 0;
@@ -413,8 +413,8 @@ int main() {
   };
 
   // CHECK: inline constexpr double operator_call_darg0(double i, double j) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     double _t0 = i * i;
   // CHECK-NEXT:     return (_d_i * i + i * _d_i) * j + _t0 * _d_j;
   // CHECK-NEXT: }
@@ -424,8 +424,8 @@ int main() {
   };
 
   // CHECK: inline constexpr double operator_call_darg0(double i, double jj) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_jj = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_jj = 0.;
   // CHECK-NEXT:     double _t0 = x * i;
   // CHECK-NEXT:     return (x * _d_i) * jj + _t0 * _d_jj;
   // CHECK-NEXT: }
@@ -433,8 +433,8 @@ int main() {
   auto lambdaNNS = outer::inner::lambdaNNS;
 
   // CHECK: inline constexpr double operator_call_darg0(double i, double j) const {
-  // CHECK-NEXT:     double _d_i = 1;
-  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_i = 1.;
+  // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     double _t0 = i * i;
   // CHECK-NEXT:     return (_d_i * i + i * _d_i) * j + _t0 * _d_j;
   // CHECK-NEXT: }

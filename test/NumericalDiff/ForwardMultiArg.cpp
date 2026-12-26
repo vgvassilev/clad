@@ -23,7 +23,7 @@ double f(double x, double y) { return std::copysign(x * x, y + x); }
 double g(double x) { return std::copysign(x * x, 2.0); }
 
 // CHECK: double g_darg0(double x) {
-// CHECK-NEXT: double _d_x = 1;
+// CHECK-NEXT: double _d_x = 1.;
 // CHECK-NEXT: return numerical_diff::forward_central_difference_tangent<double (*)(double, double){{.*}}>(std::copysign, _d_x * x + x * _d_x, x * x, 0, 0, x * x, 2.);
 
 // An enumeration takes no step, and has no tangent to multiply.

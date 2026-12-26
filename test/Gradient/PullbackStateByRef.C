@@ -43,7 +43,7 @@ double f(double x) { return *rec(&x); }
 //CHECK-NEXT:     clad::pullback_state<Recorded> _state0 = {{.*}};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = clad::custom_derivatives::rec_reverse_forw(&x, _d_x, _state0);
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_t0.adjoint += 1;
+//CHECK-NEXT:         *_t0.adjoint += 1.;
 //CHECK-NEXT:         clad::custom_derivatives::rec_pullback(&x, _d_x, _state0);
 //CHECK-NEXT:     }
 //CHECK-NEXT:     *_d_x += _d_x0;
@@ -72,7 +72,7 @@ double fv(double x) { return *val(&x); }
 //CHECK-NEXT:     clad::pullback_state<double> _state0 = {0.};
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = clad::custom_derivatives::val_reverse_forw(&x, _d_x, _state0);
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_t0.adjoint += 1;
+//CHECK-NEXT:         *_t0.adjoint += 1.;
 //CHECK-NEXT:         clad::custom_derivatives::val_pullback(&x, _d_x, _state0);
 //CHECK-NEXT:     }
 //CHECK-NEXT:     *_d_x += _d_x0;

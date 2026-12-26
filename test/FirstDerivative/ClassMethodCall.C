@@ -73,8 +73,8 @@ public:
 
   float vm_darg0(float x, float y);
   //CHECK:   float A::vm_darg0(float x, float y) {
-  //CHECK-NEXT:       float _d_x = 1;
-  //CHECK-NEXT:       float _d_y = 0;
+  //CHECK-NEXT:       float _d_x = 1.F;
+  //CHECK-NEXT:       float _d_y = 0.F;
   //CHECK-NEXT:       A _d_this_obj;
   //CHECK-NEXT:       A *_d_this = &_d_this_obj;
   //CHECK-NEXT:       return _d_x + _d_y;
@@ -92,8 +92,8 @@ public:
 
   float vm_darg0(float x, float y);
   //CHECK:   float B::vm_darg0(float x, float y) {
-  //CHECK-NEXT:       float _d_x = 1;
-  //CHECK-NEXT:       float _d_y = 0;
+  //CHECK-NEXT:       float _d_x = 1.F;
+  //CHECK-NEXT:       float _d_y = 0.F;
   //CHECK-NEXT:       B _d_this_obj;
   //CHECK-NEXT:       B *_d_this = &_d_this_obj;
   //CHECK-NEXT:       return _d_x * x + x * _d_x + _d_y * y + y * _d_y;
@@ -118,8 +118,8 @@ int main () {
   printf("Result is = %f\n", vm_darg0_B.execute(b, 2, 3)); // CHECK-EXEC: Result is = 4.0000
   printf("%s\n", vm_darg0_B.getCode());
   //CHECK-EXEC:   float B::vm_darg0(float x, float y) {
-  //CHECK-EXEC-NEXT:       float _d_x = 1;
-  //CHECK-EXEC-NEXT:       float _d_y = 0;
+  //CHECK-EXEC-NEXT:       float _d_x = 1.F;
+  //CHECK-EXEC-NEXT:       float _d_y = 0.F;
   //CHECK-EXEC-NEXT:       B _d_this_obj;
   //CHECK-EXEC-NEXT:       B *_d_this = &_d_this_obj;
   //CHECK-EXEC-NEXT:       return _d_x * x + x * _d_x + _d_y * y + y * _d_y;

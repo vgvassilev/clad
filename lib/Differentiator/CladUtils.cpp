@@ -1539,10 +1539,10 @@ namespace clad {
       if ((T->isScalarType() || T->isPointerType()) && !T->isReferenceType())
         return ConstantFolder::synthesizeLiteral(T, S.getASTContext(),
                                                  /*val=*/0);
-      if (isa<ConstantArrayType>(T)) {
-        Expr* zero =
-            ConstantFolder::synthesizeLiteral(T, S.getASTContext(), /*val=*/0);
-        return S.ActOnInitList(noLoc, {zero}, noLoc).get();
+      if (const auto* CAT = S.getASTContext().getAsConstantArrayType(T)) {
+        if (Expr* zero = getZeroInit(CAT->getElementType(), S))
+          return S.ActOnInitList(noLoc, {zero}, noLoc).get();
+        return S.ActOnInitList(noLoc, {}, noLoc).get();
       }
       if (const auto* RD = T->getAsCXXRecordDecl())
         if (RD->hasDefinition() && !RD->isUnion() && RD->isAggregate()) {

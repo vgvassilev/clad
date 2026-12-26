@@ -13,11 +13,11 @@ public:
 
   // CHECK: void SimpleFunctions::mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -25,11 +25,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -40,11 +40,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -55,11 +55,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -67,11 +67,11 @@ public:
 
   // CHECK: void SimpleFunctions::lval_ref_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) & {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -81,11 +81,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_lval_ref_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const & {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -96,11 +96,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_lval_ref_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile & {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -111,11 +111,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_lval_ref_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile & {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -123,11 +123,11 @@ public:
 
   // CHECK: void SimpleFunctions::rval_ref_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) && {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -137,11 +137,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_rval_ref_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const && {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -152,11 +152,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_rval_ref_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile && {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -167,11 +167,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_rval_ref_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile && {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -181,11 +181,11 @@ public:
 
   // CHECK: void SimpleFunctions::noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -195,11 +195,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -210,11 +210,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -225,11 +225,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -239,11 +239,11 @@ public:
 
   // CHECK: void SimpleFunctions::lval_ref_noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) & noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -253,11 +253,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_lval_ref_noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const & noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -268,11 +268,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_lval_ref_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile & noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -283,11 +283,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_lval_ref_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile & noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -297,11 +297,11 @@ public:
 
   // CHECK: void SimpleFunctions::rval_ref_noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) && noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -311,11 +311,11 @@ public:
 
   // CHECK: void SimpleFunctions::const_rval_ref_noexcept_mem_fn_grad(double i, double j, SimpleFunctions *_d_this, double *_d_i, double *_d_j) const && noexcept {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -326,11 +326,11 @@ public:
   // CHECK: void SimpleFunctions::volatile_rval_ref_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) volatile && noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -341,11 +341,11 @@ public:
   // CHECK: void SimpleFunctions::const_volatile_rval_ref_noexcept_mem_fn_grad(double i, double j, volatile SimpleFunctions *_d_this, double *_d_i, double *_d_j) const volatile && noexcept {
   // CHECK-NEXT:     double _t0 = (this->x + this->y);
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += _t0 * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
-  // CHECK-NEXT:         *_d_j += i * 1;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += _t0 * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
+  // CHECK-NEXT:         *_d_j += i * 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -354,10 +354,10 @@ public:
   // CHECK: void partial_mem_fn_grad_0(double i, double j, SimpleFunctions *_d_this, double *_d_i) {
   // CHECK-NEXT:     double _d_j = 0.;
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         _d_this->x += 1 * i;
-  // CHECK-NEXT:         _d_this->y += 1 * i;
-  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1;
-  // CHECK-NEXT:         *_d_i += 1 * j;
+  // CHECK-NEXT:         _d_this->x += 1. * i;
+  // CHECK-NEXT:         _d_this->y += 1. * i;
+  // CHECK-NEXT:         *_d_i += (this->x + this->y) * 1.;
+  // CHECK-NEXT:         *_d_i += 1. * j;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -366,8 +366,8 @@ public:
   
   // CHECK: static void static_mem_fn_grad(double u, double v, double *_d_u, double *_d_v) {
   // CHECK-NEXT:     {
-  // CHECK-NEXT:         *_d_u += 1;
-  // CHECK-NEXT:         *_d_v += 1;
+  // CHECK-NEXT:         *_d_u += 1.;
+  // CHECK-NEXT:         *_d_v += 1.;
   // CHECK-NEXT:     }
   // CHECK-NEXT: }
 
@@ -418,9 +418,9 @@ double fn(double i,double j) {
 
 // CHECK: void fn_grad(double i, double j, double *_d_i, double *_d_j) {
 // CHECK-NEXT:     {
-// CHECK-NEXT:         *_d_i += 1 * j * i;
-// CHECK-NEXT:         *_d_i += i * 1 * j;
-// CHECK-NEXT:         *_d_j += i * i * 1;
+// CHECK-NEXT:         *_d_i += 1. * j * i;
+// CHECK-NEXT:         *_d_i += i * 1. * j;
+// CHECK-NEXT:         *_d_j += i * i * 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -460,7 +460,7 @@ double fn2(SimpleFunctions& sf, double i) {
 // CHECK-NEXT:     _tracker0.clear();
 // CHECK-NEXT:     clad::ValueAndAdjoint<double &, double &> _t0 = ref_mem_fn_reverse_forw(&sf, i, _d_sf, 0., _tracker0);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _t0.adjoint += 1;
+// CHECK-NEXT:         _t0.adjoint += 1.;
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         double _r0 = 0.;
 // CHECK-NEXT:         ref_mem_fn_pullback(&sf, i, _d_sf, &_r0);
@@ -499,7 +499,7 @@ double fn5(SimpleFunctions& v, double value) {
 // CHECK-NEXT:     clad::restore_tracker _tracker0 = {};
 // CHECK-NEXT:     _tracker0.clear();
 // CHECK-NEXT:     operator_plus_equal_reverse_forw(&v, value, _d_v, 0., _tracker0);
-// CHECK-NEXT:     (*_d_v).x += 1;
+// CHECK-NEXT:     (*_d_v).x += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         double _r0 = 0.;
@@ -533,7 +533,7 @@ double fn4(SimpleFunctions& v) {
 // CHECK-NEXT:     clad::restore_tracker _tracker0 = {};
 // CHECK-NEXT:     _tracker0.clear();
 // CHECK-NEXT:     operator_plus_plus_reverse_forw(&v, _d_v, _tracker0);
-// CHECK-NEXT:     (*_d_v).x += 1;
+// CHECK-NEXT:     (*_d_v).x += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _tracker0.restore();
 // CHECK-NEXT:         operator_plus_plus_pullback(&v, _d_v);
@@ -599,7 +599,7 @@ double fn6(double u, double v) {
 // CHECK-NEXT:      double _t1 = w;
 // CHECK-NEXT:      SafeTestClass s3(w);
 // CHECK-NEXT:      SafeTestClass _d_s3(_d_w);
-// CHECK-NEXT:      *_d_v += 1;
+// CHECK-NEXT:      *_d_v += 1.;
 // CHECK-NEXT:      w = _t1;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r0 = 0.;  
@@ -642,7 +642,7 @@ double fn8(double x, double y) {
 // CHECK-NEXT:     clad::forward_sweep([&] {
 // CHECK-NEXT:         if (s.Cond(y))
 // CHECK-NEXT:             return;
-// CHECK-NEXT:         *_d_y += 1;
+// CHECK-NEXT:         *_d_y += 1.;
 // CHECK-NEXT:     });
 // CHECK-NEXT:     if (s.Cond(y))
 // CHECK-NEXT:         ;
@@ -661,7 +661,7 @@ double fn9(double x, double y) {
 // CHECK-NEXT:      S *s = new S({x, false});
 // CHECK-NEXT:      double _d_res = 0.;
 // CHECK-NEXT:      double res = s->getVal();
-// CHECK-NEXT:      _d_res += 1;
+// CHECK-NEXT:      _d_res += 1.;
 // CHECK-NEXT:      getVal_pullback(s, _d_res, _d_s);
 // CHECK-NEXT:      *_d_x += (*_d_s).val;
 // CHECK-NEXT:      delete s;
@@ -688,7 +688,7 @@ double fn10(double x, double y) {
 // CHECK-NEXT:      S _t1 = ((s - 4 * x) - y);
 // CHECK-NEXT:      {
 // CHECK-NEXT:          S _r0 = {0., false};
-// CHECK-NEXT:          getVal_pullback(&_t1, 1, &_r0);
+// CHECK-NEXT:          getVal_pullback(&_t1, 1., &_r0);
 // CHECK-NEXT:          S _r1 = {0., false};
 // CHECK-NEXT:          operator_minus_pullback(&_t0, y, _r0, &_r1, _d_y);
 // CHECK-NEXT:          double _r2 = 0.;
@@ -744,7 +744,7 @@ double fn11(double u, double v) {
 // CHECK-NEXT:      a.setData(u);
 // CHECK-NEXT:      res += a.data * v;
 // CHECK-NEXT:      _tracker0.clear();
-// CHECK-NEXT:      _d_res += 1;
+// CHECK-NEXT:      _d_res += 1.;
 // CHECK-NEXT:      {
 // CHECK-NEXT:          _tracker0.restore();
 // CHECK-NEXT:          increment_pullback(&a, &_d_a);
@@ -788,7 +788,7 @@ float fn12(const B b, const float* in) {
 // CHECK-NEXT:      float _d_res = 0.F;
 // CHECK-NEXT:      float res = 0;
 // CHECK-NEXT:      b.scale(in, &res);
-// CHECK-NEXT:      _d_res += 1;
+// CHECK-NEXT:      _d_res += 1.F;
 // CHECK-NEXT:      scale_pullback(&b, in, &res, _d_b, &_d_res);
 // CHECK-NEXT:  }
 
@@ -823,7 +823,7 @@ double fn13(double x) {
 // CHECK-NEXT:      c.d[0] = x;
 // CHECK-NEXT:      c.d[1] = x;
 // CHECK-NEXT:      clad::ValueAndAdjoint<const double *, double *> _t0 = data_reverse_forw(&c, &_d_c);
-// CHECK-NEXT:      prod_pullback(_t0.value, 1, _t0.adjoint);
+// CHECK-NEXT:      prod_pullback(_t0.value, 1., _t0.adjoint);
 // CHECK-NEXT:      {
 // CHECK-NEXT:          double _r_d1 = _d_c.d[1];
 // CHECK-NEXT:          _d_c.d[1] = 0.;
@@ -858,8 +858,8 @@ double fn14(double x) {
 // CHECK-NEXT:      clad::ValueAndAdjoint<const int *, int *> _t0 = func_reverse_forw(&d, &_d_d);
 // CHECK-NEXT:      clad::ValueAndAdjoint<const int *, int *> _t1 = func_reverse_forw(&d, &_d_d);
 // CHECK-NEXT:      {
-// CHECK-NEXT:          *_d_x += 1 * *_t0.value;
-// CHECK-NEXT:          *_t1.adjoint += x * 1;
+// CHECK-NEXT:          *_d_x += 1. * *_t0.value;
+// CHECK-NEXT:          *_t1.adjoint += x * 1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
 // CHECK-NEXT:          int _r_d0 = _d_d.value;
@@ -1038,10 +1038,10 @@ int main() {
   // CHECK-NEXT:       double _d_j = 0.;
   // CHECK-NEXT:       double _t0 = (this->x + this->y);
   // CHECK-NEXT:       {
-  // CHECK-NEXT:           _d_this->x += 1 * i;
-  // CHECK-NEXT:           _d_this->y += 1 * i;
-  // CHECK-NEXT:           *_d_i += _t0 * 1;
-  // CHECK-NEXT:           *_d_i += 1 * j;
+  // CHECK-NEXT:           _d_this->x += 1. * i;
+  // CHECK-NEXT:           _d_this->y += 1. * i;
+  // CHECK-NEXT:           *_d_i += _t0 * 1.;
+  // CHECK-NEXT:           *_d_i += 1. * j;
   // CHECK-NEXT:       }
   // CHECK-NEXT:   }
 
@@ -1050,9 +1050,9 @@ int main() {
   // CHECK:   void const_volatile_rval_ref_mem_fn_grad_1(double i, double j, volatile SimpleFunctions *_d_this, double *_d_j) const volatile && {
   // CHECK-NEXT:       double _d_i = 0.;
   // CHECK-NEXT:       {
-  // CHECK-NEXT:           _d_this->x += 1 * i;
-  // CHECK-NEXT:           _d_this->y += 1 * i;
-  // CHECK-NEXT:           *_d_j += i * 1;
+  // CHECK-NEXT:           _d_this->x += 1. * i;
+  // CHECK-NEXT:           _d_this->y += 1. * i;
+  // CHECK-NEXT:           *_d_j += i * 1.;
   // CHECK-NEXT:       }
   // CHECK-NEXT:   }
 
@@ -1080,7 +1080,7 @@ int main() {
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r2 = 0.;
 // CHECK-NEXT:         double _r3 = 0.;
-// CHECK-NEXT:         mem_fn_pullback(&sf, i, j, 1, &_d_sf, &_r2, &_r3);
+// CHECK-NEXT:         mem_fn_pullback(&sf, i, j, 1., &_d_sf, &_r2, &_r3);
 // CHECK-NEXT:         *_d_i += _r2;
 // CHECK-NEXT:         *_d_j += _r3;
 // CHECK-NEXT:     }

@@ -22,7 +22,7 @@ double fpowi(double x) { return __builtin_powi(x, 2); } // expected-warning {{at
 // expected-note@-1 {{numerical differentiation is not viable for '__builtin_powi'; considering '__builtin_powi' as 0}}
 
 // CHECK: double fpowi_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     return 0.;
 
 int main() {

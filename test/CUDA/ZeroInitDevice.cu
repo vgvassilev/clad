@@ -33,7 +33,7 @@ struct CustomStruct1{
 __host__ __device__ double dummy_func(double x) { return x * 3.0; }
 
 // CHECK: void dummy_func_grad(double x, double *_d_x) {
-// CHECK-NEXT:     *_d_x += 1 * 3.;
+// CHECK-NEXT:     *_d_x += 1. * 3.;
 // CHECK-NEXT: }
 
 __global__ void zero_init_device(double* out) {

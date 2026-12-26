@@ -18,8 +18,8 @@ double fn1(double i, double j) {
 }
 
 // CHECK: double fn1_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double *_d_p = &_d_i;
 // CHECK-NEXT:     double *p = &i;
 // CHECK-NEXT:     double **_d_q = new double *;
@@ -42,8 +42,8 @@ double fn2(double i, double j) {
 }
 
 // CHECK: double fn2_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     return _d_i * j + i * _d_j;
 // CHECK-NEXT: }
 
@@ -57,8 +57,8 @@ double fn3(double i, double j) {
 }
 
 // CHECK: double fn3_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double *_d_p = new double [2];
 // CHECK-NEXT:     double *p = new double [2];
 // CHECK-NEXT:     _d_p[0] = _d_i + _d_j;
@@ -80,8 +80,8 @@ double fn4(double i, double j) {
 }
 
 // CHECK: double fn4_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double *_d_p = new double(7 * _d_i + _d_j);
 // CHECK-NEXT:     double *p = new double(7 * i + j);
 // CHECK-NEXT:     double _d_q = *_d_p + 9 * _d_i;
@@ -104,8 +104,8 @@ double fn5(double i, double j) {
 }
 
 // CHECK: double fn5_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     double _d_arr[2] = {7 * _d_i, 9 * _d_i};
 // CHECK-NEXT:     double arr[2] = {7 * i, 9 * i};
 // CHECK-NEXT:     *(_d_arr + 1) += 11 * _d_i;
@@ -138,7 +138,7 @@ double fn6 (double i) {
 }
 
 // CHECK: double fn6_darg0(double i) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     T *_d_t = new T({_d_i, /*implicit*/(int)0});
 // CHECK-NEXT:     T *t = new T({i, /*implicit*/(int)0});
 // CHECK-NEXT:     double _d_res = _d_t->i;
@@ -163,7 +163,7 @@ double fn7(double i) {
 }
 
 // CHECK: double fn7_darg0(double i) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     {{(clad::)?}}ValueAndPushforward<void *, void *> _t0 = clad::custom_derivatives::malloc_pushforward(8UL, 0UL);
 // CHECK-NEXT:     double *_d_p = (double *)_t0.pushforward;
 // CHECK-NEXT:     double *p = (double *)_t0.value;
@@ -237,7 +237,7 @@ double fn11(double x) {
 }
 
 // CHECK: double fn11_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_buf[1] = {_d_x};
 // CHECK-NEXT:     double buf[1] = {x};
 // CHECK-NEXT:     new (_d_buf) double(_d_buf[0] * x + buf[0] * _d_x);
@@ -259,7 +259,7 @@ double fn12(double x) {
 }
 
 // CHECK: double fn12_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Cell _d_c{_d_x};
 // CHECK-NEXT:     Cell c{x};
 // CHECK-NEXT:     double &_t0 = c.v;
@@ -277,7 +277,7 @@ double fn13(double x) {
 }
 
 // CHECK: double fn13_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double *_d_p = clad_addressof(_d_x);
 // CHECK-NEXT:     double *p = __builtin_addressof(x);
 // CHECK-NEXT:     return *_d_p * 3;
@@ -297,7 +297,7 @@ double fn14(double x) {
 }
 
 // CHECK: double fn14_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     Box _d_b{_d_x};
 // CHECK-NEXT:     Box b{x};
 // CHECK-NEXT:     Box *_d_p = clad_addressof(_d_b);

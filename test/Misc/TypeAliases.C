@@ -68,7 +68,7 @@ double pointerAlias(double x) {
   return *p * x;
 }
 // CHECK: double pointerAlias_darg0(double x) {
-// CHECK-NEXT: double _d_x = 1;
+// CHECK-NEXT: double _d_x = 1.;
 // CHECK-NEXT: typedef double real;
 // CHECK-NEXT: using ptr = const real *;
 // CHECK-NEXT: real _d_y = _d_x * x + x * _d_x;

@@ -33,8 +33,8 @@ double f(double x) {
 // CHECK-NEXT: Str s("a");
 // CHECK-NEXT: Str _d_s({{.*}});
 // CHECK-NOT: init
-// CHECK: *_d_x += 1 * x;
-// CHECK-NEXT: *_d_x += x * 1;
+// CHECK: *_d_x += 1. * x;
+// CHECK-NEXT: *_d_x += x * 1.;
 
 int main() {
   auto g = clad::gradient(f);

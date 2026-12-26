@@ -185,11 +185,11 @@ int main() {
     // CHECK-NEXT:     {
     // CHECK-NEXT:         double _r0 = 0.;
     // CHECK-NEXT:         double _r1 = 0.;
-    // CHECK-NEXT:         mem_fn_1_pullback(&obj, i, j, 1, &_d_obj, &_r0, &_r1);
+    // CHECK-NEXT:         mem_fn_1_pullback(&obj, i, j, 1., &_d_obj, &_r0, &_r1);
     // CHECK-NEXT:         *_d_i += _r0;
     // CHECK-NEXT:         *_d_j += _r1;
-    // CHECK-NEXT:         *_d_i += 1 * j;
-    // CHECK-NEXT:         *_d_j += i * 1;
+    // CHECK-NEXT:         *_d_i += 1. * j;
+    // CHECK-NEXT:         *_d_j += i * 1.;
     // CHECK-NEXT:     }
     // CHECK-NEXT: }
     
@@ -197,9 +197,9 @@ int main() {
     // CHECK-NEXT:     SimpleFunctions1 obj(2, 3);
     // CHECK-NEXT:     SimpleFunctions1 _d_obj(0, 0);
     // CHECK-NEXT:     {
-    // CHECK-NEXT:         _d_obj.x += 1 * obj.y;
-    // CHECK-NEXT:         *_d_i += 1 * j;
-    // CHECK-NEXT:         *_d_j += i * 1;
+    // CHECK-NEXT:         _d_obj.x += 1. * obj.y;
+    // CHECK-NEXT:         *_d_i += 1. * j;
+    // CHECK-NEXT:         *_d_j += i * 1.;
     // CHECK-NEXT:     }
     // CHECK-NEXT: }
     
@@ -207,17 +207,17 @@ int main() {
     // CHECK-NEXT:     SimpleFunctions1 obj(2, 3);
     // CHECK-NEXT:     SimpleFunctions1 _d_obj(0, 0);
     // CHECK-NEXT:     {
-    // CHECK-NEXT:         *_d_obj.x_pointer += 1 * *obj.y_pointer;
-    // CHECK-NEXT:         *_d_i += 1 * j;
-    // CHECK-NEXT:         *_d_j += i * 1;
+    // CHECK-NEXT:         *_d_obj.x_pointer += 1. * *obj.y_pointer;
+    // CHECK-NEXT:         *_d_i += 1. * j;
+    // CHECK-NEXT:         *_d_j += i * 1.;
     // CHECK-NEXT:     }
     // CHECK-NEXT: }
 
     // CHECK: void fn_s2_mem_fn_grad(double i, double j, double *_d_i, double *_d_j) {
     // CHECK-NEXT:     SimpleFunctions2 obj(2, 3);
     // CHECK-NEXT:     {
-    // CHECK-NEXT:         *_d_i += 1 * j;
-    // CHECK-NEXT:         *_d_j += i * 1;
+    // CHECK-NEXT:         *_d_i += 1. * j;
+    // CHECK-NEXT:         *_d_j += i * 1.;
     // CHECK-NEXT:     }
     // CHECK-NEXT: }
 
@@ -227,8 +227,8 @@ int main() {
   
     // CHECK: void fn_non_diff_call_grad(double i, double j, double *_d_i, double *_d_j) {
     // CHECK-NEXT:     {
-    // CHECK-NEXT:         *_d_i += 1 * j;
-    // CHECK-NEXT:         *_d_j += i * 1;
+    // CHECK-NEXT:         *_d_i += 1. * j;
+    // CHECK-NEXT:         *_d_j += i * 1.;
     // CHECK-NEXT:     }
     // CHECK-NEXT: }
 
@@ -240,7 +240,7 @@ int main() {
     // CHECK-NEXT:         SimpleFunctions2 obj1(j, j);
     // CHECK-NEXT:         {
     // CHECK-NEXT:             double _r0 = 0.;
-    // CHECK-NEXT:             fn_non_diff_param_pullback(i, obj1, 1, &_r0);
+    // CHECK-NEXT:             fn_non_diff_param_pullback(i, obj1, 1., &_r0);
     // CHECK-NEXT:             *_d_i += _r0;
     // CHECK-NEXT:         }
     // CHECK-NEXT:     }
@@ -266,6 +266,6 @@ int main() {
   clad::gradient(fn_non_diff_ptr_param, "input");
 
   // CHECK: void fn_non_diff_ptr_param_grad_0(float *input, const float *factors, float *buffer, float *_d_input) {
-  // CHECK-NEXT:    _d_input[0] += 1;
+  // CHECK-NEXT:    _d_input[0] += 1.F;
   // CHECK-NEXT: }
 }

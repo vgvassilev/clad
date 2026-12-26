@@ -21,7 +21,7 @@ double byRef(T& t) { return t.x * t.x; }
 
 // CHECK: double byRef_darg0_x(T &t) {
 // CHECK-NEXT:     T _d_t = {0.};
-// CHECK-NEXT:     _d_t.x = 1;
+// CHECK-NEXT:     _d_t.x = 1.;
 // CHECK-NEXT:     double &_t0 = t.x;
 // CHECK-NEXT:     double &_t1 = t.x;
 // CHECK-NEXT:     return _d_t.x * _t1 + _t0 * _d_t.x;
@@ -31,7 +31,7 @@ double nestedByRef(Outer& o) { return o.t.x * o.t.x; }
 
 // CHECK: double nestedByRef_darg0_t_x(Outer &o) {
 // CHECK-NEXT:     Outer _d_o = {{[{][{]}}0.{{[}][}]}};
-// CHECK-NEXT:     _d_o.t.x = 1;
+// CHECK-NEXT:     _d_o.t.x = 1.;
 
 int main() {
   T t{3};

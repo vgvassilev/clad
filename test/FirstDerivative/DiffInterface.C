@@ -10,7 +10,7 @@ int f_1(float y) {
 }
 
 // CHECK: int f_1_darg0(float y) {
-// CHECK-NEXT: float _d_y = 1;
+// CHECK-NEXT: float _d_y = 1.F;
 // CHECK-NEXT: int _d_x = 0, _d_z = 0;
 // CHECK-NEXT: int x = 1, z = 3;
 // CHECK-NEXT: float _t0 = x * y;
@@ -23,7 +23,7 @@ int f_2(int x, float y, int z) {
 
 // CHECK: int f_2_darg0(int x, float y, int z) {
 // CHECK-NEXT: int _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: int _d_z = 0;
 // CHECK-NEXT: float _t0 = x * y;
 // CHECK-NEXT: return (_d_x * y + x * _d_y) * z + _t0 * _d_z;
@@ -32,7 +32,7 @@ int f_2(int x, float y, int z) {
 // x * z
 // CHECK: int f_2_darg1(int x, float y, int z) {
 // CHECK-NEXT: int _d_x = 0;
-// CHECK-NEXT: float _d_y = 1;
+// CHECK-NEXT: float _d_y = 1.F;
 // CHECK-NEXT: int _d_z = 0;
 // CHECK-NEXT: float _t0 = x * y;
 // CHECK-NEXT: return (_d_x * y + x * _d_y) * z + _t0 * _d_z;
@@ -41,7 +41,7 @@ int f_2(int x, float y, int z) {
 // x * y
 // CHECK: int f_2_darg2(int x, float y, int z) {
 // CHECK-NEXT: int _d_x = 0;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: int _d_z = 1;
 // CHECK-NEXT: float _t0 = x * y;
 // CHECK-NEXT: return (_d_x * y + x * _d_y) * z + _t0 * _d_z;
@@ -91,7 +91,7 @@ int f_try_catch(int x)
 void fn_with_no_return(double x) { return; }
 
 // CHECK: void fn_with_no_return_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT: }
 
 double fn_with_no_params() {
@@ -141,7 +141,7 @@ double fn_with_func_param_call (double x) {
 }
 
 // CHECK: double fn_with_func_param_call_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = fn_func_param_pushforward(x, dummy, _d_x);
 // CHECK-NEXT:     return _t0.pushforward;
 // CHECK-NEXT: }

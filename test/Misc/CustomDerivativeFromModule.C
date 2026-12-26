@@ -32,7 +32,7 @@ double fn(double x) { return opaque(x); }
 // CHECK: void fn_grad(double x, double *_d_x) {
 // CHECK-NEXT:     double _d_x0 = *_d_x;
 // CHECK-NEXT:     *_d_x = 0.;
-// CHECK-NEXT:     clad::custom_derivatives::opaque_pullback(x, 1, _d_x);
+// CHECK-NEXT:     clad::custom_derivatives::opaque_pullback(x, 1., _d_x);
 // CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 

@@ -19,7 +19,7 @@ float g(float x) {
 }
 
 // CHECK: float g_darg0(float x) {
-// CHECK-NEXT: float _d_x = 1;
+// CHECK-NEXT: float _d_x = 1.F;
 // CHECK-NEXT: float _t0 = x * x;
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::f_pushforward(_t0 * x, (_d_x * x + x * _d_x) * x + _t0 * _d_x);
 // CHECK-NEXT: return _t1.pushforward;
@@ -30,8 +30,8 @@ float sqrt_func(float x, float y) {
 }
 
 // CHECK: float sqrt_func_darg0(float x, float y) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: ValueAndPushforward<{{float|double}}, {{float|double}}> _t0 = clad::custom_derivatives::std::sqrt_pushforward(x * x + y * y, _d_x * x + x * _d_x + _d_y * y + y * _d_y);
 // CHECK-NEXT: return _t0.pushforward - _d_y;
 // CHECK-NEXT: }
@@ -41,8 +41,8 @@ float f_const_args_func_1(const float x, const float y) {
 }
 
 // CHECK: float f_const_args_func_1_darg0(const float x, const float y) {
-// CHECK-NEXT: const float _d_x = 1;
-// CHECK-NEXT: const float _d_y = 0;
+// CHECK-NEXT: const float _d_x = 1.F;
+// CHECK-NEXT: const float _d_y = 0.F;
 // CHECK-NEXT: return x + x;
 // CHECK-NEXT: }
 
@@ -51,8 +51,8 @@ float f_const_args_func_2(float x, const float y) {
 }
 
 // CHECK: float f_const_args_func_2_darg0(float x, const float y) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: const float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: const float _d_y = 0.F;
 // CHECK-NEXT: return _d_x * x + x * _d_x;
 // CHECK-NEXT: }
 
@@ -61,8 +61,8 @@ float f_const_args_func_3(const float x, float y) {
 }
 
 // CHECK: float f_const_args_func_3_darg0(const float x, float y) {
-// CHECK-NEXT: const float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: const float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: return x + x + _d_y * y + y * _d_y;
 // CHECK-NEXT: }
 
@@ -72,8 +72,8 @@ float f_const_args_func_4(float x, float y, const Vec v) {
 }
 
 // CHECK: float f_const_args_func_4_darg0(float x, float y, const Vec v) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: const Vec _d_v = {0.F, 0.F, 0.F};
 // CHECK-NEXT: return _d_x * x + x * _d_x + _d_y * y + y * _d_y;
 // CHECK-NEXT: }
@@ -83,8 +83,8 @@ float f_const_args_func_5(float x, float y, const Vec &v) {
 }
 
 // CHECK: float f_const_args_func_5_darg0(float x, float y, const Vec &v) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: const Vec _d_v = {0.F, 0.F, 0.F};
 // CHECK-NEXT: return _d_x * x + x * _d_x + _d_y * y + y * _d_y;
 // CHECK-NEXT: }
@@ -94,8 +94,8 @@ float f_const_args_func_6(const float x, const float y, const Vec &v) {
 }
 
 // CHECK: float f_const_args_func_6_darg0(const float x, const float y, const Vec &v) {
-// CHECK-NEXT: const float _d_x = 1;
-// CHECK-NEXT: const float _d_y = 0;
+// CHECK-NEXT: const float _d_x = 1.F;
+// CHECK-NEXT: const float _d_y = 0.F;
 // CHECK-NEXT: const Vec _d_v = {0.F, 0.F, 0.F};
 // CHECK-NEXT: return x + x;
 // CHECK-NEXT: }
@@ -117,8 +117,8 @@ float f_const_args_func_7(const float x, const float y) {
 // function with a non-const y: what decides is whether y can carry the
 // direction, not whether its tangent is const.
 // CHECK: float f_const_args_func_7_darg0(const float x, const float y) {
-// CHECK-NEXT: const float _d_x = 1;
-// CHECK-NEXT: const float _d_y = 0;
+// CHECK-NEXT: const float _d_x = 1.F;
+// CHECK-NEXT: const float _d_y = 0.F;
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t0 = f_const_helper_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward + 0.F - _d_y;
 // CHECK-NEXT: }
@@ -128,8 +128,8 @@ float f_const_args_func_8(const float x, float y) {
 }
 
 // CHECK: float f_const_args_func_8_darg0(const float x, float y) {
-// CHECK-NEXT: const float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: const float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t0 = f_const_helper_pushforward(x, _d_x);
 // CHECK-NEXT: return _t0.pushforward - _d_y;
 // CHECK-NEXT: }
@@ -152,8 +152,8 @@ float f_literal_args_func(float x, float y, const float *z) {
 } // x ^ 3
 
 // CHECK: float f_literal_args_func_darg0(float x, float y, const float *z) {
-// CHECK-NEXT: float _d_x = 1;
-// CHECK-NEXT: float _d_y = 0;
+// CHECK-NEXT: float _d_x = 1.F;
+// CHECK-NEXT: float _d_y = 0.F;
 // CHECK-NEXT: printf("hello world ");
 // CHECK-NEXT: clad::ValueAndPushforward<float, float> _t0 = f_literal_helper_pushforward(x, 'a', z, nullptr, _d_x, 0, nullptr, nullptr);
 // CHECK-NEXT: float &_t1 = _t0.value;

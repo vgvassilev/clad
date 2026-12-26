@@ -69,7 +69,7 @@ double f1(double x) {
 //CHECK-NEXT:     _tracker0.clear();
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = nested_reverse_forw(&x, -6, _d_x, 0, _tracker0);
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_t0.adjoint += 1;
+//CHECK-NEXT:         *_t0.adjoint += 1.;
 //CHECK-NEXT:         _tracker0.restore();
 //CHECK-NEXT:         int _r0 = 0;
 //CHECK-NEXT:         nested_pullback(&x, -6, _d_x, &_r0);
@@ -121,7 +121,7 @@ double f2(double x) {
 //CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     clad::ValueAndAdjoint<double *, double *> _t0 = filter_reverse_forw(&x, State::should_return, _d_x, static_cast<State>(0U));
 //CHECK-NEXT:     {
-//CHECK-NEXT:         *_t0.adjoint += 1;
+//CHECK-NEXT:         *_t0.adjoint += 1.;
 //CHECK-NEXT:         State _r0 = static_cast<State>(0U);
 //CHECK-NEXT:         filter_pullback(&x, State::should_return, _d_x, &_r0);
 //CHECK-NEXT:     }
@@ -196,7 +196,7 @@ double f4(double x) {
 //CHECK-NEXT:         clad::push(_t1, mul2_reverse_forw(&x, _d_x, clad::back(_tracker0)));
 //CHECK-NEXT:         r += *clad::back(_t1).value;
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_r += 1;
+//CHECK-NEXT:     _d_r += 1.;
 //CHECK-NEXT:     for (_t0 = 2{{U|UL|ULL}}; _t0; _t0--) {
 //CHECK-NEXT:         *clad::back(_t1).adjoint += _d_r;
 //CHECK-NEXT:         clad::back(_tracker0).restore();
@@ -235,7 +235,7 @@ double f5(double x, int flag) {
 //CHECK-NEXT:             r += *_t0.value;
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_r += 1;
+//CHECK-NEXT:     _d_r += 1.;
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         *_t0.adjoint += _d_r;
 //CHECK-NEXT:         _tracker0.restore();
@@ -282,7 +282,7 @@ double f6(double x, int flag) {
 //CHECK-NEXT:             r += *_t2;
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
-//CHECK-NEXT:     _d_r += 1;
+//CHECK-NEXT:     _d_r += 1.;
 //CHECK-NEXT:     if (_cond0) {
 //CHECK-NEXT:         *_t3 += _d_r;
 //CHECK-NEXT:         x = _t0;

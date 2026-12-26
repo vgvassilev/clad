@@ -368,9 +368,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // added by the plugins yet.
     if (m_DiffReq.Mode == DiffMode::reverse) {
       if (returnTy->isRealType())
-        m_Pullback.push_back(ConstantFolder::synthesizeLiteral(m_Context.IntTy,
-                                                               m_Context,
-                                                               /*val=*/1));
+        m_Pullback.push_back(
+            ConstantFolder::synthesizeLiteral(returnTy, m_Context, /*val=*/1));
       else if (!returnTy->isVoidType()) {
         diag(DiagnosticsEngine::Warning, m_DiffReq.Function->getBeginLoc(),
              "clad::gradient only supports differentiation functions of real "
@@ -915,7 +914,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     //   _d_arr[i] += _d_res[i];
     ScopeRAII arrayInitScope(*this, Scope::DeclScope);
     VarDecl* idxDecl = BuildVarDecl(m_Context.UnsignedIntTy, "i",
-                                    getZeroInit(m_Context.IntTy));
+                                    getZeroInit(m_Context.UnsignedIntTy));
     // Push the index to the queue so that we can replace ArrayInitIndexExpr
     // when we encounter it.
     m_ArrayInitLoopIdx.push(idxDecl);
@@ -2391,12 +2390,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   }
 
   StmtDiff ReverseModeVisitor::VisitIntegerLiteral(const IntegerLiteral* IL) {
-    auto* Constant0 =
-        ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
     // The forward value (also the reverse-sweep default) is a copy of the
     // literal, needed only if a parent reads it; clone it lazily so a leaf no
     // parent reads allocates nothing. The derivative of a constant is 0.
-    return StmtDiff(LazyClone(IL), Constant0);
+    return StmtDiff(LazyClone(IL), getZeroInit(IL->getType()));
   }
 
   StmtDiff ReverseModeVisitor::VisitFloatingLiteral(const FloatingLiteral* FL) {
@@ -4641,8 +4638,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       for (Stmt* S : Lblock)
         addToCurrentBlock(S, direction::reverse);
     } else if (opCode == BO_Comma) {
-      auto* zero =
-          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
+      auto* zero = getZeroInit(L->getType());
       Rdiff = Visit(R, dfdx());
       Ldiff = Visit(L, zero);
       valueForRevPass = Rdiff.getRevSweepAsExpr();
@@ -5420,25 +5416,19 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   }
 
   StmtDiff ReverseModeVisitor::VisitGNUNullExpr(const clang::GNUNullExpr* E) {
-    auto* Constant0 = ConstantFolder::synthesizeLiteral(m_Context.IntTy,
-                                                        m_Context, /*val=*/0);
     // Clone so the derivative owns its copy rather than the primal's node.
-    return StmtDiff(CloneNode(E), Constant0);
+    return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
   }
 
   StmtDiff
   ReverseModeVisitor::VisitPredefinedExpr(const clang::PredefinedExpr* E) {
-    auto* Constant0 = ConstantFolder::synthesizeLiteral(m_Context.IntTy,
-                                                        m_Context, /*val=*/0);
     // Clone so the derivative owns its copy rather than the primal's node.
-    return StmtDiff(CloneNode(E), Constant0);
+    return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
   }
 
   StmtDiff
   ReverseModeVisitor::VisitSourceLocExpr(const clang::SourceLocExpr* E) {
-    auto* Constant0 = ConstantFolder::synthesizeLiteral(m_Context.IntTy,
-                                                        m_Context, /*val=*/0);
-    return StmtDiff(CloneNode(E), Constant0);
+    return StmtDiff(CloneNode(E), getZeroInit(E->getType()));
   }
 
   StmtDiff ReverseModeVisitor::VisitCXXFunctionalCastExpr(

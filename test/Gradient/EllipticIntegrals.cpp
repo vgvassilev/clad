@@ -31,8 +31,8 @@
 double fKE(double k) { return std::comp_ellint_1(k) * std::comp_ellint_2(k); }
 
 // CHECK: void fKE_grad(double k, double *_d_k) {
-// CHECK: _r0 += 1 * _t0 * clad::custom_derivatives::std::comp_ellint_1_pushforward(k, 1.).pushforward;
-// CHECK: _r1 += _t1 * 1 * clad::custom_derivatives::std::comp_ellint_2_pushforward(k, 1.).pushforward;
+// CHECK: _r0 += 1. * _t0 * clad::custom_derivatives::std::comp_ellint_1_pushforward(k, 1.).pushforward;
+// CHECK: _r1 += _t1 * 1. * clad::custom_derivatives::std::comp_ellint_2_pushforward(k, 1.).pushforward;
 // CHECK: }
 
 // Complete elliptic integral of the third kind Pi(nu, k).
@@ -47,19 +47,19 @@ long double fPiC_l(long double k, long double nu) {
 double fF(double k, double phi) { return std::ellint_1(k, phi); }
 
 // CHECK: void fF_grad(double k, double phi, double *_d_k, double *_d_phi) {
-// CHECK:     clad::custom_derivatives::std::ellint_1_pullback(k, phi, 1, &_r0, &_r1);
+// CHECK:     clad::custom_derivatives::std::ellint_1_pullback(k, phi, 1., &_r0, &_r1);
 
 // Incomplete elliptic integral of the second kind E(phi, k).
 double fE(double k, double phi) { return std::ellint_2(k, phi); }
 
 // CHECK: void fE_grad(double k, double phi, double *_d_k, double *_d_phi) {
-// CHECK:     clad::custom_derivatives::std::ellint_2_pullback(k, phi, 1, &_r0, &_r1);
+// CHECK:     clad::custom_derivatives::std::ellint_2_pullback(k, phi, 1., &_r0, &_r1);
 
 // Incomplete elliptic integral of the third kind Pi(nu; phi, k).
 double fPi(double k, double nu, double phi) { return std::ellint_3(k, nu, phi); }
 
 // CHECK: void fPi_grad(double k, double nu, double phi, double *_d_k, double *_d_nu, double *_d_phi) {
-// CHECK:     clad::custom_derivatives::std::ellint_3_pullback(k, nu, phi, 1, &_r0, &_r1, &_r2);
+// CHECK:     clad::custom_derivatives::std::ellint_3_pullback(k, nu, phi, 1., &_r0, &_r1, &_r2);
 
 // The pullbacks must compute in the precision of the primal, like the
 // pushforwards do, so forward and reverse mode agree bitwise in every width.

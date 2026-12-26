@@ -452,8 +452,8 @@ int main() {
 // CHECK-NEXT:     std::vector<double> _t1 = vec;
 // CHECK-NEXT:     {{.*}}class_functions::push_back_reverse_forw(&vec, v, &_d_vec, *_d_v);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_vec[0] += 1;
-// CHECK-NEXT:         _d_vec[1] += 1;
+// CHECK-NEXT:         _d_vec[0] += 1.;
+// CHECK-NEXT:         _d_vec[1] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         vec = _t1;
@@ -477,8 +477,8 @@ int main() {
 // CHECK-NEXT:     double _t2 = ref;
 // CHECK-NEXT:     ref += u;
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_vec[0] += 1;
-// CHECK-NEXT:         _d_vec[1] += 1;
+// CHECK-NEXT:         _d_vec[0] += 1.;
+// CHECK-NEXT:         _d_vec[1] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         ref = _t2;
@@ -547,7 +547,7 @@ int main() {
 // CHECK-NEXT:         *ref10 = u;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     res += vec[0] + vec[1];
-// CHECK-NEXT:     _d_res += 1;
+// CHECK-NEXT:     _d_res += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d6 = _d_res;
 // CHECK-NEXT:         _d_vec[0] += _r_d6;
@@ -620,9 +620,9 @@ int main() {
 // CHECK-NEXT:     std::vector<double> vec(count, u, allocator);
 // CHECK-NEXT:     std::vector<double> _d_vec(count, *_d_u, _d_allocator);
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_vec[0] += 1;
-// CHECK-NEXT:         _d_vec[1] += 1;
-// CHECK-NEXT:         _d_vec[2] += 1;
+// CHECK-NEXT:         _d_vec[0] += 1.;
+// CHECK-NEXT:         _d_vec[1] += 1.;
+// CHECK-NEXT:         _d_vec[2] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         {{.*}} _r0 = {{0U|0UL}};
@@ -640,7 +640,7 @@ int main() {
 // CHECK-NEXT:          {{.*}}push_back_reverse_forw(&a, x, &_d_a, *_d_x);
 // CHECK-NEXT:     {{.*}}value_type _t2 = a[1];
 // CHECK-NEXT:     a[1] = x * x;
-// CHECK-NEXT:          _d_a[1] += 1;
+// CHECK-NEXT:          _d_a[1] += 1.;
 // CHECK-NEXT:          {
 // CHECK-NEXT:         a[1] = _t2;
 // CHECK-NEXT:              {{.*}}value_type _r_d0 = _d_a[1];
@@ -671,7 +671,7 @@ int main() {
 // CHECK-NEXT:        for (i = 0; i < a.size(); ++i) {
 // CHECK-NEXT:            res += a.at(i);
 // CHECK-NEXT:        }
-// CHECK-NEXT:        _d_res += 1;
+// CHECK-NEXT:        _d_res += 1.;
 // CHECK-NEXT:        for (_t1 = 3{{U|UL|ULL}}; _t1; _t1--) {
 // CHECK-NEXT:            --i;
 // CHECK-NEXT:            {
@@ -703,7 +703,7 @@ int main() {
 // CHECK-NEXT:             {{.*size_type|size_t}} _r0 = {{0U|0UL}};
 // CHECK-NEXT:             {{.*}}at_pullback(&b, 2, {{.*}}, &_d_b0, &_r0);
 // CHECK-NEXT:             {{.*size_type|size_t}} _r1 = {{0U|0UL}};
-// CHECK-NEXT:             {{.*}}operator_subscript_pullback(&b, 1, 1, &_d_b0, &_r1);
+// CHECK-NEXT:             {{.*}}operator_subscript_pullback(&b, 1, 1., &_d_b0, &_r1);
 // CHECK-NEXT:         }
 // CHECK:              {{.*}}constructor_pullback(_b, &_d_b0, &_d_b);
 // CHECK:                  {
@@ -738,8 +738,8 @@ int main() {
 // CHECK-NEXT:         std::array<double, 50> _t0 = a;
 // CHECK-NEXT:         {{.*}}fill_reverse_forw(&a, y + x + x, &_d_a, 0.);
 // CHECK-NEXT:         {
-// CHECK-NEXT:             _d_a[49] += 1;
-// CHECK-NEXT:             _d_a[3] += 1;
+// CHECK-NEXT:             _d_a[49] += 1.;
+// CHECK-NEXT:             _d_a[3] += 1.;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         {
 // CHECK-NEXT:             a = _t0;
@@ -755,7 +755,7 @@ int main() {
 // CHECK-NEXT:         std::array<double, 2> _d_a = {{.*}};
 // CHECK-NEXT:         std::array<double, 2> a;
 // CHECK-NEXT:     a[1] = 2 * x;
-// CHECK-NEXT:         _d_a[1] += 1;
+// CHECK-NEXT:         _d_a[1] += 1.;
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {{.*}} _r_d0 = _d_a[1];
 // CHECK-NEXT:             _d_a[1] = 0.;
@@ -788,10 +788,10 @@ int main() {
 // CHECK-NEXT:          std::vector<double> _t4 = v;
 // CHECK-NEXT:          v.assign(2, y);
 // CHECK-NEXT:          {
-// CHECK-NEXT:              _d_res += 1;
-// CHECK-NEXT:              _d_v[0] += 1;
-// CHECK-NEXT:              _d_v[1] += 1;
-// CHECK-NEXT:              _d_v[2] += 1;
+// CHECK-NEXT:              _d_res += 1.;
+// CHECK-NEXT:              _d_v[0] += 1.;
+// CHECK-NEXT:              _d_v[1] += 1.;
+// CHECK-NEXT:              _d_v[2] += 1.;
 // CHECK-NEXT:          }
 // CHECK-NEXT:          {
 // CHECK-NEXT:              v = _t4;
@@ -835,7 +835,7 @@ int main() {
 // CHECK-NEXT:          double _t4 = v.capacity();
 // CHECK-NEXT:          double _t5 = v.size();
 // CHECK-NEXT:          res += y * _t4 + x * _t5;
-// CHECK-NEXT:          _d_res += 1;
+// CHECK-NEXT:          _d_res += 1.;
 // CHECK-NEXT:          {
 // CHECK-NEXT:              double _r_d0 = _d_res;
 // CHECK-NEXT:              *_d_y += _r_d0 * _t4;
@@ -857,7 +857,7 @@ int main() {
 // CHECK-NEXT:          {{.*}}push_back_reverse_forw(&a, 0, &_d_a, 0);
 // CHECK-NEXT:     {{.*}}value_type _t1 = a[0];
 // CHECK-NEXT:     a[0] = x * x;
-// CHECK-NEXT:          _d_a[0] += 1;
+// CHECK-NEXT:          _d_a[0] += 1.;
 // CHECK-NEXT:          {
 // CHECK-NEXT:         a[0] = _t1;
 // CHECK-NEXT:              {{.*}}value_type _r_d0 = _d_a[0];
@@ -878,8 +878,8 @@ int main() {
 // CHECK-NEXT:      std::vector<double> ls({u, v}, alloc);
 // CHECK-NEXT:      std::vector<double> _d_ls({0., 0.}, _d_alloc);
 // CHECK-NEXT:      {
-// CHECK-NEXT:          ls[1] += 1;
-// CHECK-NEXT:          ls[0] += 2 * -1;
+// CHECK-NEXT:          ls[1] += 1.;
+// CHECK-NEXT:          ls[0] += 2 * -1.;
 // CHECK-NEXT:      }
 // CHECK-NEXT:      {
 // CHECK-NEXT:          clad::array<{{double|std::vector<double, std::allocator<double> >::value_type}}> _r0 = {{2U|2UL|2ULL}};
@@ -907,7 +907,7 @@ int main() {
 // CHECK-NEXT:         ls[1] += ls[0];
 // CHECK-NEXT:          u = ls[1];
 // CHECK-NEXT:      }
-// CHECK-NEXT:      *_d_u += 1;
+// CHECK-NEXT:      *_d_u += 1.;
 // CHECK-NEXT:      for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:          {
 // CHECK-NEXT:              double _r_d1 = *_d_u;
@@ -936,7 +936,7 @@ int main() {
 // CHECK-NEXT:     std::unique_ptr{{.*}} _d_up(_d_p);
 // CHECK-NEXT:     double *_t0 = &* up;
 // CHECK-NEXT:     *_t0 += 5 * e;
-// CHECK-NEXT:     * _d_up += 1;
+// CHECK-NEXT:     * _d_up += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         double _r_d0 = * _d_up;
 // CHECK-NEXT:         *_d_e += 5 * _r_d0;
@@ -965,7 +965,7 @@ int main() {
 // CHECK-NEXT:         clad::push(_t3, prod);
 // CHECK-NEXT:         prod *= vec[i - 1];
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_prod += 1;
+// CHECK-NEXT:     _d_prod += 1.;
 // CHECK-NEXT:     for (; _t0; _t0--) {
 // CHECK-NEXT:         ++i;
 // CHECK-NEXT:         {
@@ -1006,7 +1006,7 @@ int main() {
 // CHECK-NEXT:         ls[1] += ls[0];
 // CHECK-NEXT:         u = ls[1];
 // CHECK-NEXT:     }
-// CHECK-NEXT:     *_d_u += 1;
+// CHECK-NEXT:     *_d_u += 1.;
 // CHECK-NEXT:     for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
 // CHECK-NEXT:         {
 // CHECK-NEXT:             double _r_d1 = *_d_u;
@@ -1047,7 +1047,7 @@ int main() {
 // CHECK-NEXT:         clad::push(_t3, u);
 // CHECK-NEXT:         u += 2;
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_sum += 1;
+// CHECK-NEXT:     _d_sum += 1.;
 // CHECK-NEXT:     for (; _t0; _t0--) {
 // CHECK-NEXT:         {
 // CHECK-NEXT:             it = clad::back(_t1);
@@ -1080,7 +1080,7 @@ int main() {
 // CHECK-NEXT:     for (id0 = 0; id0 < nVals; id0++) {
 // CHECK-NEXT:         out += std::exp(-sess.arr[id0]);
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_out += 1;
+// CHECK-NEXT:     _d_out += 1.F;
 // CHECK-NEXT:     for (_t1 = 2{{U|UL|ULL}}; _t1; _t1--) {
 // CHECK-NEXT:         id0--;
 // CHECK-NEXT:         {
@@ -1105,7 +1105,7 @@ int main() {
 // CHECK-NEXT:     for (id = 0; id < nVals; id++) {
 // CHECK-NEXT:         out += arr[id] * tensor_theory_params[0];
 // CHECK-NEXT:     }
-// CHECK-NEXT:     _d_out += 1;
+// CHECK-NEXT:     _d_out += 1.;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         float _acc0 = 0.F;
 // CHECK-NEXT:         for (_t0 = 2{{U|UL|ULL}}; _t0; _t0--) {
@@ -1138,7 +1138,7 @@ int main() {
 // CHECK-NEXT:     std::shared_ptr<double> _d_x_ptr = std::make_shared<double>(*_d_x);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         std::shared_ptr<double> _r0 = _d_x_ptr;
-// CHECK-NEXT:         simple_func_pullback(x_ptr, 1, &_r0);
+// CHECK-NEXT:         simple_func_pullback(x_ptr, 1., &_r0);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         x = _t0;
@@ -1170,7 +1170,7 @@ int main() {
 // CHECK-NEXT:     std::weak_ptr<double> _d_w_ptr{{ = |\(}}_d_s_ptr{{\)?}};
 // CHECK-NEXT:     {
 // CHECK-NEXT:         std::weak_ptr<double> _r0 = _d_w_ptr;
-// CHECK-NEXT:         weak_fn_pullback(w_ptr, 1, &_r0);
+// CHECK-NEXT:         weak_fn_pullback(w_ptr, 1., &_r0);
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         x = _t0;
@@ -1197,7 +1197,7 @@ int main() {
 // CHECK-NEXT:     std::reference_wrapper<double> x[4]{params[3], params[2], params[1], params[0]};
 // CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     double y = foo(x);
-// CHECK-NEXT:     _d_y += 1;
+// CHECK-NEXT:     _d_y += 1.;
 // CHECK-NEXT:     foo_pullback(x, _d_y, _d_x);
 // CHECK-NEXT: }
 
@@ -1220,7 +1220,7 @@ int main() {
 // CHECK-NEXT:    double _t0 = x;
 // CHECK-NEXT:    std::pair<double, double> p(x, 1);
 // CHECK-NEXT:    std::pair<double, double> _d_p(*_d_x, 0);
-// CHECK-NEXT:    _d_p.first += 1;
+// CHECK-NEXT:    _d_p.first += 1.;
 // CHECK-NEXT:    {
 // CHECK-NEXT:        x = _t0;
 // CHECK-NEXT:        int _r0 = 0;
@@ -1247,9 +1247,9 @@ int main() {
 // CHECK-NEXT:     double _t5 = v[j];
 // CHECK-NEXT:     v[j] = x * v[j];
 // CHECK-NEXT:     {
-// CHECK-NEXT:         _d_v[0] += 1 * v[2];
-// CHECK-NEXT:         _d_v[2] += v[0] * 1;
-// CHECK-NEXT:         _d_g[0] += 1;
+// CHECK-NEXT:         _d_v[0] += 1. * v[2];
+// CHECK-NEXT:         _d_v[2] += v[0] * 1.;
+// CHECK-NEXT:         _d_g[0] += 1.;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         v[j] = _t5;

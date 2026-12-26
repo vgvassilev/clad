@@ -11,7 +11,7 @@
 // CHECK-EXEC-NEXT:    float z;
 // CHECK-EXEC-NEXT:    float _t0 = z;
 // CHECK-EXEC-NEXT:    z = x + y;
-// CHECK-EXEC-NEXT:    _d_z += 1;
+// CHECK-EXEC-NEXT:    _d_z += 1.F;
 // CHECK-EXEC-NEXT:    {
 // CHECK-EXEC-NEXT:        _final_error += clad::getErrorVal(_d_z, z, "z");
 // CHECK-EXEC-NEXT:        z = _t0;

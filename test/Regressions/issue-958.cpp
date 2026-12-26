@@ -13,7 +13,7 @@ double fn(double x) {
 }
 
 // CHECK: double fn_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d___b = _d_x;
 // CHECK-NEXT:     double __b = x;
 // CHECK-NEXT:     return _d___b;
@@ -22,7 +22,7 @@ double fn(double x) {
 // CHECK: void fn_grad(double x, double *_d_x) {
 // CHECK-NEXT:     double _d_b = 0.;
 // CHECK-NEXT:     double __b = x;
-// CHECK-NEXT:     _d_b += 1;
+// CHECK-NEXT:     _d_b += 1.;
 // CHECK-NEXT:     *_d_x += _d_b;
 // CHECK-NEXT: }
 

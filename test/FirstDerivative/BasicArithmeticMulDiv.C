@@ -66,7 +66,7 @@ double m_7(double x) {
   return (++x, x * x);
 }
 // CHECK: double m_7_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   return (++x , (_d_x * x + x * _d_x));
 // CHECK-NEXT: }
 
@@ -76,7 +76,7 @@ double m_8(double x) {
   return temp;
 }
 // CHECK: double m_8_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   double _d_temp = (++x , (_d_x * x + x * _d_x));
 // CHECK-NEXT:   double temp = (x * x);
 // CHECK-NEXT:   return _d_temp;
@@ -87,7 +87,7 @@ double m_9(double x) {
   return (x*=2, x * x);
 }
 // CHECK: double m_9_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   return (((_d_x = _d_x * 2) , (x *= 2)) , (_d_x * x + x * _d_x));
 // CHECK-NEXT: }
 
@@ -96,8 +96,8 @@ double m_10(double x, bool flag) {
   return flag ? (x*=2, x * x) : (x+=1, x * x);
 }
 // CHECK: double m_10_darg0(double x, bool flag) {
-// CHECK-NEXT:   double _d_x = 1;
-// CHECK-NEXT:   bool _d_flag = 0;
+// CHECK-NEXT:   double _d_x = 1.;
+// CHECK-NEXT:   bool _d_flag = false;
 // CHECK-NEXT:   return flag ? (((_d_x = _d_x * 2) , (x *= 2)) , (_d_x * x + x * _d_x)) : (((_d_x += 0) , (x += 1)) , (_d_x * x + x * _d_x));
 // CHECK-NEXT: }
 
@@ -109,7 +109,7 @@ double m_11(double x) {
 }
 
 // CHECK: double m_11_darg0(double x) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   const size_t _d_maxN = 0;
 // CHECK-NEXT:   const size_t maxN = 53;
 // CHECK-NEXT:   bool _t0 = maxN < {{64U|64UL|64ULL}};

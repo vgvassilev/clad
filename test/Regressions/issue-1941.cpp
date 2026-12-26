@@ -15,8 +15,8 @@ double compound_index(double x, const double* c, int i) {
 }
 
 // CHECK: void compound_index_grad_0(double x, const double *c, int i, double *_d_x) {
-// CHECK: *_d_x += 1 * (x + 1.) * c[i * 2];
-// CHECK-NEXT: *_d_x += (x + 1.) * c[i * 2] * 1;
+// CHECK: *_d_x += 1. * (x + 1.) * c[i * 2];
+// CHECK-NEXT: *_d_x += (x + 1.) * c[i * 2] * 1.;
 
 double plain_index(double x, const double* c, int i) {
   return (x + 1.) * c[i] * (x + 1.);

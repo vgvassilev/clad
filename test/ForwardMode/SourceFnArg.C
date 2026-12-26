@@ -11,7 +11,7 @@ public:
   }
 
   // CHECK: double memFn_darg0(double i) {
-  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_i = 1.;
   // CHECK-NEXT:     Expression _d_this_obj;
   // CHECK-NEXT:     Expression *_d_this = &_d_this_obj;
   // CHECK-NEXT:     return _d_i * i + i * _d_i;
@@ -24,7 +24,7 @@ double nonMemFn(double i) {
 }
 
 // CHECK: double nonMemFn_darg0(double i) {
-// CHECK-NEXT:     double _d_i = 1;
+// CHECK-NEXT:     double _d_i = 1.;
 // CHECK-NEXT:     return 5 * _d_i;
 // CHECK-NEXT: }
 

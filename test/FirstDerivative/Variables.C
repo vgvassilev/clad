@@ -13,7 +13,7 @@ double f_x(double x) {
 }
 
 // CHECK: double f_x_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double _d_t0 = _d_x;
 // CHECK-NEXT:    double t0 = x;
 // CHECK-NEXT:    double _d_t1 = _d_t0;
@@ -30,7 +30,7 @@ double f_ops1(double x) {
 }
 
 // CHECK: double f_ops1_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double _d_t0 = _d_x;
 // CHECK-NEXT:    double t0 = x;
 // CHECK-NEXT:    double _d_t1 = 2 * _d_x;
@@ -51,7 +51,7 @@ double f_ops2(double x) {
 }
 
 // CHECK: double f_ops2_darg0(double x) {
-// CHECK-NEXT:    double _d_x = 1;
+// CHECK-NEXT:    double _d_x = 1.;
 // CHECK-NEXT:    double _d_t0 = _d_x;
 // CHECK-NEXT:    double t0 = x;
 // CHECK-NEXT:    double _d_t1 = 2 * _d_x;
@@ -72,8 +72,8 @@ double f_sin(double x, double y) {
 }
 
 // CHECK: double f_sin_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     ValueAndPushforward<double, double> _t0 = clad::custom_derivatives::std::sin_pushforward(x, _d_x);
 // CHECK-NEXT:     double _d_xsin = _t0.pushforward;
 // CHECK-NEXT:     double xsin = _t0.value;
@@ -92,7 +92,7 @@ double f_string(double x) {
 }
 
 // CHECK: double f_string_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     const char *_d_s = "";
 // CHECK-NEXT:     const char *s = "string literal";
 // CHECK-NEXT:     return _d_x;
@@ -112,7 +112,7 @@ double f_string_call(double x) {
 }
 
 // CHECK: double f_string_call_darg0(double x) {
-// CHECK-NEXT:         double _d_x = 1;
+// CHECK-NEXT:         double _d_x = 1.;
 // CHECK-NEXT:         clad::ValueAndPushforward<double, double> _t0 = clad::custom_derivatives::string_test_pushforward(x, "string literal", _d_x, "");
 // CHECK-NEXT:         return _t0.pushforward;
 // CHECK-NEXT:     }
@@ -123,7 +123,7 @@ double f_stdstring(double x) {
 }
 
 // CHECK: double f_stdstring_darg0(double x) {
-// CHECK-NEXT:         double _d_x = 1;
+// CHECK-NEXT:         double _d_x = 1.;
 // CHECK-NEXT:         std::string _d_s = {{[{]"", std::allocator<char>\(\)[}]|""}};
 // CHECK-NEXT:         std::string s = {{[{]"string literal", std::allocator<char>\(\)[}]|"string literal"}};
 // CHECK-NEXT:         return _d_x;
@@ -143,7 +143,7 @@ double f_stdstring_call(double x) {
 }
 
 // CHECK: double f_stdstring_call_darg0(double x) {
-// CHECK-NEXT:         double _d_x = 1;
+// CHECK-NEXT:         double _d_x = 1.;
 // CHECK-NEXT:         clad::ValueAndPushforward<double, double> _t0 = clad::custom_derivatives::stdstring_test_pushforward(x, {{[{]"string literal", std::allocator<char>\(\)[}]|"string literal"}}, _d_x, {{[{]"", std::allocator<char>\(\)[}]|""}});
 // CHECK-NEXT:         return _t0.pushforward;
 // CHECK-NEXT:     }
@@ -157,7 +157,7 @@ double f_vartemplate(double x) {
 }
 
 // CHECK: double f_vartemplate_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _t0 = scale_v<double> * x;
 // CHECK:          pow_v<double, 3>
 

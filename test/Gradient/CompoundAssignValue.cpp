@@ -16,7 +16,7 @@ double difference(double x) {
 }
 
 // CHECK: void difference_grad(double x, double *_d_x) {
-// CHECK: _d_c[j - (k - 1)] += 1 * x;
+// CHECK: _d_c[j - (k - 1)] += 1. * x;
 
 double quotient(double x) {
   double c[4] = {x, 2 * x, 3 * x, 4 * x};
@@ -25,7 +25,7 @@ double quotient(double x) {
 }
 
 // CHECK: void quotient_grad(double x, double *_d_x) {
-// CHECK: _d_c[j / (k + 1)] += 1 * x;
+// CHECK: _d_c[j / (k + 1)] += 1. * x;
 
 int main() {
   double dx = 0;

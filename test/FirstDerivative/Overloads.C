@@ -65,12 +65,12 @@ int main () {
 
   auto func_darg0_float = clad::differentiate(static_cast<float(*)(float)>(&func), 0);
 //CHECK: float func_darg0(float x) {
-//CHECK-NEXT:    float _d_x = 1;
+//CHECK-NEXT:    float _d_x = 1.F;
 //CHECK-NEXT:    return _d_x;
 //CHECK-NEXT: }
   auto func_darg0_double = clad::differentiate((double(*)(double))&func, 0);
 //CHECK: double func_darg0(double x) {
-//CHECK-NEXT:    double _d_x = 1;
+//CHECK-NEXT:    double _d_x = 1.;
 //CHECK-NEXT:    return _d_x + _d_x;
 //CHECK-NEXT: }
   printf("Result is = %f\n", func_darg0_float.execute(2.0)); // CHECK-EXEC: Result is = 1.0000
@@ -82,21 +82,21 @@ int main () {
 
   auto f1_darg0_float_A = clad::differentiate((float(A::*)(float))&A::f1, 0);
 //CHECK: float f1_darg0(float x) {
-//CHECK-NEXT:     float _d_x = 1;
+//CHECK-NEXT:     float _d_x = 1.F;
 // CHECK-NEXT:     A _d_this_obj;
 // CHECK-NEXT:     A *_d_this = &_d_this_obj;
 //CHECK-NEXT:     return _d_x + _d_x + _d_x;
 //CHECK-NEXT: }
   auto f1_darg0_double_A = clad::differentiate((double(A::*)(double))&A::f1, 0);
 //CHECK: double f1_darg0(double x) {
-//CHECK-NEXT:     double _d_x = 1;
+//CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     A _d_this_obj;
 // CHECK-NEXT:     A *_d_this = &_d_this_obj;
 //CHECK-NEXT:     return _d_x + _d_x + _d_x + _d_x;
 //CHECK-NEXT: }
   auto f1_darg0_float_B = clad::differentiate((float(B::*)(float))&B::f1, 0);
 //CHECK: float f1_darg0(float x) {
-//CHECK-NEXT:     float _d_x = 1;
+//CHECK-NEXT:     float _d_x = 1.F;
 // CHECK-NEXT:     B _d_this_obj;
 // CHECK-NEXT:     B *_d_this = &_d_this_obj;
 //CHECK-NEXT:     return _d_x + _d_x + _d_x + _d_x + _d_x;
@@ -115,7 +115,7 @@ int main () {
   //
   auto f1_darg0_double_B1 = clad::differentiate((double(B1::*)(double))&B1::f1, 0);
 //CHECK: double f1_darg0(double x) {
-//CHECK-NEXT:     double _d_x = 1;
+//CHECK-NEXT:     double _d_x = 1.;
 //CHECK-NEXT:     B1 _d_this_obj;
 //CHECK-NEXT:     B1 *_d_this = &_d_this_obj;
 //CHECK-NEXT:     return _d_x + _d_x + _d_x + _d_x + _d_x + _d_x;
@@ -131,7 +131,7 @@ int main () {
   C1 c1;
   auto g1_darg0_c1 = clad::differentiate(&C1::g1, 0);
   //CHECK: double g1_darg0(double x) {
-  //CHECK-NEXT:  double _d_x = 1;
+  //CHECK-NEXT:  double _d_x = 1.;
   //CHECK-NEXT:  C1 _d_this_obj;
   //CHECK-NEXT:  C1 *_d_this = &_d_this_obj;
   //CHECK-NEXT:  return _d_x + _d_x;

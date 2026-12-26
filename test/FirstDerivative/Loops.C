@@ -16,7 +16,7 @@ double f1(double x, int y) {
 
 double f1_darg0(double x, int y);
 // CHECK: double f1_darg0(double x, int y) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   int _d_y = 0;
 // CHECK-NEXT:   double _d_r = 0.;
 // CHECK-NEXT:   double r = 1.;
@@ -44,7 +44,7 @@ double f1_inc(double x, int y) {
 
 double f1_inc_darg0(double x, int y);
 //CHECK:   double f1_inc_darg0(double x, int y) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       int _d_y = 0;
 //CHECK-NEXT:       double _d_r = 0.;
 //CHECK-NEXT:       double r = 1.;
@@ -67,7 +67,7 @@ double f2(double x, int y) {
 
 double f2_darg0(double x, int y);
 // CHECK: double f2_darg0(double x, int y) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   int _d_y = 0;
 // CHECK-NEXT:   {
 // CHECK-NEXT:     int _d_i = 0;
@@ -93,7 +93,7 @@ double f2_inc(double x, int y) {
 
 double f2_inc_darg0(double x, int y);
 //CHECK:   double f2_inc_darg0(double x, int y) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       int _d_y = 0;
 //CHECK-NEXT:       {
 //CHECK-NEXT:           int _d_i = 0;
@@ -115,7 +115,7 @@ double f3(double x, int y) {
 
 double f3_darg0(double x, int y);
 // CHECK: double f3_darg0(double x, int y) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   int _d_y = 0;
 // CHECK-NEXT:   double _d_r = 0.;
 // CHECK-NEXT:   double r = 1.;
@@ -139,7 +139,7 @@ double f3_inc(double x, int y) {
 
 double f3_inc_darg0(double x, int y);
 //CHECK:   double f3_inc_darg0(double x, int y) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       int _d_y = 0;
 //CHECK-NEXT:       double _d_r = 0.;
 //CHECK-NEXT:       double r = 1.;
@@ -162,7 +162,7 @@ double f4(double x, int y) {
 
 double f4_darg0(double x, int y);
 // CHECK: double f4_darg0(double x, int y) {
-// CHECK-NEXT:   double _d_x = 1;
+// CHECK-NEXT:   double _d_x = 1.;
 // CHECK-NEXT:   int _d_y = 0;
 // CHECK-NEXT:   double _d_r = 0;
 // CHECK-NEXT:   double r = 1;
@@ -195,7 +195,7 @@ double f4_inc(double x, int y) {
 
 double f4_inc_darg0(double x, int y);
 //CHECK:   double f4_inc_darg0(double x, int y) {
-//CHECK-NEXT:       double _d_x = 1;
+//CHECK-NEXT:       double _d_x = 1.;
 //CHECK-NEXT:       int _d_y = 0;
 //CHECK-NEXT:       double _d_r = 0;
 //CHECK-NEXT:       double r = 1;
@@ -227,8 +227,8 @@ double fn5(double i, double j) {
 }
 
 // CHECK: double fn5_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     int _d_b = 0;
 // CHECK-NEXT:     int b = 3;
 // CHECK-NEXT:     double _d_a = 0;
@@ -254,8 +254,8 @@ double fn6(double i, double j) {
 }
 
 // CHECK: double fn6_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     int _d_b = 0;
 // CHECK-NEXT:     int b = 3;
 // CHECK-NEXT:     double _d_a = 0;
@@ -284,8 +284,8 @@ double fn7(double i, double j) {
 }
 
 // CHECK: double fn7_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     int _d_b = 0;
 // CHECK-NEXT:     int b = 3;
 // CHECK-NEXT:     double _d_res = 0;
@@ -319,8 +319,8 @@ double fn8(double i, double j) {
 }
 
 // CHECK: double fn8_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     do {
 // CHECK-NEXT:         continue;
 // CHECK-NEXT:     } while (0);
@@ -340,8 +340,8 @@ double fn9(double i, double j) {
 }
 
 // CHECK: double fn9_darg0(double i, double j) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     int _d_counter = 0;
 // CHECK-NEXT:     int counter = 4;
 // CHECK-NEXT:     double _d_a = _d_i * j + i * _d_j;
@@ -375,8 +375,8 @@ double fn10(double x, size_t n) {
 
 double fn10_darg0(double x, size_t n);
 // CHECK: double fn10_darg0(double x, size_t n) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     size_t _d_n = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     size_t _d_n = {{0U|0UL|0ULL}};
 // CHECK-NEXT:     double _d_res = 0;
 // CHECK-NEXT:     double res = 0;
 // CHECK-NEXT:     {
@@ -409,8 +409,8 @@ double fn11(double x, double y) {
 
 double fn11_darg0(double x, double y);
 // CHECK:      double fn11_darg0(double x, double y) {
-// CHECK-NEXT:          double _d_x = 1;
-// CHECK-NEXT:          double _d_y = 0;
+// CHECK-NEXT:          double _d_x = 1.;
+// CHECK-NEXT:          double _d_y = 0.;
 // CHECK-NEXT:          double _d_r = 0;
 // CHECK-NEXT:          double r = 0;
 // CHECK-NEXT:          {
@@ -437,8 +437,8 @@ double fn12(double x, double y) {
 
 double fn12_darg0(double x, double y);
 // CHECK:      double fn12_darg0(double x, double y) {
-// CHECK-NEXT:          double _d_x = 1;
-// CHECK-NEXT:          double _d_y = 0;
+// CHECK-NEXT:          double _d_x = 1.;
+// CHECK-NEXT:          double _d_y = 0.;
 // CHECK-NEXT:          double _d_r = 0;
 // CHECK-NEXT:          double r = 0;
 // CHECK-NEXT:          {
@@ -465,8 +465,8 @@ double fn13(double u, double v) {
 
 double fn13_darg0(double u, double v);
 // CHECK:           double fn13_darg0(double u, double v) {
-// CHECK-NEXT:               double _d_u = 1;
-// CHECK-NEXT:               double _d_v = 0;
+// CHECK-NEXT:               double _d_u = 1.;
+// CHECK-NEXT:               double _d_v = 0.;
 // CHECK-NEXT:               double _d_res = 0;
 // CHECK-NEXT:               double res = 0;
 // CHECK-NEXT:               for (; ((_d_res = _d_u * v + u * _d_v) , (res = u * v)) && ((_d_u = 0) , (u = 0));) {
@@ -486,7 +486,7 @@ double fn14(double x) {
 
 double fn14_darg0(double x);
 // CHECK:       double fn14_darg0(double x) {
-// CHECK-NEXT:           double _d_x = 1;
+// CHECK-NEXT:           double _d_x = 1.;
 // CHECK-NEXT:           double _d_r = 0;
 // CHECK-NEXT:           double r = 0;
 // CHECK-NEXT:           double _d_t = _d_x;
@@ -511,8 +511,8 @@ double fn15(double u, double v) {
 
 double fn15_darg0(double u, double v);
 //CHECK:       double fn15_darg0(double u, double v) {
-// CHECK-NEXT:      double _d_u = 1;
-// CHECK-NEXT:      double _d_v = 0;
+// CHECK-NEXT:      double _d_u = 1.;
+// CHECK-NEXT:      double _d_v = 0.;
 // CHECK-NEXT:      double _d_res = 0;
 // CHECK-NEXT:      double res = 0;
 // CHECK-NEXT:      for (; (_d_res = _d_u * v + u * _d_v) , !(res = u * v);) {
@@ -527,7 +527,7 @@ double fn16(double x) {
 
 double fn16_darg0(double x);
 // CHECK:       double fn16_darg0(double x) {
-// CHECK-NEXT:       double _d_x = 1;
+// CHECK-NEXT:       double _d_x = 1.;
 // CHECK-NEXT:       double _d_t;
 // CHECK-NEXT:       double t;
 // CHECK-NEXT:       while ((_d_t = (_d_x = 0)) , (t = (x = 0)))
@@ -543,7 +543,7 @@ double fn17(double x) {
 
 double fn17_darg0(double x);
 // CHECK: double fn17_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     while (((_d_x = 0) , (x = 0)) || false)
 // CHECK-NEXT:         {
 // CHECK-NEXT:         }
@@ -560,8 +560,8 @@ double fn18(double u, double v) {
 }
 
 // CHECK: double fn18_darg0(double u, double v) {
-// CHECK-NEXT:     double _d_u = 1;
-// CHECK-NEXT:     double _d_v = 0;
+// CHECK-NEXT:     double _d_u = 1.;
+// CHECK-NEXT:     double _d_v = 0.;
 // CHECK-NEXT:     {{.*}}initializer_list<double> _d_dl = {_d_u, _d_v, _d_u * v + u * _d_v};
 // CHECK-NEXT:     {{.*}}initializer_list<double> dl = {u, v, u * v};
 // CHECK-NEXT:     double _d_res = 0;
@@ -594,8 +594,8 @@ double fn19(double x, double y){
 
 double fn19_darg0(double x, double y);
 // CHECK:     double fn19_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     double _d_res = 0;
 // CHECK-NEXT:     double res = 0;
 // CHECK-NEXT:     double _t0 = 2 * x;
@@ -627,7 +627,7 @@ double fn20(double x){
 
 double fn20_darg0(double x);
 // CHECK: double fn20_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     int _d_a[1] = {0};
 // CHECK-NEXT:     int a[1] = {5};
 // CHECK-NEXT:     int (&_d___range1)[1] = _d_a;
@@ -657,8 +657,8 @@ double fn21(double x, double y){
 
 double fn21_darg0(double x, double y);
 // CHECK: double fn21_darg0(double x, double y) {
-// CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     double _d_y = 0;
+// CHECK-NEXT:     double _d_x = 1.;
+// CHECK-NEXT:     double _d_y = 0.;
 // CHECK-NEXT:     int _d_coefficients[3] = {0, 0, 0};
 // CHECK-NEXT:     int coefficients[3] = {4, 7, 3};
 // CHECK-NEXT:     double _d_res = 0;
@@ -705,7 +705,7 @@ double fn24(double x) {
 
 double fn22_darg0(double x);
 // CHECK: double fn22_darg0(double x) {
-// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_x = 1.;
 // CHECK-NEXT:     double _d_y = _d_x, _d_s = 0;
 // CHECK-NEXT:     double y = x, s = 0;
 // CHECK-NEXT:     {

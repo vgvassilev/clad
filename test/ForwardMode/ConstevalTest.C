@@ -15,8 +15,8 @@ consteval double fn(double x, double y) {
 }
 
 //CHECK: consteval double fn_darg0(double x, double y) {
-//CHECK-NEXT:    double _d_x = 1;
-//CHECK-NEXT:    double _d_y = 0;
+//CHECK-NEXT:    double _d_x = 1.;
+//CHECK-NEXT:    double _d_y = 0.;
 //CHECK-NEXT:    return ((_d_x + _d_y) * 2) / 4.;
 //CHECK-NEXT:    }
 
@@ -27,9 +27,9 @@ consteval double mul(double a, double b, double c) {
 }
 
 //CHECK: consteval double mul_darg0(double a, double b, double c) {
-//CHECK-NEXT:    double _d_a = 1;
-//CHECK-NEXT:    double _d_b = 0;
-//CHECK-NEXT:    double _d_c = 0;
+//CHECK-NEXT:    double _d_a = 1.;
+//CHECK-NEXT:    double _d_b = 0.;
+//CHECK-NEXT:    double _d_c = 0.;
 //CHECK-NEXT:    double _d_val = 0.;
 //CHECK-NEXT:    double val = 99.;
 //CHECK-NEXT:    double _d_result = _d_val * a + val * _d_a - _d_b + _d_c;
@@ -50,7 +50,7 @@ consteval double mul_test() {
 }
 
 //CHECK: double scaleHalf_darg0(double x) {
-//CHECK-NEXT:    double _d_x = 1;
+//CHECK-NEXT:    double _d_x = 1.;
 //CHECK-NEXT:    double _t0 = half();
 //CHECK-NEXT:    return _d_x * _t0;
 //CHECK-NEXT: }

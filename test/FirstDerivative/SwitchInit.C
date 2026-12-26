@@ -16,8 +16,8 @@ double fn1(double i, double j, int choice) {
 }
 
 // CHECK: double fn1_darg0(double i, double j, int choice) {
-// CHECK-NEXT:     double _d_i = 1;
-// CHECK-NEXT:     double _d_j = 0;
+// CHECK-NEXT:     double _d_i = 1.;
+// CHECK-NEXT:     double _d_j = 0.;
 // CHECK-NEXT:     int _d_choice = 0;
 // CHECK-NEXT:     double _d_a = 0;
 // CHECK-NEXT:     double a = 0;
