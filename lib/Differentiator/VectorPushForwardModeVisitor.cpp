@@ -55,9 +55,12 @@ DerivativeAndOverload VectorPushForwardModeVisitor::Derive() {
 
 StmtDiff
 VectorPushForwardModeVisitor::VisitReturnStmt(const clang::ReturnStmt* RS) {
-  // If there is no return value, we must not attempt to differentiate
-  if (!RS->getRetValue())
-    return nullptr;
+  // Preserve non-tail empty returns so early-return control flow is kept.
+  if (!RS->getRetValue()) {
+    if (RS == m_DiffReq.getTailReturn())
+      return nullptr;
+    return StmtDiff(BuildReturnStmt(nullptr));
+  }
 
   StmtDiff retValDiff = Visit(RS->getRetValue());
   Expr* retVal = retValDiff.getExpr();
