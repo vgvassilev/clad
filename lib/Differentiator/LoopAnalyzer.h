@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 namespace clang {
+class ASTContext;
 class DeclRefExpr;
 class Expr;
 class ForStmt;
@@ -174,6 +175,16 @@ struct FunctionLoopFacts {
 /// extent, so a caller stays conservative as the whitelist grows. Called
 /// through DiffRequest::getLoopFacts, which runs it once per function.
 void analyzeLoops(const DiffRequest& R, FunctionLoopFacts& Out);
+
+/// Whether two iterations of the OpenMP loop \p FS, which steps \p IndVar,
+/// can add to the same adjoint element in the reverse sweep. Each thread runs
+/// a contiguous chunk of iterations, so an array subscripted only at one
+/// offset from the index is safe. Two offsets, an index this cannot read as
+/// `IndVar + constant`, or memory reached through a dereference or a member
+/// array may reach across a chunk edge.
+bool reverseWritesMayOverlap(const clang::ForStmt* FS,
+                             const clang::VarDecl* IndVar,
+                             clang::ASTContext& C);
 
 /// Adds to \p Out the locals of \p R's function whose initial value the
 /// reverse pass can compute again when it enters an iteration, instead of

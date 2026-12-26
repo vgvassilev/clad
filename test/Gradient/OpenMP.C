@@ -903,8 +903,10 @@ double fn22(const double *x, int n) {
 // CHECK-NEXT:                      {
 // CHECK-NEXT:                          {
 // CHECK-NEXT:                              double _r_d0 = _d_result;
-// CHECK-NEXT:                              _d_x[0] += _r_d0 * x[1];
-// CHECK-NEXT:                              _d_x[1] += x[0] * _r_d0;
+// CHECK-NEXT:                              #pragma omp atomic
+// CHECK-NEXT:                                  _d_x[0] += _r_d0 * x[1];
+// CHECK-NEXT:                              #pragma omp atomic
+// CHECK-NEXT:                                  _d_x[1] += x[0] * _r_d0;
 // CHECK-NEXT:                          }
 // CHECK-NEXT:                      }
 // CHECK-NEXT:              }
@@ -987,6 +989,242 @@ double fn24(const double *x, int n) {
 // CHECK-NEXT:                      _d_x[1] += x[0] * _r_d3;
 // CHECK-NEXT:                  }
 // CHECK-NEXT:              }
+// CHECK-NEXT:  }
+// Neighbouring elements: iterations either side of a chunk edge add to the
+// same adjoint, so those updates are atomic.
+double fn25(const double *x, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 1; i < n; i++)
+        result += x[i] * x[i - 1];
+    return result;
+}
+
+// CHECK:  void fn25_grad(const double *x, int n, double *_d_x, int *_d_n) {
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += x[i] * x[i - 1];
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[i] += _r_d0 * x[i - 1];
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[i - 1] += x[i] * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:  }
+
+// Two offsets, neither of them zero.
+double fn26(const double *x, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 0; i < n - 2; i++)
+        result += x[i + 1] * x[i + 2];
+    return result;
+}
+
+// CHECK:  void fn26_grad(const double *x, int n, double *_d_x, int *_d_n) {
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 2 - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += x[i + 1] * x[i + 2];
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 2 - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[i + 1] += _r_d0 * x[i + 2];
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[i + 2] += x[i + 1] * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:  }
+
+// One offset, read twice: no two iterations share an element.
+double fn27(const double *x, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 0; i < n - 1; i++)
+        result += x[i + 1] * x[i + 1];
+    return result;
+}
+
+// CHECK:  void fn27_grad(const double *x, int n, double *_d_x, int *_d_n) {
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 1 - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += x[i + 1] * x[i + 1];
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 1 - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      _d_x[i + 1] += _r_d0 * x[i + 1];
+// CHECK-NEXT:                      _d_x[i + 1] += x[i + 1] * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:  }
+
+// An index the analysis cannot read as `i + constant`.
+double fn28(const double *x, const int *idx, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 0; i < n; i++)
+        result += x[idx[i]] * x[i];
+    return result;
+}
+
+// CHECK:  void fn28_grad_0(const double *x, const int *idx, int n, double *_d_x) {
+// CHECK-NEXT:      int _d_n = 0;
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += x[idx[i]] * x[i];
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(0, n - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[idx[i]] += _r_d0 * x[i];
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_x[i] += x[idx[i]] * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:  }
+
+// Neighbouring elements reached through pointer arithmetic.
+double fn29(const double *x, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 1; i < n; i++)
+        result += *(x + i) * *(x + i - 1);
+    return result;
+}
+
+// CHECK:  void fn29_grad(const double *x, int n, double *_d_x, int *_d_n) {
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += *(x + i) * *(x + i - 1);
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          *(_d_x + i) += _r_d0 * *(x + i - 1);
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          *(_d_x + i - 1) += *(x + i) * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:  }
+
+struct Pt { double v; };
+
+// Neighbouring elements of an array of structs.
+double fn30(const Pt *p, int n) {
+    double result = 0;
+    #pragma omp parallel for reduction(+:result)
+    for (int i = 1; i < n; i++)
+        result += p[i].v * p[i - 1].v;
+    return result;
+}
+
+// CHECK:  void fn30_grad_0(const Pt *p, int n, Pt *_d_p) {
+// CHECK-NEXT:      int _d_n = 0;
+// CHECK-NEXT:      double _d_result = 0.;
+// CHECK-NEXT:      double result = 0;
+// CHECK-NEXT:      #pragma omp parallel reduction(+: result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo0 = 0;
+// CHECK-NEXT:              int _t_chunkhi0 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo0, &_t_chunkhi0);
+// CHECK-NEXT:              for (int i = _t_chunklo0; i <= _t_chunkhi0; i += 1) {
+// CHECK-NEXT:                  result += p[i].v * p[i - 1].v;
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
+// CHECK-NEXT:      _d_result += 1;
+// CHECK-NEXT:      #pragma omp parallel private(result) firstprivate(_d_result)
+// CHECK-NEXT:          {
+// CHECK-NEXT:              int _t_chunklo1 = 0;
+// CHECK-NEXT:              int _t_chunkhi1 = 0;
+// CHECK-NEXT:              clad::GetStaticSchedule(1, n - 1, 1, &_t_chunklo1, &_t_chunkhi1);
+// CHECK-NEXT:              for (int i = _t_chunkhi1; i >= _t_chunklo1; i -= 1) {
+// CHECK-NEXT:                  {
+// CHECK-NEXT:                      double _r_d0 = _d_result;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_p[i].v += _r_d0 * p[i - 1].v;
+// CHECK-NEXT:                      #pragma omp atomic
+// CHECK-NEXT:                          _d_p[i - 1].v += p[i].v * _r_d0;
+// CHECK-NEXT:                  }
+// CHECK-NEXT:              }
+// CHECK-NEXT:          }
 // CHECK-NEXT:  }
 
 template <size_t N>
@@ -1118,5 +1356,37 @@ int main() {
   auto fn24_grad = clad::gradient(fn24);
   fn24_grad.execute(x, 4, dx, &dn);
   printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {6.00, 12.00, 16.00, 8.00}
+
+  reset(dx);
+  auto fn25_grad = clad::gradient(fn25);
+  fn25_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {3.00, 6.00, 8.00, 4.00}
+
+  reset(dx);
+  auto fn26_grad = clad::gradient(fn26);
+  fn26_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {0.00, 4.00, 8.00, 4.00}
+
+  reset(dx);
+  auto fn27_grad = clad::gradient(fn27);
+  fn27_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {0.00, 6.00, 8.00, 10.00}
+
+  reset(dx);
+  int idx[] = {3, 2, 1, 0};
+  auto fn28_grad = clad::gradient(fn28, "x");
+  fn28_grad.execute(x, idx, 4, dx);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {10.00, 8.00, 6.00, 4.00}
+
+  reset(dx);
+  auto fn29_grad = clad::gradient(fn29);
+  fn29_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {3.00, 6.00, 8.00, 4.00}
+
+  Pt p[] = {{2}, {3}, {4}, {5}}, dp[4] = {};
+  auto fn30_grad = clad::gradient(fn30, "p");
+  fn30_grad.execute(p, 4, dp);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dp[0].v, dp[1].v, dp[2].v, dp[3].v); // CHECK-EXEC: {3.00, 6.00, 8.00, 4.00}
+
   return 0;
 }
