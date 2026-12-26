@@ -268,9 +268,8 @@ void BaseForwardModeVisitor::SetupDerivativeParameters(
     if (PVD == m_IndependentVar)
       m_IndependentVar = newPVD;
 
-    // We can't use lookup-based replacements
-    if (PVD->getDeclName() != newPVD->getDeclName())
-      m_DeclReplacements[PVD] = newPVD;
+    // Captures need the clone even when the parameter's name is unchanged.
+    m_DeclReplacements[PVD] = newPVD;
 
     params.push_back(newPVD);
   }
@@ -498,6 +497,23 @@ StmtDiff BaseForwardModeVisitor::VisitStmt(const Stmt* S) {
 StmtDiff BaseForwardModeVisitor::VisitAttributedStmt(const AttributedStmt* S) {
   const Stmt* SubStmt = utils::SkipLikelihoodHints(S);
   return SubStmt == S ? VisitStmt(S) : Visit(SubStmt);
+}
+
+Expr* BaseForwardModeVisitor::BuildWithTangent(StmtDiff Diff) {
+  if (Diff.getExpr_dx() && !isUnusedResult(Diff.getExpr_dx()))
+    return BuildParens(BuildOp(BO_Comma, BuildParens(Diff.getExpr_dx()),
+                               BuildParens(Diff.getExpr())));
+  return BuildParens(Diff.getExpr());
+}
+
+StmtDiff BaseForwardModeVisitor::VisitCXXRewrittenBinaryOperator(
+    const CXXRewrittenBinaryOperator* RBO) {
+  // A comparison rewritten to operator<=> or operator== is differentiated as
+  // a builtin one: the operands' tangents are evaluated, the result has none.
+  Expr* L = BuildWithTangent(Visit(RBO->getLHS()));
+  Expr* R = BuildWithTangent(Visit(RBO->getRHS()));
+  return StmtDiff(BuildOp(RBO->getOperator(), L, R),
+                  getZeroInit(RBO->getType()));
 }
 
 StmtDiff BaseForwardModeVisitor::VisitCompoundStmt(const CompoundStmt* CS) {
@@ -1325,6 +1341,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
             auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
+            assert(adjoint && "every variable has a tangent in forward mode");
             args.push_back(val);
             args.push_back(adjoint);
           }
@@ -2272,16 +2289,10 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
              BinOp->isComparisonOp() || opCode == BO_Rem) {
     // For (A && B) return ((dA, A) && (dB, B)) to ensure correct evaluation and
     // correct derivative execution.
-    auto buildOneSide = [this](StmtDiff& Xdiff) {
-      if (Xdiff.getExpr_dx() && !isUnusedResult(Xdiff.getExpr_dx()))
-        return BuildParens(BuildOp(BO_Comma, BuildParens(Xdiff.getExpr_dx()),
-                                   BuildParens(Xdiff.getExpr())));
-      return BuildParens(Xdiff.getExpr());
-    };
     // dLL = (dL, L)
-    Expr* dLL = buildOneSide(Ldiff);
+    Expr* dLL = BuildWithTangent(Ldiff);
     // dRR = (dR, R)
-    Expr* dRR = buildOneSide(Rdiff);
+    Expr* dRR = BuildWithTangent(Rdiff);
     opDiff = BuildOp(opCode, dLL, dRR);
 
     // Since the both parts are included in the opDiff, there's no point in
@@ -2331,7 +2342,7 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 
   // Here we are assuming that derived type and the original type are same.
   // This may not necessarily be true in the future.
-  VarDecl* VDClone = BuildVarDecl(VD->getType(), CloneName(VD),
+  VarDecl* VDClone = BuildVarDecl(VD->getType(), CreateCloneIdentifier(VD),
                                   initDiff.getExpr(), VD->isDirectInit());
   // FIXME: Create unique identifier for derivative.
   Expr* initDx = initDiff.getExpr_dx();
@@ -2367,6 +2378,9 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 
   if (VDDerived)
     m_Variables.emplace(VDClone, AdjointInfo{VDDerived});
+  // Uses of the variable, also in a lambda that captures it, resolve to the
+  // clone by identity: its name can differ, or be shadowed in the derivative.
+  m_DeclReplacements[VD] = VDClone;
   return DeclDiff<VarDecl>(VDClone, VDDerived);
 }
 
@@ -2528,27 +2542,6 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   for (auto D : DS->decls()) {
     if (auto VD = dyn_cast<VarDecl>(D)) {
       DeclDiff<VarDecl> VDDiff = DifferentiateVarDecl(VD);
-      // Check if decl's name is the same as before. The name may be changed
-      // if decl name collides with something in the derivative body.
-      // This can happen in rare cases, e.g. when the original function
-      // has both y and _d_y (here _d_y collides with the name produced by
-      // the derivation process), e.g.
-      // double f(double x) {
-      //   double y = x;
-      //   double _d_y = x;
-      // }
-      // ->
-      // double f_darg0(double x) {
-      //   double _d_x = 1;
-      //   double _d_y = _d_x; // produced as a derivative for y
-      //   double y = x;
-      //   double _d__d_y = _d_x;
-      //   double _d_y = x; // copied from original funcion, collides with
-      //   _d_y
-      // }
-      // Recorded whether or not the name changed, as reverse mode does: a
-      // lambda capturing the variable finds its clone here.
-      m_DeclReplacements[VD] = VDDiff.getDecl();
       decls.push_back(VDDiff.getDecl());
       if (VDDiff.getDecl_dx())
         declsDiff.push_back(VDDiff.getDecl_dx());

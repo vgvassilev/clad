@@ -31,6 +31,8 @@ double minimalPointer(double x) {
 }
 
 // CHECK: void minimalPointer_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_p = _d_x;
 // CHECK-NEXT:     double *const p = &x;
 // CHECK-NEXT:     double _t0 = *p;
@@ -43,6 +45,7 @@ double minimalPointer(double x) {
 // CHECK-NEXT:         *_d_p += _r_d0 * *p;
 // CHECK-NEXT:         *_d_p += *p * _r_d0;
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double arrayPointer(const double* arr) {
@@ -137,8 +140,8 @@ double pointerParam(const double* arr, size_t n) {
 // CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
 // CHECK-NEXT:     for (i = 0; i < n; ++i) {
 // CHECK-NEXT:         _t0++;
-// CHECK-NEXT:         _d_j = &_d_i;
 // CHECK-NEXT:         clad::push(_t1, _d_j);
+// CHECK-NEXT:         _d_j = &_d_i;
 // CHECK-NEXT:         clad::push(_t2, j) , j = &i;
 // CHECK-NEXT:         sum += arr[0] * *j;
 // CHECK-NEXT:         clad::push(_t3, arr);
@@ -149,7 +152,6 @@ double pointerParam(const double* arr, size_t n) {
 // CHECK-NEXT:     _d_sum += 1;
 // CHECK-NEXT:     for (; _t0; _t0--) {
 // CHECK-NEXT:         --i;
-// CHECK-NEXT:         _d_j = clad::pop(_t1);
 // CHECK-NEXT:         {
 // CHECK-NEXT:             arr = clad::pop(_t3);
 // CHECK-NEXT:             _d_arr = clad::pop(_t4);
@@ -159,7 +161,10 @@ double pointerParam(const double* arr, size_t n) {
 // CHECK-NEXT:             _d_arr[0] += _r_d0 * *j;
 // CHECK-NEXT:             *_d_j += arr[0] * _r_d0;
 // CHECK-NEXT:         }
-// CHECK-NEXT:         j = clad::pop(_t2);
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_j = clad::pop(_t1);
+// CHECK-NEXT:             j = clad::pop(_t2);
+// CHECK-NEXT:         }
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
@@ -568,6 +573,8 @@ double listInitPtrFn (double x, double y) {
 }
 
 // CHECK:  void listInitPtrFn_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:      double *_d_ptr{_d_x};
 // CHECK-NEXT:      double *ptr{&x};
 // CHECK-NEXT:      *ptr += y;
@@ -576,6 +583,7 @@ double listInitPtrFn (double x, double y) {
 // CHECK-NEXT:          double _r_d0 = *_d_ptr;
 // CHECK-NEXT:          *_d_y += _r_d0;
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT:  }
 
 struct Node {
@@ -882,9 +890,12 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: void viaBuiltinAddressof_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_p = clad_addressof(*_d_x);
 // CHECK-NEXT:     double *p = __builtin_addressof(x);
 // CHECK-NEXT:     *_d_p += 1 * 3;
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 // CHECK: void viaAddressofOfBox_grad(double x, double *_d_x) {

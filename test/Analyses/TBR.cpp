@@ -193,6 +193,8 @@ double f5(double x, double y) {
 }
 
 //CHECK: void f5_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     double &_d_ref = *_d_x;
 //CHECK-NEXT:     double &ref = x;
 //CHECK-NEXT:     double _d_z = 0.;
@@ -214,6 +216,7 @@ double f5(double x, double y) {
 //CHECK-NEXT:         *_d_y += _d_z * ref;
 //CHECK-NEXT:         _d_ref += y * _d_z;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 double f6(double x, double y) {
@@ -226,6 +229,8 @@ double f6(double x, double y) {
 }
 
 //CHECK: void f6_grad(double x, double y, double *_d_x, double *_d_y) {
+//CHECK-NEXT:     double _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.;
 //CHECK-NEXT:     double _d_arr[4] = {0};
 //CHECK-NEXT:     double arr[4];
 //CHECK-NEXT:     arr[0] = y;
@@ -253,6 +258,7 @@ double f6(double x, double y) {
 //CHECK-NEXT:         _d_arr[0] = 0.;
 //CHECK-NEXT:         *_d_y += _r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT: }
 
 
@@ -652,8 +658,9 @@ double logicalOperandWrite(double x) {
 //CHECK-NEXT:             _cond0 = (k = 5);
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
+//CHECK-NEXT:     bool _cond2 = _cond1 && _cond0;
 //CHECK-NEXT:     bool _d_b = false;
-//CHECK-NEXT:     bool b = _cond1 && _cond0;
+//CHECK-NEXT:     bool b = _cond2;
 //CHECK-NEXT:     int _t1 = k;
 //CHECK-NEXT:     k = 7;
 //CHECK-NEXT:     {
@@ -790,6 +797,37 @@ double comparisonIndex(double x) {
 //CHECK-NEXT:     }
 //CHECK-NEXT: }
 
+struct Addressed {
+  double x;
+};
+
+double addressOfMember(double a) {
+  Addressed s{a};
+  double y = (&s)->x * a;
+  (&s)->x = 0;
+  return y;
+}
+
+//CHECK: void addressOfMember_grad(double a, double *_d_a) {
+//CHECK-NEXT:     Addressed _d_s = {0.};
+//CHECK-NEXT:     Addressed s{a};
+//CHECK-NEXT:     double _d_y = 0.;
+//CHECK-NEXT:     double y = (&s)->x * a;
+//CHECK-NEXT:     double _t0 = (&s)->x;
+//CHECK-NEXT:     (&s)->x = 0;
+//CHECK-NEXT:     _d_y += 1;
+//CHECK-NEXT:     {
+//CHECK-NEXT:         (&s)->x = _t0;
+//CHECK-NEXT:         double _r_d0 = (&_d_s)->x;
+//CHECK-NEXT:         (&_d_s)->x = 0.;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         (&_d_s)->x += _d_y * a;
+//CHECK-NEXT:         *_d_a += (&s)->x * _d_y;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_a += _d_s.x;
+//CHECK-NEXT: }
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -846,4 +884,5 @@ int main() {
   TEST(counterRemainder, 2); // CHECK-EXEC: {5.00}
   TEST(logicalConditionWrite, 2); // CHECK-EXEC: {12.00}
   TEST(comparisonIndex, 2); // CHECK-EXEC: {4.00}
+  TEST(addressOfMember, 2); // CHECK-EXEC: {4.00}
 }

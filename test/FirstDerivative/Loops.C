@@ -680,6 +680,44 @@ double fn21_darg0(double x, double y);
 // CHECK-NEXT:     return _d_res;
 // CHECK-NEXT: }
 
+double fn22(double x) {
+  double y = x, s = 0;
+  for (; double _d_y = x + x - s;)
+    s += _d_y;
+  return s + 0 * y;
+}
+
+double fn23(double x) {
+  double y = x, s = 0;
+  while (double _d_y = x + x - s)
+    s += _d_y;
+  return s + 0 * y;
+}
+
+double fn24(double x) {
+  double y = x, s = 0;
+  double arr[2] = {x, 2 * x};
+  for (double _d_y : arr) {
+    s += _d_y * x;
+  }
+  return s + 0 * y;
+}
+
+double fn22_darg0(double x);
+// CHECK: double fn22_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_y = _d_x, _d_s = 0;
+// CHECK-NEXT:     double y = x, s = 0;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         double _d__d_y;
+// CHECK-NEXT:         double _d_y0;
+// CHECK-NEXT:         for (; (_d__d_y = _d_x + _d_x - _d_s) , (_d_y0 = x + x - s);) {
+// CHECK-NEXT:             _d_s += _d__d_y;
+// CHECK-NEXT:             s += _d_y0;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return _d_s + 0;
+// CHECK-NEXT: }
 
 
 #define TEST(fn)\
@@ -760,4 +798,13 @@ int main() {
 
   clad::differentiate(fn21, 0);
   printf("Result is = %.2f\n", fn21_darg0(5, 1)); // CHECK-EXEC: Result is = 10.00
+
+  clad::differentiate(fn22, 0);
+  printf("Result is = %.2f\n", fn22_darg0(0.75)); // CHECK-EXEC: Result is = 2.00
+
+  auto d_fn23 = clad::differentiate(fn23, 0);
+  printf("Result is = %.2f\n", d_fn23.execute(0.75)); // CHECK-EXEC: Result is = 2.00
+
+  auto d_fn24 = clad::differentiate(fn24, 0);
+  printf("Result is = %.2f\n", d_fn24.execute(1.5)); // CHECK-EXEC: Result is = 9.00
 }

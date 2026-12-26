@@ -19,6 +19,10 @@ float func(float x, float y) {
 }
 
 //CHECK: void func_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
+//CHECK-NEXT:     float _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.F;
 //CHECK-NEXT:     bool _cond0;
 //CHECK-NEXT:     float _t0;
 //CHECK-NEXT:     float _d_temp = 0.F;
@@ -71,6 +75,8 @@ float func(float x, float y) {
 //CHECK-NEXT:             *_d_y += _d_temp;
 //CHECK-NEXT:         }
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(1. * _ret_value0 * {{.+}});
@@ -141,6 +147,8 @@ float func4(float x, float y) {
 }
 
 //CHECK: void func4_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
 //CHECK-NEXT:     float _t0;
 //CHECK-NEXT:     float _t1;
 //CHECK-NEXT:     double _ret_value0 = 0.;
@@ -167,6 +175,7 @@ float func4(float x, float y) {
 //CHECK-NEXT:         *_d_x += _r_d0 * x;
 //CHECK-NEXT:         *_d_x += x * _r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(1. * _ret_value0 * {{.+}});

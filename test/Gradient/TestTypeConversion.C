@@ -17,6 +17,8 @@ float fn_type_conversion(float z, int a) {
 
 void fn_type_conversion_grad(float z, int a, float *_d_z, int *_d_a);
 // CHECK: void fn_type_conversion_grad(float z, int a, float *_d_z, int *_d_a) {
+// CHECK-NEXT:     float _d_z0 = *_d_z;
+// CHECK-NEXT:     *_d_z = 0.F;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     int i = 0;
 // CHECK-NEXT:     clad::tape<float> _t1 = {};
@@ -35,6 +37,7 @@ void fn_type_conversion_grad(float z, int a, float *_d_z, int *_d_a);
 // CHECK-NEXT:             *_d_a += z * _r_d0;
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_z += _d_z0;
 // CHECK-NEXT: }
 
 enum class Scale { Two = 2 };

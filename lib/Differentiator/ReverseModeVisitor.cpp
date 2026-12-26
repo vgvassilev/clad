@@ -564,11 +564,53 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (m_DiffReq.hasEarlyReturns())
       numberUngatedReturns(m_DiffReq->getBody());
 
+    // The reverse sweep resets the adjoint of a parameter the function writes,
+    // which would discard what the caller's adjoint already held: a gradient
+    // adds to it (#888). Set that aside, start from zero, and add it back at
+    // the end. A kernel's threads share the adjoint, and a plain save and
+    // restore would race, so a kernel is left as it was.
+    llvm::SmallVector<std::pair<VarDecl*, VarDecl*>, 4> SavedAdjoints;
+    if (m_DiffReq.Mode == DiffMode::reverse &&
+        !m_DiffReq->hasAttr<CUDAGlobalAttr>()) {
+      for (const ParmVarDecl* PVD : m_DiffReq->parameters()) {
+        if (PVD->getType()->isReferenceType() ||
+            !PVD->getType()->isArithmeticType() || !m_DiffReq.writesParam(PVD))
+          continue;
+        auto Clone = m_DeclReplacements.find(PVD);
+        if (Clone == m_DeclReplacements.end())
+          continue;
+        // Only an adjoint parameter carries the caller's value; a parameter
+        // not differentiated has a local adjoint instead.
+        auto It = m_Variables.find(Clone->second);
+        if (It == m_Variables.end() || It->second.Wrap != AdjointInfo::Deref ||
+            !isa<ParmVarDecl>(It->second.Decl))
+          continue;
+        VarDecl* dPVD = It->second.Decl;
+        QualType Ty = dPVD->getType()->getPointeeType();
+        VarDecl* Saved =
+            BuildGlobalVarDecl(Ty.getUnqualifiedType(), dPVD->getName(),
+                               BuildOp(UO_Deref, BuildDeclRef(dPVD)));
+        addToBlock(BuildDeclStmt(Saved), m_Globals);
+        addToBlock(BuildOp(BO_Assign, BuildOp(UO_Deref, BuildDeclRef(dPVD)),
+                           getZeroInit(Ty)),
+                   m_Globals);
+        SavedAdjoints.emplace_back(dPVD, Saved);
+      }
+    }
     // Start the visitation process which outputs the statements in the
     // current block.
     StmtDiff BodyDiff = Visit(m_DiffReq->getBody());
     Stmt* Forward = BodyDiff.getStmt();
     Stmt* Reverse = BodyDiff.getStmt_dx();
+    if (!SavedAdjoints.empty()) {
+      Stmts Flushed;
+      utils::AppendIndividualStmts(Flushed, Reverse);
+      for (auto [dPVD, Saved] : SavedAdjoints)
+        Flushed.push_back(BuildOp(BO_AddAssign,
+                                  BuildOp(UO_Deref, BuildDeclRef(dPVD)),
+                                  BuildDeclRef(Saved)));
+      Reverse = MakeCompoundStmt(Flushed);
+    }
     // Create the body of the function.
     // Firstly, all "global" Stmts are put into fn's body.
     for (Stmt* S : m_Globals)
@@ -914,6 +956,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return SubStmt == S ? VisitStmt(S) : Visit(SubStmt);
   }
 
+  StmtDiff ReverseModeVisitor::VisitCXXRewrittenBinaryOperator(
+      const CXXRewrittenBinaryOperator* RBO) {
+    // A comparison rewritten to operator<=> or operator== has no adjoint, as
+    // a builtin comparison has none.
+    return BuildOp(RBO->getOperator(), Visit(RBO->getLHS()).getExpr(),
+                   Visit(RBO->getRHS()).getExpr());
+  }
+
   StmtDiff
   ReverseModeVisitor::VisitCompoundLiteralExpr(const CompoundLiteralExpr* CLE) {
     StmtDiff result = Visit(CLE->getInitializer());
@@ -1115,6 +1165,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return StmtDiff(Forward, Reverse);
   }
 
+  // Whether \p Cond is an &&, whose value VisitBinaryOperator stores.
+  static bool isLogicalAnd(const Expr* Cond) {
+    const auto* BO = dyn_cast<BinaryOperator>(Cond->IgnoreParenImpCasts());
+    return BO && BO->getOpcode() == BO_LAnd;
+  }
+
   StmtDiff ReverseModeVisitor::VisitIfStmt(const clang::IfStmt* If) {
     // Control scope of the IfStmt. E.g., in if (double x = ...) {...}, x goes
     // to this scope.
@@ -1159,9 +1215,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass.
+    // An && condition was stored where it was lowered.
     Expr* condDiffStored =
-        GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
-                          /*force=*/false, m_DiffReq.hasEarlyReturns());
+        isLogicalAnd(If->getCond())
+            ? condDiff.getExpr()
+            : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
+                                /*force=*/false, m_DiffReq.hasEarlyReturns());
     // Convert cond to boolean condition.
     if (condDiffStored)
       condDiffStored =
@@ -1232,8 +1291,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
   StmtDiff ReverseModeVisitor::VisitConditionalOperator(
       const clang::ConditionalOperator* CO) {
-    StmtDiff condDiff = Visit(CO->getCond());
     beginBlock(direction::reverse);
+    // The reverse of the condition, such as the pop of a stored &&, runs
+    // after the reverse of the branches that read its value, in its own
+    // order, as in VisitIfStmt.
+    beginBlock(direction::reverse);
+    StmtDiff condDiff = Visit(CO->getCond());
+    CompoundStmt* condRev = endBlock(direction::reverse);
+    if (!condRev->body_empty()) {
+      std::reverse(condRev->body_begin(), condRev->body_end());
+      addToCurrentBlock(condRev, direction::reverse);
+    }
     addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass. Store it as bool -- a conditional operator's
@@ -1244,7 +1312,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // A condition on parameters the function never writes, such as a null
     // check of an adjoint pointer, is re-evaluated instead of stored.
     Expr* condStored =
-        m_DiffReq.readsOnlyUnwrittenParams(CO->getCond())
+        m_DiffReq.readsOnlyUnwrittenParams(CO->getCond()) ||
+                isLogicalAnd(CO->getCond())
             ? condDiff.getExpr()
             : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
                                 /*force=*/false, m_DiffReq.hasEarlyReturns());
@@ -1670,6 +1739,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // Differentiate the increment expression of the for loop
     StmtDiff incDiff;
     if (const Expr* inc = FS->getInc()) {
+      // The increment steps the index between storing a value and reading it
+      // back, so a slot at the index would not be found again: what it stores
+      // goes on a tape.
+      llvm::SaveAndRestore<VarDecl*> NoSlots(Loop.Index, nullptr);
       // incExprDiff.getExpr() is the reconstructed expression,
       // incDiff.getStmt() a block with all the intermediate statements used to
       // reconstruct it on the forward pass, incDiff.getStmt_dx() is the reverse
@@ -3284,6 +3357,15 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
+            // A capture that does not vary has nothing to receive; the
+            // derivative of the lambda still takes somewhere to put it.
+            if (!adjoint) {
+              QualType Ty = utils::getNonConstType(
+                  capVD->getType().getNonReferenceType(), m_Sema);
+              VarDecl* Dummy = BuildGlobalVarDecl(Ty, "_r", getZeroInit(Ty));
+              AddToGlobalBlock(BuildDeclStmt(Dummy));
+              adjoint = BuildDeclRef(Dummy);
+            }
             pullbackCallArgs.push_back(val);
             pullbackCallArgs.push_back(BuildOp(UO_AddrOf, adjoint));
           }
@@ -4263,17 +4345,32 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         llvm::SmallVector<Expr*, 4> returnExprs;
         utils::GetInnermostReturnExpr(E, returnExprs);
         if (returnExprs.size() == 1) {
-          addToCurrentBlock(E, direction::forward);
-          // returnExprs[0] is the innermost lvalue still parented inside E,
-          // which was just emitted; clone it so the enclosing assignment
-          // rebuilt below (e.g. the outer `= y` in `(t = x) = y`) does not
-          // share the node with E.
-          Ldiff.updateStmt(CloneNode(returnExprs[0]));
+          // Only an lvalue inside E, such as `t` in `(t = x) = y`, leaves
+          // something to do first. When E is the lvalue itself, evaluating it
+          // as a statement would repeat its side effects.
+          if (returnExprs[0] != E) {
+            addToCurrentBlock(E, direction::forward);
+            // returnExprs[0] is the innermost lvalue still parented inside E,
+            // which was just emitted; clone it so the enclosing assignment
+            // rebuilt below (e.g. the outer `= y` in `(t = x) = y`) does not
+            // share the node with E.
+            Ldiff.updateStmt(CloneNode(returnExprs[0]));
+          }
         } else {
           auto* storeE = GlobalStoreAndRef(BuildOp(UO_AddrOf, E));
           Ldiff.updateStmt(BuildOp(UO_Deref, storeE));
         }
       }
+
+      // `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=` act on integers and their
+      // result is piecewise constant in both operands.
+      BinaryOperatorKind baseOp =
+          BinOp->isCompoundAssignmentOp()
+              ? BinaryOperator::getOpForCompoundAssignment(opCode)
+              : opCode;
+      bool isDiscreteAssign = baseOp == BO_Rem ||
+                              BinaryOperator::isBitwiseOp(baseOp) ||
+                              BinaryOperator::isShiftOp(baseOp);
 
       bool indepSides = false;
       if (opCode == BO_Assign || opCode == BO_AddAssign ||
@@ -4414,9 +4511,10 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // ResultRef is returned as the adjoint and, for nested compound
       // assignments, reused as the next level's ResultRef; clone it for the
       // old-value store so the stores do not share the node.
+      // A discrete assignment passes nothing on, so it needs no old value.
       if (indepSides)
         oldValue = CloneNode(ResultRef);
-      else if (!isPointerOp)
+      else if (!isPointerOp && !isDiscreteAssign)
         oldValue = StoreAndRef(CloneNode(ResultRef), direction::reverse, "_r_d",
                                /*forceDeclCreation=*/true);
       if (opCode == BO_Assign) {
@@ -4522,6 +4620,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             BuildOp(BO_Div, BuildParens(Ldiff.getRevSweepAsExpr()),
                     BuildParens(Rdiff.getRevSweepAsExpr()));
         std::tie(Ldiff, Rdiff) = std::make_pair(LCloned, RResult);
+      } else if (isDiscreteAssign) {
+        // The overwritten value's adjoint is used up, and nothing flows to R:
+        // `dl = 0;`, with R visited for its side effects only.
+        Expr* zero = getZeroInit(ResultRef->getType());
+        addToCurrentBlock(BuildOp(BO_Assign, CloneNode(ResultRef), zero),
+                          direction::reverse);
+        Rdiff = Visit(R);
+        // Without a value of its own the reverse sweep would fall back to the
+        // forward expression and assign a second time. Read the left side
+        // instead, which holds the result there.
+        valueForRevPass = CloneNode(LCloned);
       } else
         llvm_unreachable("unknown assignment opCode");
       if (m_ExternalSource)
@@ -4567,7 +4676,11 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                         direction::reverse);
       auto* condDiffStored = IfStmtDiff.getRevSweepAsExpr();
       // condVarRef is also used in assignExpr above; clone here so they differ.
-      return BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef));
+      // The reverse sweep restores condVar, and a loop assigns it again in
+      // each iteration, so the value read back has to be stored.
+      return GlobalStoreAndRef(
+          BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef)),
+          m_Context.BoolTy, "_cond", /*force=*/true);
     } else if (opCode == BO_Rem) {
       return BuildOp(opCode, Visit(L).getExpr(), Visit(R).getExpr());
     } else {
@@ -4864,8 +4977,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       VDCloneTSI = m_Context.getTrivialTypeSourceInfo(VDCloneType, noLoc);
     }
 
-    VDClone = BuildGlobalVarDecl(VDCloneType, CloneName(VD), initDiff.getExpr(),
-                                 VD->isDirectInit(), VDCloneTSI, SC);
+    VDClone = BuildVarDecl(VDCloneType, CreateCloneIdentifier(VD),
+                           m_DerivativeFnScope, initDiff.getExpr(),
+                           VD->isDirectInit(), VDCloneTSI, SC);
 
     // The choice of isDirectInit is mostly stylistic.
     bool isRealConstArray = false;
@@ -4907,6 +5021,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (isPointerType && derivedVDE && promoteToFnScope) {
       Expr* assignDerivativeE = BuildOp(BinaryOperatorKind::BO_Assign,
                                         derivedVDE, initDiff.getExpr_dx());
+      // The reverse sweep undoes each step of the adjoint pointer taken after
+      // this declaration, so it enters the iteration with the pointer as the
+      // iteration left it, and restores the previous value only here.
+      if (isInsideLoop()) {
+        StmtDiff pushPop = StoreAndRestore(derivedVDE);
+        addToCurrentBlock(pushPop.getStmt(), direction::forward);
+        addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
+      }
       addToCurrentBlock(assignDerivativeE, direction::forward);
       // An early return between this declaration and the assignment above
       // leaves the reverse sweep writing through the placeholder.
@@ -4914,12 +5036,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           BuildDereferenceablePlaceholder(VDDerivedType, m_Globals);
       SetDeclInit(VDDerived,
                   placeholder ? placeholder : getZeroInit(VDDerivedType));
-      if (isInsideLoop()) {
-        StmtDiff pushPop = StoreAndRestore(derivedVDE);
-        if (!keepLocal)
-          addToCurrentBlock(pushPop.getStmt(), direction::forward);
-        m_LoopBlock.back().push_back(pushPop.getStmt_dx());
-      }
     }
 
     if (!valueDx)
@@ -4945,6 +5061,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   // need to be done to
   StmtDiff ReverseModeVisitor::DifferentiateSingleStmt(const Stmt* S,
                                                        Expr* dfdS) {
+    // Differentiate `L, R;` as `L; R;`, so that R's forward stores come after
+    // L.
+    llvm::SmallVector<const Stmt*, 2> Parts;
+    utils::SplitCommaStmt(S, Parts);
+    if (Parts.size() > 1) {
+      StmtDiff Last;
+      llvm::SmallVector<Stmt*, 2> Reverses;
+      for (const Stmt* Part : Parts) {
+        addToCurrentBlock(Last.getStmt(), direction::forward);
+        Last = DifferentiateSingleStmt(Part,
+                                       Part == Parts.back() ? dfdS : nullptr);
+        Reverses.push_back(Last.getStmt_dx());
+      }
+      Stmts Reverse;
+      for (Stmt* R : llvm::reverse(Reverses))
+        utils::AppendIndividualStmts(Reverse, R);
+      return StmtDiff(Last.getStmt(),
+                      utils::unwrapIfSingleStmt(MakeCompoundStmt(Reverse)));
+    }
     GeneratedCode::StatementScope Statement(m_Builder.getGeneratedCode(), S);
     if (m_ExternalSource)
       m_ExternalSource->ActOnStartOfDifferentiateSingleStmt();
@@ -6110,13 +6245,16 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       addToCurrentBlock(condVarDiff.getStmt_dx(), direction::reverse);
     }
 
-    StmtDiff condDiff = DifferentiateSingleStmt(SS->getCond());
-    addToCurrentBlock(condDiff.getStmt(), direction::forward);
+    StmtDiff condDiff;
+    StmtDiff condExprDiff;
+    std::tie(condDiff, condExprDiff) = DifferentiateSingleExpr(SS->getCond());
+    for (Stmt* S : cast<CompoundStmt>(condDiff.getStmt())->body())
+      addToCurrentBlock(S, direction::forward);
     addToCurrentBlock(condDiff.getStmt_dx(), direction::reverse);
-    // condDiff.getExpr() may share nodes with the forward statement added
+    // condExprDiff.getExpr() may share nodes with the forward statements added
     // above; clone it for the stored condition reference.
     Expr* condExpr =
-        GlobalStoreAndRef(CloneNode(condDiff.getExpr()), "_cond",
+        GlobalStoreAndRef(CloneNode(condExprDiff.getExpr()), "_cond",
                           /*force=*/false, m_DiffReq.hasEarlyReturns());
 
     auto* activeBreakContHandler = PushBreakContStmtHandler(
