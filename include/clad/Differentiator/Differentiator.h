@@ -851,9 +851,8 @@ template <class T> std::false_type is_range(...);
         // `static_cast` is required here for perfect forwarding.
 #if defined(__CUDACC__)
         if constexpr (sizeof...(Args) >= 2) {
-          auto secondArg =
-              std::get<1>(std::forward_as_tuple(std::forward<Args>(args)...));
-          if constexpr (std::is_same<std::decay_t<decltype(secondArg)>,
+          using SecondArg = std::tuple_element_t<1, std::tuple<Args...>>;
+          if constexpr (std::is_same<std::decay_t<SecondArg>,
                                      cudaStream_t>::value) {
             return [&](auto shared_mem, cudaStream_t stream, auto&&... args_) {
               return execute_with_default_args<EnablePadding>(
