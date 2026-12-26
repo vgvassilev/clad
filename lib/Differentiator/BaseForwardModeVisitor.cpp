@@ -910,6 +910,47 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
   return Result;
 }
 
+static bool canZeroInitType(QualType T) {
+  if (const CXXRecordDecl* RD = T->getAsCXXRecordDecl())
+    return RD->hasDefinition() && !RD->isAbstract() &&
+           (RD->isAggregate() || RD->hasDefaultConstructor());
+  return !T->isVoidType() && !T->isReferenceType() &&
+         !isa<VariableArrayType>(T);
+}
+
+Expr* BaseForwardModeVisitor::zeroReturnTangent(const Expr* RetVal,
+                                                QualType RetTy) {
+  SourceLocation L = RetVal->getBeginLoc();
+  // A non-const reference return needs an lvalue tangent to bind to; a
+  // value without a derivative has none.
+  if (RetTy->isLValueReferenceType() &&
+      !RetTy.getNonReferenceType().isConstQualified()) {
+    diag(DiagnosticsEngine::Error, L,
+         "cannot differentiate '%0': the returned reference refers to a "
+         "value without a derivative")
+        << m_DiffReq->getNameAsString() << L;
+    return nullptr;
+  }
+  QualType T = RetTy.getNonReferenceType().getUnqualifiedType();
+  if (!canZeroInitType(T)) {
+    diag(DiagnosticsEngine::Error, L,
+         "cannot differentiate '%0': the returned expression has no "
+         "derivative and %1 has no zero value")
+        << m_DiffReq->getNameAsString() << T << L;
+    return nullptr;
+  }
+  Expr* Zero = getZeroInit(T);
+  // getZeroInit builds InitListExprs with noLoc; give them valid locations so
+  // assertions-enabled clang never sees an invalid point of instantiation.
+  if (auto* ILE = dyn_cast_or_null<InitListExpr>(Zero)) {
+    if (!ILE->getLBraceLoc().isValid())
+      ILE->setLBraceLoc(GenLoc());
+    if (!ILE->getRBraceLoc().isValid())
+      ILE->setRBraceLoc(GenLoc());
+  }
+  return Zero;
+}
+
 StmtDiff BaseForwardModeVisitor::VisitReturnStmt(const ReturnStmt* RS) {
   // If there is no return value, we must not attempt to differentiate
   if (!RS->getRetValue()) {
@@ -924,10 +965,25 @@ StmtDiff BaseForwardModeVisitor::VisitReturnStmt(const ReturnStmt* RS) {
   }
 
   StmtDiff retValDiff = Visit(RS->getRetValue());
-  Stmt* returnStmt =
-      m_Sema.ActOnReturnStmt(noLoc, retValDiff.getExpr_dx(), getCurrentScope())
-          .get();
-  return StmtDiff(returnStmt);
+  Expr* retValDx = retValDiff.getExpr_dx();
+  if (RS->getRetValue()->getType()->isVoidType()) {
+    if (Expr* outputTangent = GetOutputParamTangent()) {
+      if (retValDx && retValDx->HasSideEffects(m_Context))
+        addToCurrentBlock(retValDx);
+      return StmtDiff(BuildReturnStmt(outputTangent));
+    }
+  } else {
+    QualType RetTy = m_DiffReq->getReturnType();
+    bool invalidNonConstRef = RetTy->isLValueReferenceType() &&
+                              !RetTy.getNonReferenceType().isConstQualified() &&
+                              (!retValDx || !retValDx->isLValue());
+    if (!retValDx || invalidNonConstRef) {
+      retValDx = zeroReturnTangent(RS->getRetValue(), RetTy);
+      if (!retValDx)
+        return {};
+    }
+  }
+  return StmtDiff(BuildReturnStmt(retValDx));
 }
 
 StmtDiff BaseForwardModeVisitor::VisitParenExpr(const ParenExpr* PE) {
