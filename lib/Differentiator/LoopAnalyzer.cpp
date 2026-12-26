@@ -29,6 +29,7 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -83,6 +84,44 @@ static bool sameExpr(const Expr* A, const Expr* B, ASTContext& C) {
   return IDA == IDB;
 }
 
+/// Recognise an index of the form `IndVar + constant` or
+/// `IndVar - constant`. Returns the constant offset when recognised.
+static std::optional<int64_t> getIndVarOffset(const Expr* E,
+                                              const VarDecl* IndVar) {
+  E = E->IgnoreParenImpCasts();
+
+  if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (DRE->getDecl() == IndVar)
+      return 0;
+    return std::nullopt;
+  }
+  const auto* BO = dyn_cast<BinaryOperator>(E);
+  if (!BO || !BO->isAdditiveOp())
+    return std::nullopt;
+
+  const Expr* LHS = BO->getLHS()->IgnoreParenImpCasts();
+  const Expr* RHS = BO->getRHS()->IgnoreParenImpCasts();
+
+  const auto* LInt = dyn_cast<IntegerLiteral>(LHS);
+  const auto* RInt = dyn_cast<IntegerLiteral>(RHS);
+
+  if (const auto* DRE = dyn_cast<DeclRefExpr>(LHS)) {
+    if (DRE->getDecl() == IndVar && RInt) {
+      int64_t Offset = RInt->getValue().getSExtValue();
+      return BO->getOpcode() == BO_Add ? Offset : -Offset;
+    }
+  }
+
+  if (BO->getOpcode() == BO_Add) {
+    if (const auto* DRE = dyn_cast<DeclRefExpr>(RHS)) {
+      if (DRE->getDecl() == IndVar && LInt)
+        return LInt->getValue().getSExtValue();
+    }
+  }
+
+  return std::nullopt;
+}
+
 namespace {
 /// How a body uses each array or pointer variable: whether it is ever written
 /// or declared there, whether every mention is the base of a subscript, and
@@ -101,6 +140,17 @@ public:
   };
   llvm::DenseMap<const VarDecl*, Uses> Bases;
   llvm::SmallPtrSet<const VarDecl*, 8> DeclaredHere;
+
+  struct IndexedUse {
+    const VarDecl* Base = nullptr;
+    const Expr* Index = nullptr;
+  };
+
+  /// Every subscript of a variable, in the order met.
+  llvm::SmallVector<IndexedUse, 8> IndexedUses;
+  /// Whether the body reaches memory some way the subscripts above do not
+  /// show: a subscript of a member, or a dereference.
+  bool OpaqueAccess = false;
 
   explicit SubscriptUses(ASTContext& C) : m_Context(C) {}
 
@@ -137,6 +187,10 @@ public:
         U.Index = ASE->getIdx();
       else if (!sameExpr(U.Index, ASE->getIdx(), m_Context))
         U.Uniform = false;
+      IndexedUses.push_back({VD, ASE->getIdx()});
+    } else if (!isa<ArraySubscriptExpr>(
+                   ASE->getBase()->IgnoreParenImpCasts())) {
+      OpaqueAccess = true;
     }
     return true;
   }
@@ -148,6 +202,8 @@ public:
   bool VisitUnaryOperator(UnaryOperator* UO) {
     if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
       markWritten(UO->getSubExpr());
+    else if (UO->getOpcode() == UO_Deref)
+      OpaqueAccess = true;
     return true;
   }
 
@@ -163,6 +219,25 @@ private:
   }
 };
 } // namespace
+
+bool reverseWritesMayOverlap(const ForStmt* FS, const VarDecl* IndVar,
+                             ASTContext& C) {
+  SubscriptUses Uses(C);
+  Uses.TraverseStmt(const_cast<Stmt*>(FS->getBody()));
+  if (Uses.OpaqueAccess)
+    return true;
+  llvm::DenseMap<const VarDecl*, int64_t> Offsets;
+  for (const SubscriptUses::IndexedUse& U : Uses.IndexedUses) {
+    // An array declared in the body is a fresh one per iteration.
+    if (Uses.DeclaredHere.count(U.Base))
+      continue;
+    std::optional<int64_t> Offset = getIndVarOffset(U.Index, IndVar);
+    if (!Offset ||
+        Offsets.try_emplace(U.Base, *Offset).first->second != *Offset)
+      return true;
+  }
+  return false;
+}
 
 /// The adjoints of \p FS that are reductions. An array qualifies when
 ///   - it lives across the loop and the body never writes it,

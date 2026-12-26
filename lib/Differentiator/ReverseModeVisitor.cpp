@@ -2267,10 +2267,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     Expr* incTarget = m_CurrentLoop && Indices.size() == 1
                           ? m_CurrentLoop->accumulatorFor(Base, result)
                           : nullptr;
+    // A per-thread accumulator is private; only a shared adjoint can race.
+    bool sharedTarget = !incTarget;
     if (!incTarget)
       incTarget = CloneNode(result);
     if (Expr* add_assign = BuildDiffIncrement(incTarget))
-      addToCurrentBlock(add_assign, direction::reverse);
+      addToCurrentBlock(sharedTarget ? BuildSharedAdjointUpdate(add_assign)
+                                     : add_assign,
+                        direction::reverse);
     if (m_ExternalSource)
       m_ExternalSource->ActAfterProcessingArraySubscriptExpr(valueForRevSweep);
     return StmtDiff(cloned, result, valueForRevSweep);
@@ -4161,7 +4165,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       Expr* derivedE = BuildOp(UnaryOperatorKind::UO_Deref, diff_dx);
       // Create the (target += dfdx) statement.
       if (Expr* add_assign = BuildDiffIncrement(derivedE))
-        addToCurrentBlock(add_assign, direction::reverse);
+        addToCurrentBlock(BuildSharedAdjointUpdate(add_assign),
+                          direction::reverse);
       for (Stmt* S : revBlock)
         addToCurrentBlock(S, direction::reverse);
       return {cloneE, derivedE};
@@ -5640,7 +5645,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // the same expression) are each visited with the same dfdx() node.
       Expr* addAssign = BuildOp(BinaryOperatorKind::BO_AddAssign, derivedME,
                                 CloneNode(dfdx()));
-      addToCurrentBlock(addAssign, direction::reverse);
+      addToCurrentBlock(BuildSharedAdjointUpdate(addAssign),
+                        direction::reverse);
     }
     return {clonedME, derivedME};
   }

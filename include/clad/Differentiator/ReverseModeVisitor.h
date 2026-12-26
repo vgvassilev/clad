@@ -138,6 +138,9 @@ namespace clad {
     /// A flag indicating if the Stmt we are currently visiting is inside an
     /// OpenMP parallel region.
     bool isInsideOMPBlock = false;
+    /// Whether reverse adjoint writes in the current OpenMP loop may alias
+    /// across iteration chunks.
+    bool m_NeedsAtomicReverseWrites = false;
     std::vector<Stmts> m_LoopBlock;
     /// This expression checks if the forward pass loop was terminted due to
     /// break. It is used to determine whether to run the loop cond
@@ -816,6 +819,10 @@ namespace clad {
         clang::Stmt* condVarDifff = nullptr,
         clang::Stmt* forLoopIncDiff = nullptr, bool isForLoop = false,
         clang::SourceLocation loopLoc = clang::SourceLocation());
+
+    /// \p Update as it is, or under `omp atomic` when the OpenMP loop being
+    /// differentiated may add to the same element from two threads.
+    clang::Stmt* BuildSharedAdjointUpdate(clang::Expr* Update);
 
     StmtDiff DifferentiateCanonicalLoop(const clang::ForStmt* S);
 

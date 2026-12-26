@@ -1,4 +1,5 @@
 #include "ConstantFolder.h"
+#include "LoopAnalyzer.h"
 #include "LoopScope.h"
 #include "clad/Differentiator/Compatibility.h"
 #include "clad/Differentiator/DerivativeBuilder.h"
@@ -186,6 +187,10 @@ StmtDiff ReverseModeVisitor::DifferentiateCanonicalLoop(const ForStmt* S) {
   // The statements below are the loop's own, so they are taped.
   assert(m_CurrentLoop && "a canonical loop is differentiated in its region");
   llvm::SaveAndRestore<bool> SaveTapes(m_CurrentLoop->Tapes, true);
+  llvm::SaveAndRestore<bool> SaveNeedsAtomicReverseWrites(
+      m_NeedsAtomicReverseWrites);
+  m_NeedsAtomicReverseWrites =
+      reverseWritesMayOverlap(S, LoopVarDecl, m_Context);
 
   // Create variables for chunk bounds: threadlo, threadhi
   QualType IntTy = m_Context.IntTy;
@@ -412,6 +417,14 @@ static Stmt* buildAtomicUpdate(Sema& S, Expr* Update, SourceLocation StartLoc,
       .ActOnOpenMPExecutableDirective(OMPD_atomic, DirName, OMPD_unknown,
                                       NoClauses, Update, StartLoc, EndLoc)
       .get();
+}
+
+Stmt* ReverseModeVisitor::BuildSharedAdjointUpdate(Expr* Update) {
+  if (!m_NeedsAtomicReverseWrites)
+    return Update;
+  if (Stmt* Atomic = buildAtomicUpdate(m_Sema, Update, noLoc, noLoc))
+    return Atomic;
+  return Update;
 }
 
 /// Build `reduction(+: Vars)`, which is how a clause gives its adjoint a copy
