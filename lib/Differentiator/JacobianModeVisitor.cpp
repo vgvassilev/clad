@@ -176,7 +176,7 @@ DerivativeAndOverload JacobianModeVisitor::Derive() {
     bool is_array =
         utils::isArrayOrPointerType(m_DiffReq->getParamDecl(i)->getType());
     ParmVarDecl* param = params[i];
-    QualType dParamType = clad::utils::GetValueType(param->getType());
+    QualType dParamType = clad::utils::GetNonConstValueType(param->getType());
     // Desugaring the type is necessary to pass it to other templates
     dParamType = dParamType.getDesugaredType(m_Context);
     Expr* dVectorParam = nullptr;
