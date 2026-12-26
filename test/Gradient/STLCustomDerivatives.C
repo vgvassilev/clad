@@ -736,7 +736,8 @@ int main() {
 // CHECK-NEXT:         std::array<double, 50> _d_a = {{.*}};
 // CHECK-NEXT:         std::array<double, 50> a;
 // CHECK-NEXT:         std::array<double, 50> _t0 = a;
-// CHECK-NEXT:         {{.*}}fill_reverse_forw(&a, y + x + x, &_d_a, 0.);
+// CHECK-NEXT:         {{.*}} _r[[R:[0-9]+]] = 0.;
+// CHECK-NEXT:         {{.*}}fill_reverse_forw(&a, y + x + x, &_d_a, _r[[R]]);
 // CHECK-NEXT:         {
 // CHECK-NEXT:             _d_a[49] += 1;
 // CHECK-NEXT:             _d_a[3] += 1;

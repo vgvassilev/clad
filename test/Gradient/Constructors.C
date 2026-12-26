@@ -679,7 +679,7 @@ class ptrConstr {
   }
 };
 
-// CHECK:  inline clad::ValueAndAdjoint<ptrConstr, ptrConstr> constructor_reverse_forw(clad::Tag<ptrConstr>, double &x, const double &y, double &_d_x, const double &_d_y) {
+// CHECK:  inline clad::ValueAndAdjoint<ptrConstr, ptrConstr> constructor_reverse_forw(clad::Tag<ptrConstr>, double &x, const double &y, double &_d_x, double &_d_y) {
 // CHECK-NEXT:      ptrConstr *_this = (ptrConstr *)malloc(sizeof(ptrConstr));
 // CHECK-NEXT:      ptrConstr *_d_this = (ptrConstr *)malloc(sizeof(ptrConstr));
 // CHECK-NEXT:      memset(_d_this, 0, sizeof(ptrConstr));

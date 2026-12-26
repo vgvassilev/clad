@@ -27,7 +27,7 @@ constructor_reverse_forw(clad::Tag<::thrust::device_vector<T>>,
                          typename ::thrust::device_vector<T>::size_type count,
                          const T& val,
                          typename ::thrust::device_vector<T>::size_type d_count,
-                         const T& d_val);
+                         T& d_val);
 
 template <typename T>
 inline void

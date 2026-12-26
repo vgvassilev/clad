@@ -211,9 +211,6 @@ ReverseModeForwPassVisitor::BuildParams(DiffParams& diffParams) {
     const CXXRecordDecl* RD = MD->getParent();
     if (MD->isInstance() && !RD->isLambda() && !isa<CXXConstructorDecl>(MD)) {
       QualType thisDType = derivativeFnType->getParamType(dParamTypesIdx);
-      if (thisDType->isPointerType() &&
-          thisDType->getPointeeType().isConstQualified())
-        thisDType = utils::getNonConstType(thisDType, m_Sema);
       auto* thisDerivativePVD = utils::BuildParmVarDecl(
           m_Sema, m_Derivative, CreateUniqueIdentifier("_d_this"), thisDType);
       paramDerivatives.push_back(thisDerivativePVD);
@@ -252,8 +249,6 @@ ReverseModeForwPassVisitor::BuildParams(DiffParams& diffParams) {
     if (it != std::end(diffParams)) {
       *it = newPVD;
       QualType dType = derivativeFnType->getParamType(dParamTypesIdx);
-      if (dType->isPointerType() && dType->getPointeeType().isConstQualified())
-        dType = utils::getNonConstType(dType, m_Sema);
       IdentifierInfo* dII =
           CreateUniqueIdentifier("_d_" + newPVD->getNameAsString());
       auto* dPVD = utils::BuildParmVarDecl(m_Sema, m_Derivative, dII, dType,
@@ -407,8 +402,14 @@ ReverseModeForwPassVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
     Expr* zero = BuildZeroAdjoint(value, DerivedType);
     initDiff.updateStmtDx(zero);
   }
+  QualType dDeclType = isa_and_nonnull<LambdaExpr>(VD->getInit())
+                           ? DeclType
+                           : utils::getNonConstType(DeclType, m_Sema);
+  if (dDeclType->isLValueReferenceType() &&
+      (!initDiff.getExpr_dx() || !initDiff.getExpr_dx()->isLValue()))
+    dDeclType = dDeclType.getNonReferenceType();
   auto* VDDerived =
-      BuildGlobalVarDecl(DeclType, "_d_" + VD->getNameAsString(),
+      BuildGlobalVarDecl(dDeclType, "_d_" + VD->getNameAsString(),
                          initDiff.getExpr_dx(), VD->isDirectInit(), TSI);
   m_Variables.emplace(VDCloned, AdjointInfo{VDDerived});
   // Register the primal clone unconditionally so references rebind by map

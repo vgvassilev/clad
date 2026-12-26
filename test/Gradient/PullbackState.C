@@ -135,7 +135,7 @@ double f_tmpl(double x) {
 void scale_by(double* p, const double& k) { *p *= k; }
 
 namespace clad::custom_derivatives {
-void scale_by_reverse_forw(double* p, const double& k, double*, const double&,
+void scale_by_reverse_forw(double* p, const double& k, double*, double&,
                            clad::pullback_state<double>& state) {
   state.data = k;
   *p *= k;
