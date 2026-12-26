@@ -311,6 +311,9 @@ install(DIRECTORY include/
   FILES_MATCHING
   PATTERN "*.def"
   PATTERN "*.h"
+  # Differentiator.h includes BuiltinDerivativesCUDA.cuh whenever it is
+  # compiled as CUDA, so an installed clad needs it beside the headers.
+  PATTERN "*.cuh"
   PATTERN ".svn" EXCLUDE
   )
 
@@ -500,27 +503,6 @@ if (NOT CLAD_BUILD_STATIC_ONLY)
     include(GoogleBenchmark)
   endif(CLAD_ENABLE_BENCHMARKS)
 
-  if (NOT CLAD_DISABLE_TESTS OR CLAD_ENABLE_BENCHMARKS)
-    # Change the default compiler to the clang which we run clad upon. Our unittests
-    # need to use a supported by clad compiler. Note that's a huge hack and it is
-    # not guaranteed to work with cmake.
-    set(stored_cxx_compiler ${CMAKE_CXX_COMPILER})
-    set(stored_c_compiler ${CMAKE_C_COMPILER})
-    set(stored_cxx_flags ${CMAKE_CXX_FLAGS})
-    set(stored_c_flags ${CMAKE_C_FLAGS})
-    # FIXME: Remove when vgvassilev/clad#1665 is resolved.
-    disable_werror(CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
-    # Swap both C and C++ -- clad_externalproject_add forwards both,
-    # so a CXX-only swap leaves gtest with a mixed toolchain.
-    set(CMAKE_CXX_COMPILER ${LLVM_TOOLS_BINARY_DIR}/clang)
-    set(CMAKE_C_COMPILER ${LLVM_TOOLS_BINARY_DIR}/clang)
-    # Drop GCC-only flags now that both C and CXX route through clang.
-    foreach(_flags CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
-      string(REPLACE "-fno-lifetime-dse" "" ${_flags} "${${_flags}}")
-      string(REPLACE "-Wno-class-memaccess" "" ${_flags} "${${_flags}}")
-    endforeach()
-  endif()
-
   if (NOT CLAD_DISABLE_TESTS)
     add_subdirectory(unittests)
     add_subdirectory(test)
@@ -530,14 +512,6 @@ if (NOT CLAD_BUILD_STATIC_ONLY)
   if (CLAD_ENABLE_BENCHMARKS)
     add_subdirectory(benchmark)
   endif(CLAD_ENABLE_BENCHMARKS)
-
-  if (stored_cxx_compiler)
-    # Restore the default compilers.
-    set(CMAKE_CXX_COMPILER ${stored_cxx_compiler})
-    set(CMAKE_C_COMPILER ${stored_c_compiler})
-    set(CMAKE_CXX_FLAGS ${stored_cxx_flags})
-    set(CMAKE_C_FLAGS ${stored_c_flags})
-  endif()
 elseif (EMSCRIPTEN AND NOT CLAD_DISABLE_TESTS)
   add_subdirectory(unittests)
 endif()

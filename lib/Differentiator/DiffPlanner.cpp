@@ -538,15 +538,23 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return false;
   }
 
+  static void seedVariedDirection(DiffRequest& request);
+  static void runVariedAnalysis(DiffRequest& request,
+                                AnalysisDeclContext* AnalysisDC);
+
   void DiffCollector::PlanAsTopMost(DiffRequest& request) {
     // A derivative calls templates, such as custom derivatives, that are not
     // instantiated yet; their bodies are walked here.
     m_Sema.PerformPendingInstantiations();
-    // Nothing ran the varied or useful analysis for it.
-    request.EnableVariedAnalysis = false;
+    // Nothing ran the useful analysis for it.
     request.EnableUsefulAnalysis = false;
     const FunctionDecl* Def =
         request.Function ? request.Function->getDefinition() : nullptr;
+    // The varied analysis needs the body, which a function clad derived
+    // itself, such as the first derivative a hessian's reverse pass
+    // differentiates, has by now.
+    if (!Def || !Def->hasBody())
+      request.EnableVariedAnalysis = false;
     // A function with no definition, such as a custom derivative only declared
     // here, may have its own derivative declared next to it: use that one.
     if (!Def && request.Function && !request.CustomDerivative) {
@@ -578,6 +586,18 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
           ADC = m_AllAnalysisDC.back().get();
         }
         request.m_AnalysisDC = ADC;
+      }
+      if (request.EnableVariedAnalysis) {
+        // The same context TBR uses: one per function.
+        AnalysisDeclContext*& ADC = m_NestedAnalysisDC[Def];
+        if (!ADC) {
+          clang::CFG::BuildOptions Options;
+          m_AllAnalysisDC.push_back(std::make_unique<AnalysisDeclContext>(
+              /*AnalysisDeclContextManager=*/nullptr, Def, Options));
+          ADC = m_AllAnalysisDC.back().get();
+        }
+        seedVariedDirection(request);
+        runVariedAnalysis(request, ADC);
       }
       // Its callees are planned as a top-level request's are; a pullback's as
       // a gradient's.
@@ -687,6 +707,63 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     F.TraverseStmt(Def->getBody());
     m_EarlyReturnInfo = {F.Found, /*HasAnalysisRun=*/true};
     return F.Found;
+  }
+
+  bool DiffRequest::writesParam(const ParmVarDecl* PVD) const {
+    const FunctionDecl* Def = Function ? Function->getDefinition() : nullptr;
+    if (!Def || !Def->hasBody())
+      return false;
+    if (!m_WrittenParamInfo.HasAnalysisRun) {
+      struct Finder : RecursiveASTVisitor<Finder> {
+        llvm::SmallPtrSet<const ParmVarDecl*, 4> Written;
+        void note(const Expr* E) {
+          const auto* DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+          if (const auto* P =
+                  DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr)
+            Written.insert(P);
+        }
+        bool VisitBinaryOperator(BinaryOperator* BO) {
+          if (BO->isAssignmentOp())
+            note(BO->getLHS());
+          return true;
+        }
+        bool VisitUnaryOperator(UnaryOperator* UO) {
+          if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
+            note(UO->getSubExpr());
+          return true;
+        }
+        // A non-const reference bound to the parameter writes it through.
+        bool VisitVarDecl(VarDecl* VD) {
+          QualType T = VD->getType();
+          if (T->isLValueReferenceType() &&
+              !T.getNonReferenceType().isConstQualified() && VD->getInit())
+            note(VD->getInit());
+          return true;
+        }
+        bool VisitCallExpr(CallExpr* CE) {
+          const FunctionDecl* FD = CE->getDirectCallee();
+          if (!FD)
+            return true;
+          // A member operator call passes the object as its first argument.
+          unsigned Shift =
+              isa<CXXOperatorCallExpr>(CE) && isa<CXXMethodDecl>(FD) ? 1 : 0;
+          unsigned E = std::min(CE->getNumArgs(), FD->getNumParams() + Shift);
+          for (unsigned i = Shift; i < E; ++i) {
+            QualType T = FD->getParamDecl(i - Shift)->getType();
+            if (T->isLValueReferenceType() &&
+                !T.getNonReferenceType().isConstQualified())
+              note(CE->getArg(i));
+          }
+          return true;
+        }
+      } F;
+      F.TraverseStmt(Def->getBody());
+      m_WrittenParamInfo = {std::move(F.Written), /*HasAnalysisRun=*/true};
+    }
+    // The body names the definition's parameters, which \p PVD need not be.
+    unsigned Idx = PVD->getFunctionScopeIndex();
+    return Idx < Def->getNumParams() &&
+           m_WrittenParamInfo.Written.count(Def->getParamDecl(Idx));
   }
 
   llvm::SmallVector<const ParmVarDecl*, 2>

@@ -1,3 +1,5 @@
+clad_use_clang_for_tests()
+
 # Test runner infrastructure for Clad (copied and adapted from Clang). This
 # configures the Clad test trees for use by Lit, and delegates to LLVM's lit
 # test handlers.
@@ -72,6 +74,7 @@ endif()
 
 set(CLAD_TEST_PARAMS
   clad_site_config=${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg
+  clad_unit_site_config=${CMAKE_CURRENT_BINARY_DIR}/Unit/lit.site.cfg.py
   )
 
 # Unit tests

@@ -504,6 +504,8 @@ namespace clad {
     /// derivative tracks as the adjoint or tangent of \p VD's clone; null
     /// where none was built.
     clang::Expr* getLambdaDerivative(const clang::VarDecl* VD);
+    /// The value of \p LE's capture of \p capVD and its adjoint or tangent;
+    /// the adjoint is null where \p capVD has none, as when it does not vary.
     std::pair<clang::Expr*, clang::Expr*>
     getCaptureValueAndAdjoint(const clang::LambdaExpr* LE,
                               const clang::VarDecl* capVD, bool isByCopy);
@@ -831,7 +833,16 @@ namespace clad {
     /// Creates unique identifier of the form "_nameBase<number>" that is
     /// guaranteed not to collide with anything in the current scope.
     clang::IdentifierInfo* CreateUniqueIdentifier(llvm::StringRef nameBase);
+    /// The identifier for the clone of the user's variable \p VD: its own
+    /// name, numbered only if that is taken in the current scope. Unlike
+    /// CreateUniqueIdentifier, a leading underscore does not make it one of
+    /// clad's numbered temporaries.
+    clang::IdentifierInfo* CreateCloneIdentifier(const clang::VarDecl* VD);
     std::unordered_map<std::string, std::size_t> m_idCtr;
+    /// The first of \p nameBase, \p nameBase0, \p nameBase1, ... that is
+    /// free in the current scope; a counted name always carries a number.
+    clang::IdentifierInfo* findFreeIdentifier(llvm::StringRef nameBase,
+                                              bool countedName);
 
     /// Makes a statement clad copied into the derivative refer to what it
     /// should there; see ReferencesUpdater.
