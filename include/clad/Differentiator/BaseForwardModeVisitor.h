@@ -3,6 +3,7 @@
 
 #include "Compatibility.h"
 #include "VisitorBase.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OpenMPClause.h"
@@ -87,6 +88,28 @@ public:
     return nullptr;
   }
 
+  /// The tangent of the member \p ME of an object whose tangent is \p BaseDx:
+  /// the same member of the tangent. Vector mode gathers the member out of
+  /// each of the object's tangents instead.
+  virtual clang::Expr* memberTangent(clang::Expr* BaseDx,
+                                     const clang::MemberExpr* ME);
+
+  /// What a call to the method \p MD passes as the tangent of its object
+  /// \p Base, whose tangent is \p BaseDx, or null where it has none: a
+  /// pointer to the tangent, or to a zero one. Vector mode passes the vector
+  /// of tangents.
+  virtual clang::Expr* thisTangentArgument(const clang::CXXMethodDecl* MD,
+                                           const clang::Expr* Base,
+                                           clang::Expr* BaseDx);
+
+  /// Whether the assignment \p BinOp can assign to \p LDx, the tangent of its
+  /// left-hand side; if not, its derivative is reported and dropped. Vector
+  /// mode cannot assign to the tangents of a member of an object.
+  virtual bool canAssignTangent(const clang::BinaryOperator* /*BinOp*/,
+                                const clang::Expr* /*LDx*/) {
+    return true;
+  }
+
   /// \returns \p read, the derivative expression dereferencing \p tangent,
   /// wrapped so that it evaluates to \p zero instead of dereferencing a null
   /// \p tangent. \p ptr is the primal pointer expression \p tangent is the
@@ -120,7 +143,7 @@ public:
   virtual StmtDiff
   VisitArraySubscriptExpr(const clang::ArraySubscriptExpr* ASE);
   StmtDiff VisitBinaryOperator(const clang::BinaryOperator* BinOp);
-  StmtDiff VisitCallExpr(const clang::CallExpr* CE);
+  virtual StmtDiff VisitCallExpr(const clang::CallExpr* CE);
   /// A call that passes the lambda \p LE to a function template, which can
   /// only change differentiable values through it (utils::GetCallbackLambda):
   /// the function is called with a closure that runs the lambda's body and
