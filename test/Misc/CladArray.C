@@ -212,4 +212,43 @@ int main() {
   // CHECK-EXEC: 0 : 1.00
   // CHECK-EXEC: 1 : 2.00
   // CHECK-EXEC: 2 : 3.00
+
+  // An array_ref made from a C-style array keeps the array's size, while one
+  // made from a pointer still refers to a single element.
+  clad::array_ref<double> c_arr_ref(double_test_arr3);
+  clad::array_ref<double> c_arr_ref_copy = double_test_arr3;
+  clad::array_ref<const double> const_c_arr_ref(double_test_arr3);
+  clad::array_ref<double> ptr_ref(&double_test_arr3[0]);
+  printf("%zu %zu %zu %zu\n", c_arr_ref.size(), c_arr_ref_copy.size(),
+         const_c_arr_ref.size(), ptr_ref.size());
+  // CHECK-EXEC: 3 3 3 1
+  c_arr_ref[2] = 4;
+  printf("%.2f\n", double_test_arr3[2]);
+  // CHECK-EXEC: 4.00
+
+  // Copying an array_ref, and converting it to one of const elements, keep
+  // its size.
+  clad::array_ref<double> ref_copy(c_arr_ref);
+  clad::array_ref<double> ref_copy_init = c_arr_ref;
+  clad::array_ref<const double> ref_to_const = c_arr_ref;
+  clad::array_ref<const double> ref_to_const_direct(c_arr_ref);
+  printf("%zu %zu %zu %zu\n", ref_copy.size(), ref_copy_init.size(),
+         ref_to_const.size(), ref_to_const_direct.size());
+  // CHECK-EXEC: 3 3 3 3
+  // Dropping const, or changing the element type, is still refused.
+  static_assert(!std::is_constructible<clad::array_ref<double>,
+                                       clad::array_ref<const double>>::value,
+                "");
+  static_assert(!std::is_constructible<clad::array_ref<int>,
+                                       clad::array_ref<double>>::value,
+                "");
+  printf("%.2f\n", ref_to_const[2]);
+  // CHECK-EXEC: 4.00
+
+  // A null pointer constant still makes an empty array_ref of size 1.
+  clad::array_ref<double> null_ref(0);
+  clad::array_ref<double> nullptr_ref(nullptr);
+  printf("%d %zu %d %zu\n", null_ref.ptr() == nullptr, null_ref.size(),
+         nullptr_ref.ptr() == nullptr, nullptr_ref.size());
+  // CHECK-EXEC: 1 1 1 1
 }

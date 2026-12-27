@@ -5,6 +5,7 @@
 #include "clad/Differentiator/CladConfig.h"
 
 #include <assert.h>
+#include <cstddef>
 #include <type_traits>
 
 namespace clad {
@@ -65,6 +66,13 @@ namespace clad {
 /// functions for it. The array is supplied should have a life greater than
 /// that of the array_ref
 
+template <typename T> class array_ref;
+
+namespace detail {
+template <typename T> struct is_array_ref : std::false_type {};
+template <typename T> struct is_array_ref<array_ref<T>> : std::true_type {};
+} // namespace detail
+
 // NOLINTBEGIN(*-pointer-arithmetic)
 template <typename T> class array_ref {
 private:
@@ -81,8 +89,37 @@ public:
   constexpr CUDA_HOST_DEVICE array_ref(T* arr, std::size_t size)
       : m_arr(arr), m_size(size) {}
   /// Constructor for arrays having size equal to 1 or non pointer types to
-  /// store their addresses
-  constexpr CUDA_HOST_DEVICE array_ref(T* a) : m_arr(a), m_size(1) {}
+  /// store their addresses. A template so that a C-style array prefers the
+  /// constructor below, which keeps its size, over decaying to a pointer. It
+  /// leaves every array_ref to the copy and converting constructors, which
+  /// keep the size, instead of converting it through `operator T*`.
+  // NOLINTBEGIN(modernize-type-traits)
+  template <
+      typename U,
+      std::enable_if_t<std::is_convertible<U, T*>::value &&
+                           !std::is_array<std::remove_reference_t<U>>::value &&
+                           !detail::is_array_ref<std::decay_t<U>>::value,
+                       int> = 0>
+  // NOLINTNEXTLINE(bugprone-forwarding-reference-overload,cppcoreguidelines-missing-std-forward)
+  constexpr CUDA_HOST_DEVICE array_ref(U&& a) : m_arr(a), m_size(1) {}
+  /// Constructor for a null pointer constant, such as `0`, which the template
+  /// above does not take.
+  constexpr CUDA_HOST_DEVICE array_ref(std::nullptr_t) : m_size(1) {}
+  /// Constructor for C-style arrays, which keeps their size
+  template <std::size_t N>
+  // NOLINTNEXTLINE(*-avoid-c-arrays)
+  constexpr CUDA_HOST_DEVICE array_ref(T (&a)[N]) : m_arr(a), m_size(N) {}
+  /// Constructor from an array_ref to a less qualified element type, such as
+  /// array_ref<T> to array_ref<const T>, which keeps its size
+  template <typename U,
+            std::enable_if_t<!std::is_same<U, T>::value &&
+                                 std::is_same<std::remove_cv_t<U>,
+                                              std::remove_cv_t<T>>::value &&
+                                 std::is_convertible<U*, T*>::value,
+                             int> = 0>
+  constexpr CUDA_HOST_DEVICE array_ref(const array_ref<U>& a)
+      : m_arr(a.ptr()), m_size(a.size()) {}
+  // NOLINTEND(modernize-type-traits)
   /// Constructor for clad::array types
   constexpr CUDA_HOST_DEVICE array_ref(array<T>& a)
       : m_arr(a.ptr()), m_size(a.size()) {}
