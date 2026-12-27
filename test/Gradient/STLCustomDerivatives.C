@@ -12,6 +12,8 @@
 #include "../PrintOverloads.h"
 
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <vector>
 #include <memory>
 
@@ -353,6 +355,93 @@ double fn28(double x) {
   return v[0] * v[2] + g[0];
 }
 
+// The pullback of ++it moves the adjoint iterator back, so that the reverse
+// pass reaches the first element.
+double fn29(double x, double y) {
+  std::vector<double> v{x, y};
+  auto it = v.begin();
+  double a = *it;
+  ++it;
+  return 3 * a + *it;
+}
+
+// it++ returns the iterator from before the step.
+double fn30(double x, double y) {
+  std::vector<double> v{x, y};
+  auto it = v.begin();
+  auto old = it++;
+  return 3 * *old + *it;
+}
+
+// The reverse pass undoes the writes to *it, with it restored to its value at
+// each write.
+double fn31(double x, double y) {
+  std::vector<double> v{x, y};
+  double sum = 0;
+  for (auto it = v.begin(); it != v.end(); it++) {
+    *it = *it * *it;
+    sum += *it;
+  }
+  return sum;
+}
+
+double fn32(double x, double y) {
+  std::vector<double> v{x, y};
+  double sum = 0;
+  for (auto it = v.begin(); it != v.end(); ++it) {
+    *it = *it * *it;
+    sum += *it;
+  }
+  return sum;
+}
+
+// The pullback of square reads *it, so it needs both iterators back in place.
+double square(const double& t) { return t * t; }
+double fn33(double x, double y) {
+  std::vector<double> v{x, y, 1};
+  double sum = 0;
+  auto it = v.end();
+  while (it != v.begin()) {
+    --it;
+    sum += square(*it);
+  }
+  return sum;
+}
+
+double fn34(double x, double y) {
+  std::vector<double> v{x, y, 1};
+  auto it = v.end();
+  it--;
+  auto last = it--;
+  double a = square(*it);
+  it--;
+  return 3 * a + square(*it) + x * *last;
+}
+
+// A forward iterator has no operator--, so clad differentiates its operator++.
+struct Node { double val; Node* next; };
+struct NodeIt {
+  using iterator_category = std::forward_iterator_tag;
+  using value_type = double;
+  using difference_type = std::ptrdiff_t;
+  using pointer = double*;
+  using reference = double&;
+  Node* node;
+  double& operator*() const { return node->val; }
+  NodeIt& operator++() {
+    node = node->next;
+    return *this;
+  }
+};
+double fn35(NodeIt it, double x) {
+  double sum = 0;
+  for (int i = 0; i < 2; ++i) {
+    sum += x * *it;
+    ++it;
+  }
+  return sum;
+}
+
 int main() {
     double d_i, d_j;
     INIT_GRADIENT(fn1);
@@ -442,6 +531,31 @@ int main() {
 
     INIT_GRADIENT(fn28);
     TEST_GRADIENT(fn28, /*numOfDerivativeArgs=*/1, 3, &d_i);  // CHECK-EXEC: {7.00}
+
+    INIT_GRADIENT(fn29);
+    TEST_GRADIENT(fn29, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {3.00, 1.00}
+
+    INIT_GRADIENT(fn30);
+    TEST_GRADIENT(fn30, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {3.00, 1.00}
+
+    INIT_GRADIENT(fn31);
+    TEST_GRADIENT(fn31, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {6.00, 10.00}
+
+    INIT_GRADIENT(fn32);
+    TEST_GRADIENT(fn32, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {6.00, 10.00}
+
+    INIT_GRADIENT(fn33);
+    TEST_GRADIENT(fn33, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {6.00, 10.00}
+
+    INIT_GRADIENT(fn34);
+    TEST_GRADIENT(fn34, /*numOfDerivativeArgs=*/2, 3, 5, &d_i, &d_j);  // CHECK-EXEC: {7.00, 30.00}
+
+    Node last{0, nullptr}, n2{3, &last}, n1{2, &n2};
+    Node dlast{0, nullptr}, dn2{0, &dlast}, dn1{0, &dn2};
+    NodeIt dit{&dn1};
+    double dx35 = 0;
+    clad::gradient(fn35).execute(NodeIt{&n1}, 4, &dit, &dx35);
+    printf("{%.2f, %.2f, %.2f}\n", dn1.val, dn2.val, dx35);  // CHECK-EXEC: {4.00, 4.00, 5.00}
 }
 
 // CHECK: void fn1_grad(double u, double v, double *_d_u, double *_d_v) {
