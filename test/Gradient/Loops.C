@@ -4005,6 +4005,78 @@ double fn71(double x) {
 // CHECK-NEXT:        }
 // CHECK-NEXT:}
 
+// The adjoint of x[c ? a : b] reads the stored ?: condition, so pop it after.
+double fn72(const double* x, int n) {
+  double t = 0;
+  for (int i = 1; i < n; i++)
+    t += x[i + 1 < n ? i + 1 : i];
+  return t;
+}
+
+// CHECK: void fn72_grad_0(const double *x, int n, double *_d_x) {
+// CHECK-NEXT:     int _d_n = 0;
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<bool> _cond0 = {};
+// CHECK-NEXT:     double _d_t = 0.;
+// CHECK-NEXT:     double t = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:     for (i = 1; i < n; i++) {
+// CHECK-NEXT:         clad::push(_cond0, i + 1 < n);
+// CHECK-NEXT:         t += x[clad::back(_cond0) ? i + 1 : i];
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_t += 1;
+// CHECK-NEXT:     for (_t0 = n > 1 ? ((unsigned {{int|long|long long}})n - 1{{U|UL|ULL}}) : 0{{U|UL|ULL}}; _t0; _t0--) {
+// CHECK-NEXT:         i--;
+// CHECK-NEXT:         double _r_d0 = _d_t;
+// CHECK-NEXT:         _d_x[clad::back(_cond0) ? i + 1 : i] += _r_d0;
+// CHECK-NEXT:         clad::pop(_cond0);
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+// Same, with the ?: nested in another ?: and in arithmetic.
+double fn73(const double* x, int n) {
+  double t = 0;
+  for (int i = 1; i < n; i++)
+    t += x[i + 1 < n ? (i > 1 ? i + 1 : i) : i] * x[i + (i + 1 < n ? 1 : 0)];
+  return t;
+}
+
+// CHECK: void fn73_grad_0(const double *x, int n, double *_d_x) {
+// CHECK-NEXT:     int _d_n = 0;
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<bool> _cond0 = {};
+// CHECK-NEXT:     clad::tape<bool> _cond1 = {};
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     clad::tape<bool> _cond2 = {};
+// CHECK-NEXT:     double _d_t = 0.;
+// CHECK-NEXT:     double t = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:     for (i = 1; i < n; i++) {
+// CHECK-NEXT:         clad::push(_cond0, i + 1 < n);
+// CHECK-NEXT:         if (clad::back(_cond0))
+// CHECK-NEXT:             clad::push(_cond1, i > 1);
+// CHECK-NEXT:         clad::push(_t1, x[clad::back(_cond0) ? (clad::back(_cond1) ? i + 1 : i) : i]);
+// CHECK-NEXT:         clad::push(_cond2, i + 1 < n);
+// CHECK-NEXT:         t += clad::back(_t1) * x[i + (clad::back(_cond2) ? 1 : 0)];
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_t += 1;
+// CHECK-NEXT:     for (_t0 = n > 1 ? ((unsigned {{int|long|long long}})n - 1{{U|UL|ULL}}) : 0{{U|UL|ULL}}; _t0; _t0--) {
+// CHECK-NEXT:         i--;
+// CHECK-NEXT:         double _r_d0 = _d_t;
+// CHECK-NEXT:         _d_x[clad::back(_cond0) ? (clad::back(_cond1) ? i + 1 : i) : i] += _r_d0 * x[i + (clad::back(_cond2) ? 1 : 0)];
+// CHECK-NEXT:         {
+// CHECK-NEXT:             if (clad::back(_cond0))
+// CHECK-NEXT:                 clad::pop(_cond1);
+// CHECK-NEXT:             clad::pop(_cond0);
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _d_x[i + (clad::back(_cond2) ? 1 : 0)] += clad::back(_t1) * _r_d0;
+// CHECK-NEXT:         clad::pop(_cond2);
+// CHECK-NEXT:         clad::pop(_t1);
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
 int main() {
   double result[5] = {};
   TEST(f1, 3); // CHECK-EXEC: {27.00}
@@ -4200,4 +4272,12 @@ int main() {
   TEST(fn69, 3); // CHECK-EXEC: {3.00}
   TEST(fn70, 3); // CHECK-EXEC: {5.00}
   TEST(fn71, 3); // CHECK-EXEC: {6.00}
+
+  double x72[4] = {1, 2, 3, 4}, d72[4] = {0};
+  clad::gradient(fn72, "x").execute(x72, 4, d72);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", d72[0], d72[1], d72[2], d72[3]); // CHECK-EXEC: {0.00, 0.00, 1.00, 2.00}
+
+  double x73[4] = {1, 2, 3, 4}, d73[4] = {0};
+  clad::gradient(fn73, "x").execute(x73, 4, d73);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", d73[0], d73[1], d73[2], d73[3]); // CHECK-EXEC: {0.00, 3.00, 2.00, 16.00}
 }

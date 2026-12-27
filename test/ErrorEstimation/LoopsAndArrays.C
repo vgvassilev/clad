@@ -323,6 +323,44 @@ double func6(double x) {
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT: }
 
+// The size update reads the stored ?: condition too.
+float func7(float* p, int n) {
+  float sum = 0;
+  for (int i = 1; i < n; i++)
+    sum += p[i + 1 < n ? i + 1 : i];
+  return sum;
+}
+
+//CHECK: void func7_grad(float *p, int n, float *_d_p, int *_d_n, double &_final_error) {
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     clad::tape<float> _t1 = {};
+//CHECK-NEXT:     clad::tape<bool> _cond0 = {};
+//CHECK-NEXT:     unsigned {{int|long}} p_size = {{0U|0UL}};
+//CHECK-NEXT:     float _d_sum = 0.F;
+//CHECK-NEXT:     float sum = 0;
+//CHECK-NEXT:     unsigned int _t0;
+//CHECK-NEXT:     for (i = 1; i < n; i++) {
+//CHECK-NEXT:         clad::push(_t1, sum);
+//CHECK-NEXT:         clad::push(_cond0, i + 1 < n);
+//CHECK-NEXT:         sum += p[clad::back(_cond0) ? i + 1 : i];
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _d_sum += 1;
+//CHECK-NEXT:     for (_t0 = n > 1 ? ((unsigned {{int|long|long long}})n - 1{{U|UL|ULL}}) : 0{{U|UL|ULL}}; _t0; _t0--) {
+//CHECK-NEXT:         i--;
+//CHECK-NEXT:         _final_error += std::abs(_d_sum * sum * {{.+}});
+//CHECK-NEXT:         sum = clad::pop(_t1);
+//CHECK-NEXT:         float _r_d0 = _d_sum;
+//CHECK-NEXT:         _d_p[clad::back(_cond0) ? i + 1 : i] += _r_d0;
+//CHECK-NEXT:         p_size = std::max(p_size, static_cast<unsigned {{int|long}}>(clad::back(_cond0) ? i + 1 : i));
+//CHECK-NEXT:         clad::pop(_cond0);
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _final_error += std::abs(_d_sum * sum * {{.+}});
+//CHECK-NEXT:     int i0 = 0;
+//CHECK-NEXT:     for (; i0 <= p_size; i0++)
+//CHECK-NEXT:         _final_error += std::abs(_d_p[i0] * p[i0] * {{.+}});
+//CHECK-NEXT: }
+
 int main() {
   float p[] = {1, 2, 3, 4, 5}, dp[5] = {0};
   int dn = 0;
@@ -351,4 +389,8 @@ int main() {
   double dx_d = 0;
   INIT_ERROR_ESTIMATION(func6);
   TEST_ERROR_ESTIMATION(func6, /*PrecissionType*/float, -3, &dx_d); // CHECK-EXEC: {405.00}
+
+  float p7[] = {1, 2, 3, 4}, dp7[4] = {0};
+  INIT_ERROR_ESTIMATION(func7);
+  TEST_ERROR_ESTIMATION(func7, /*PrecissionType*/float, p7, 4, dp7, &dn); // CHECK-EXEC: {32.00}
 }
