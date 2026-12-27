@@ -743,6 +743,7 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
     m_Request->recordMiss(AnalysisMiss::CalleeHasNoBody, CE->getBeginLoc());
   bool hasHiddenParam = (CE->getNumArgs() != FD->getNumParams());
   std::size_t maxParamIdx = FD->getNumParams() - 1;
+  const int callerMode = m_ModeStack.back();
   setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
   bool nonDiff = utils::hasNonDifferentiableAttribute(CE);
   for (std::size_t i = hasHiddenParam, e = CE->getNumArgs(); i != e; ++i) {
@@ -782,7 +783,10 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
 
   auto* MD = dyn_cast<CXXMethodDecl>(FD);
   Expr* base = nullptr;
-  if (MD && MD->isInstance() && !MD->isConst()) {
+  bool readsObject =
+      MD && MD->isConst() && !isLambdaCallOperator(MD) &&
+      !utils::HoldsNoFloatingPoint(MD->getReturnType().getNonReferenceType());
+  if (MD && MD->isInstance() && (!MD->isConst() || readsObject)) {
     if (auto* MCE = dyn_cast<CXXMemberCallExpr>(CE))
       base = MCE->getImplicitObjectArgument();
     else if (auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE))
@@ -799,12 +803,15 @@ bool TBRAnalyzer::TraverseCallExpr(clang::CallExpr* CE) {
     }
     if (nonDiff)
       paramUnused = true;
+    if (MD->isConst() && MD->getReturnType()->isReferenceType() &&
+        !(callerMode & Mode::kMarkingMode))
+      paramUnused = true;
     if (paramUnused)
       setMode(/*mode=*/0);
     TraverseStmt(base);
     if (paramUnused)
       resetMode();
-    bool paramModified = true;
+    bool paramModified = !MD->isConst();
     if (shouldAnalyzeParams) {
       auto& modifiedParams = (*m_ModifiedParams)[FD];
       if (modifiedParams.find(nullptr) == modifiedParams.end())
