@@ -14,6 +14,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 /// Maximum bytes of freed tape slabs each thread keeps for reuse. Without
 /// the pool, a derivative called in a loop allocates its tape slabs again on
@@ -388,19 +389,27 @@ private:
   struct SlabPool {
     Slab* head = nullptr;
     std::size_t bytes = 0;
+    /// First slabs of this thread's tapes that nothing else destroys, see
+    /// advance_slab.
+    std::vector<Slab*> orphans;
     SlabPool() = default;
     SlabPool(const SlabPool&) = delete;
     SlabPool& operator=(const SlabPool&) = delete;
     SlabPool(SlabPool&&) = delete;
     SlabPool& operator=(SlabPool&&) = delete;
     ~SlabPool() {
-      while (head) {
-        Slab* next = head->next;
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        delete head;
-        head = next;
-      }
+      deleteList(head);
+      for (Slab* first : orphans)
+        deleteList(first);
       slabPoolGone() = true;
+    }
+    static void deleteList(Slab* slab) {
+      while (slab) {
+        Slab* next = slab->next;
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        delete slab;
+        slab = next;
+      }
     }
   };
   static SlabPool& slabPool() {
@@ -734,10 +743,21 @@ public:
   /// clad::push -- over clang's inline threshold, and the pushes stop being
   /// inlined into the generated pullbacks.
   CLAD_NOINLINE CUDA_HOST_DEVICE void advance_slab() {
-    if (m_size == m_capacity) {
+    if (m_size >= m_capacity) {
       check_and_evict();
 
       Slab* new_slab = acquireSlab();
+#ifndef __CUDA_ARCH__
+      // The tape of an OpenMP loop is a `threadprivate` static declared before
+      // the region. Only the thread that reaches the declaration constructs
+      // and destroys its tape; the others start with zeroed memory. Without an
+      // inline buffer, a capacity of zero does not tell the two apart.
+      if (kPoolsSlabs && SBO_SIZE != 0 && m_capacity == 0) {
+        if (!slabPoolGone())
+          slabPool().orphans.push_back(new_slab);
+        m_capacity = SBO_SIZE;
+      }
+#endif
       if (DiskOffload || GpuOffload) {
         if (GpuOffload && !new_slab->is_in_ram)
           getDiskInfo().m_ActiveVramSlabs++;
