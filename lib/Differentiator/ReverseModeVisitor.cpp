@@ -2239,11 +2239,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     const Expr* Base = ASI.first;
     const auto& Indices = ASI.second;
     StmtDiff BaseDiff = Visit(Base);
+    Expr* target = BaseDiff.getExpr_dx();
     llvm::SmallVector<Expr*, 4> clonedIndices(Indices.size());
     llvm::SmallVector<Expr*, 4> reverseIndices(Indices.size());
+    // The increment reads the index again, so what the index stored is popped
+    // after it. An index with side effects, like i++, keeps its reverse first.
+    // FIXME: A ?: in such an index is still popped before the increment.
+    Stmts indexReverse;
     for (std::size_t i = 0; i < Indices.size(); i++) {
+      bool deferReverse = target && !Indices[i]->HasSideEffects(m_Context);
+      if (deferReverse)
+        beginBlock(direction::reverse);
       // FIXME: Remove redundant indices vectors.
       StmtDiff IdxDiff = Visit(Indices[i]);
+      if (deferReverse)
+        for (Stmt* S : EndBlockWithoutCreatingCS(direction::reverse))
+          indexReverse.push_back(S);
       clonedIndices[i] = Clone(IdxDiff.getExpr());
       reverseIndices[i] = IdxDiff.getRevSweepAsExpr();
     }
@@ -2251,7 +2262,6 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // Clone the base: it is already consumed by `cloned` above.
     auto* valueForRevSweep =
         BuildArraySubscript(CloneNode(BaseDiff.getExpr()), reverseIndices);
-    Expr* target = BaseDiff.getExpr_dx();
     if (!target)
       return cloned;
     Expr* result = nullptr;
@@ -2273,6 +2283,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       addToCurrentBlock(add_assign, direction::reverse);
     if (m_ExternalSource)
       m_ExternalSource->ActAfterProcessingArraySubscriptExpr(valueForRevSweep);
+    for (Stmt* S : indexReverse)
+      addToCurrentBlock(S, direction::reverse);
     return StmtDiff(cloned, result, valueForRevSweep);
   }
 
