@@ -889,6 +889,14 @@ public:
     bool touchesActiveGlobal(const clang::Expr* E,
                              const clang::FunctionDecl* Callee);
 
+    /// The global references a differentiated function uses. Reverse mode
+    /// cannot give one an adjoint: it cannot be declared without what it
+    /// binds to.
+    std::set<const clang::VarDecl*> m_GlobalRefsWithoutAdjoint;
+    /// Reports where the gradient \p R would need the adjoint of a global
+    /// pointer before giving it a value, or of a global reference.
+    void diagnoseUnknownGlobalPointers(const DiffRequest& R);
+
     /// Whether the body being walked is replaced by a custom derivative.
     bool m_BodyIsReplaced = false;
     /// Reports \p E if it is an active byte copy of floating-point values,

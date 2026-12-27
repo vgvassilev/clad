@@ -54,6 +54,7 @@
 #include "clang/Sema/TemplateDeduction.h"
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -63,6 +64,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -3169,6 +3171,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
                                                hasCustomPullback || nonDiff);
       TraverseFunctionDeclOnce(request);
 
+      // With every callee planned, a gradient knows which calls it derives a
+      // pullback for.
+      if (&request == m_TopMostReq && request.Mode == DiffMode::reverse)
+        diagnoseUnknownGlobalPointers(request);
+
       if (requestTBR) {
         TimedAnalysisRegion R("TBR " + request.BaseFunctionName);
         ParamInfo& modifiedParams = request.getModifiedParams();
@@ -3614,6 +3621,415 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return false;
   }
 
+  // Reverse mode gives a global pointer `gp` a global adjoint `_d_gp`, and
+  // points it at the adjoint of an object only where the differentiated code
+  // assigns `gp`. What `gp` points to when the gradient starts has no adjoint,
+  // so until then `_d_gp` is null, and the derivative of an access through
+  // `gp` dereferences it. Refuse such an access instead.
+  //
+  // An assignment counts once it is a statement of the block the access is
+  // in, or of an enclosing one, and comes before it. A call that may assign
+  // the pointer, or that may through its address or a reference to it, makes
+  // its adjoint unknown again: the call's derivative does not update it. The
+  // pullback of a callee is checked with what the caller assigned.
+  void DiffCollector::diagnoseUnknownGlobalPointers(const DiffRequest& R) {
+    const FunctionDecl* Top = R->getDefinition();
+    if (!Top || !Top->hasBody())
+      return;
+    // The global pointers reverse mode gives an adjoint.
+    llvm::SmallPtrSet<const VarDecl*, 8> Pointers;
+    for (const DiffRequest& Node : m_DiffRequestGraph.getNodes())
+      if (Node.Global && Node.Global->getType()->isPointerType() &&
+          !Node.Global->getType()->isFunctionPointerType())
+        Pointers.insert(Node.Global);
+    if (Pointers.empty() && m_GlobalRefsWithoutAdjoint.empty())
+      return;
+
+    class Checker : public RecursiveASTVisitor<Checker> {
+      using Base = RecursiveASTVisitor<Checker>;
+      using Set = llvm::SmallPtrSet<const VarDecl*, 8>;
+      DiffCollector& m_DC;
+      const Set& m_Pointers;
+      /// The pointers whose adjoint has a value here.
+      Set m_Known;
+      /// Why the adjoint of a pointer has no value again.
+      struct Loss {
+        enum Kind : std::uint8_t { Call, Reference, Address } K;
+        const Expr* Where;
+        const FunctionDecl* Callee;
+      };
+      llvm::DenseMap<const VarDecl*, Loss> m_Lost;
+      /// A local pointer copied from a global one whose adjoint had no value.
+      struct Copy {
+        const VarDecl* Global;
+        const VarDecl* Var;
+        std::optional<Loss> Lost;
+      };
+      llvm::DenseMap<const VarDecl*, Copy> m_Copies;
+      /// The statements enclosing the one being walked.
+      llvm::SmallVector<const Stmt*, 16> m_Parents;
+      /// The calls whose pullback is being walked, outermost first.
+      llvm::SmallVector<std::pair<const FunctionDecl*, const Expr*>, 4> m_Calls;
+      /// Above zero while a loop is walked to learn what an iteration loses.
+      unsigned m_Silent = 0;
+      /// The pointers reported, with the outermost call they were reported
+      /// in: only the first access is, as fixing it fixes the rest.
+      std::set<std::pair<const VarDecl*, const Expr*>> m_Reported;
+
+      static void keepOnly(Set& S, const Set& Keep) {
+        for (const VarDecl* VD : Set(S))
+          if (!Keep.count(VD))
+            S.erase(VD);
+      }
+      const VarDecl* assignedPointer(const Stmt* S) const {
+        const auto* E = dyn_cast<Expr>(S);
+        const auto* BO =
+            E ? dyn_cast<BinaryOperator>(E->IgnoreImplicit()->IgnoreParens())
+              : nullptr;
+        if (!BO || BO->getOpcode() != BO_Assign)
+          return nullptr;
+        const auto* DRE = dyn_cast<DeclRefExpr>(BO->getLHS()->IgnoreParens());
+        const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+        return VD && m_Pointers.count(VD) ? VD : nullptr;
+      }
+      static bool isConditionOf(const Stmt* P, const Stmt* C) {
+        if (const auto* If = dyn_cast<IfStmt>(P))
+          return If->getCond() == C;
+        if (const auto* W = dyn_cast<WhileStmt>(P))
+          return W->getCond() == C;
+        if (const auto* D = dyn_cast<DoStmt>(P))
+          return D->getCond() == C;
+        if (const auto* F = dyn_cast<ForStmt>(P))
+          return F->getCond() == C;
+        if (const auto* Sw = dyn_cast<SwitchStmt>(P))
+          return Sw->getCond() == C;
+        if (const auto* CO = dyn_cast<ConditionalOperator>(P))
+          return CO->getCond() == C;
+        return false;
+      }
+      /// Whether the expression being walked is part of a condition, which
+      /// is not differentiated.
+      bool inCondition(const Stmt* E) const {
+        for (const Stmt* P : llvm::reverse(m_Parents)) {
+          if (isConditionOf(P, E))
+            return true;
+          E = P;
+        }
+        return false;
+      }
+
+      void report(const DeclRefExpr* Use, const VarDecl* VD, const Copy* Via,
+                  const FunctionDecl* PassedTo) {
+        if (m_Silent ||
+            !m_Reported
+                 .insert({VD, m_Calls.empty() ? nullptr : m_Calls[0].second})
+                 .second)
+          return;
+        using DE = DiagnosticsEngine;
+        Sema& S = m_DC.m_Sema;
+        SourceLocation Loc = Use->getBeginLoc();
+        if (VD->getType()->isReferenceType()) {
+          utils::diag(S, DE::Error, Loc,
+                      "cannot differentiate this use of the global reference "
+                      "%0: clad cannot give a reference a derivative")
+              << VD;
+          utils::diag(S, DE::Note, VD->getLocation(),
+                      "pass what %0 refers to as a parameter instead")
+              << VD;
+        } else {
+          if (PassedTo)
+            utils::diag(S, DE::Error, Loc,
+                        "cannot differentiate passing '%0' to %1: the "
+                        "derivative of what it points to is unknown here")
+                << VD->getName() << PassedTo;
+          else
+            utils::diag(S, DE::Error, Loc,
+                        "cannot differentiate this access through '%0': the "
+                        "derivative of what it points to is unknown here")
+                << VD->getName();
+          if (Via)
+            utils::diag(S, DE::Note, Via->Var->getLocation(),
+                        "'%0' is copied from '%1' here")
+                << Via->Var->getName() << VD->getName();
+          std::optional<Loss> Lost;
+          if (Via)
+            Lost = Via->Lost;
+          else if (m_Lost.count(VD))
+            Lost = m_Lost.find(VD)->second;
+          if (!Lost)
+            utils::diag(S, DE::Note, VD->getLocation(),
+                        "'%0' has no derivative to point to until the "
+                        "differentiated code assigns it; assign it before the "
+                        "access, or pass what it points to as a parameter")
+                << VD->getName();
+          else if (Lost->K == Loss::Call)
+            utils::diag(S, DE::Note, Lost->Where->getBeginLoc(),
+                        "'%0' may be reassigned by this call to %1, which "
+                        "does not update its derivative")
+                << VD->getName() << Lost->Callee;
+          else if (Lost->K == Loss::Reference)
+            utils::diag(S, DE::Note, Lost->Where->getBeginLoc(),
+                        "'%0' is passed by reference to %1 here, which may "
+                        "reassign it without updating its derivative")
+                << VD->getName() << Lost->Callee;
+          else
+            utils::diag(S, DE::Note, Lost->Where->getBeginLoc(),
+                        "the address of '%0' is taken here, and clad does not "
+                        "follow its derivative through it")
+                << VD->getName();
+        }
+        for (const auto& Call : llvm::reverse(m_Calls))
+          utils::diag(S, DE::Note, Call.second->getBeginLoc(),
+                      "in the derivative of %0, called here")
+              << Call.first;
+      }
+
+      void lose(const VarDecl* VD, Loss L) {
+        m_Known.erase(VD);
+        m_Lost[VD] = L;
+      }
+
+      void checkUse(const DeclRefExpr* DRE) {
+        const auto* VD = dyn_cast<VarDecl>(DRE->getDecl());
+        if (!VD)
+          return;
+        bool IsRef = m_DC.m_GlobalRefsWithoutAdjoint.count(VD);
+        const Copy* Via = nullptr;
+        const VarDecl* Global = VD;
+        if (!IsRef && !m_Pointers.count(VD)) {
+          auto Found = m_Copies.find(VD);
+          if (Found == m_Copies.end())
+            return;
+          Via = &Found->second;
+          Global = Via->Global;
+        }
+        if (inCondition(DRE))
+          return;
+        if (IsRef) {
+          report(DRE, VD, nullptr, nullptr);
+          return;
+        }
+
+        // What the value of the pointer is used for.
+        const Stmt* Child = DRE;
+        const Stmt* Parent = nullptr;
+        bool Read = false;
+        for (const Stmt* P : llvm::reverse(m_Parents)) {
+          if (const auto* ICE = dyn_cast<ImplicitCastExpr>(P)) {
+            if (ICE->getCastKind() == CK_PointerToBoolean)
+              return; // a test
+            Read |= ICE->getCastKind() == CK_LValueToRValue;
+          } else if (!isa<ParenExpr>(P)) {
+            Parent = P;
+            break;
+          }
+          Child = P;
+        }
+        bool Unknown = Via || !m_Known.count(Global);
+        if (const auto* CE = dyn_cast_or_null<CastExpr>(Parent))
+          if (CE->getCastKind() == CK_ToVoid)
+            return; // discarded
+        if (const auto* BO = dyn_cast_or_null<BinaryOperator>(Parent)) {
+          if (BO->isComparisonOp())
+            return;
+          if ((BO->isAssignmentOp() || BO->getOpcode() == BO_Comma) &&
+              BO->getLHS() == Child)
+            return;
+        }
+        if (const auto* UO = dyn_cast_or_null<UnaryOperator>(Parent)) {
+          // The adjoint moves along with the pointer.
+          if (UO->isIncrementDecrementOp())
+            return;
+          if (UO->getOpcode() == UO_AddrOf && !Via) {
+            if (Unknown)
+              report(DRE, Global, nullptr, nullptr);
+            lose(Global, {Loss::Address, UO, nullptr});
+            return;
+          }
+        }
+        // A copy into a local pointer is checked where it is accessed.
+        if (const auto* DS = dyn_cast_or_null<DeclStmt>(Parent)) {
+          for (const Decl* D : DS->decls()) {
+            const auto* Local = dyn_cast<VarDecl>(D);
+            if (Local && Local->getInit() == Child &&
+                Local->getType()->isPointerType()) {
+              if (Unknown)
+                m_Copies[Local] = {Global, Via ? Via->Var : Local,
+                                   Via ? Via->Lost : lostOf(Global)};
+              return;
+            }
+          }
+        }
+        // An argument.
+        const FunctionDecl* Callee = nullptr;
+        std::optional<unsigned> Arg;
+        if (const auto* CE = dyn_cast_or_null<CallExpr>(Parent)) {
+          Callee = CE->getDirectCallee();
+          const auto* Args = CE->getArgs();
+          for (unsigned I = 0, N = CE->getNumArgs(); I < N; ++I)
+            if (Args[I] == Child)
+              Arg = I;
+          // A member operator takes its object as the first argument.
+          if (Arg && isa<CXXOperatorCallExpr>(CE) &&
+              isa_and_nonnull<CXXMethodDecl>(Callee))
+            Arg = *Arg ? std::optional<unsigned>(*Arg - 1) : std::nullopt;
+        } else if (const auto* CCE =
+                       dyn_cast_or_null<CXXConstructExpr>(Parent)) {
+          Callee = CCE->getConstructor();
+          for (unsigned I = 0, N = CCE->getNumArgs(); I < N; ++I)
+            if (CCE->getArg(I) == Child)
+              Arg = I;
+        }
+        if (Arg) {
+          Derivative How = Callee ? howDerived(Callee) : Derivative::None;
+          if (!Read && !Via) {
+            // Bound to a reference, which the callee may reassign through.
+            if (Unknown && How != Derivative::None)
+              report(DRE, Global, nullptr, Callee);
+            lose(Global, {Loss::Reference, cast<Expr>(Parent), Callee});
+            return;
+          }
+          if (!Unknown || How == Derivative::None)
+            return;
+          // A pullback clad builds is checked where it accesses the copy.
+          const FunctionDecl* Def = Callee->getDefinition();
+          if (How == Derivative::Pullback && Def &&
+              *Arg < Def->getNumParams()) {
+            const ParmVarDecl* PVD = Def->getParamDecl(*Arg);
+            if (PVD->getType()->isPointerType()) {
+              m_Copies[PVD] = {Global, Via ? Via->Var : PVD,
+                               Via ? Via->Lost : lostOf(Global)};
+              return;
+            }
+          }
+          report(DRE, Global, Via, Callee);
+          return;
+        }
+        if (Unknown)
+          report(DRE, Global, Via, nullptr);
+      }
+      std::optional<Loss> lostOf(const VarDecl* VD) const {
+        auto Found = m_Lost.find(VD);
+        if (Found == m_Lost.end())
+          return std::nullopt;
+        return Found->second;
+      }
+
+      /// How the gradient differentiates a call to a function: not at all,
+      /// through a pullback whose body clad builds, or through a derivative
+      /// clad cannot see into.
+      enum class Derivative : std::uint8_t { None, Pullback, Opaque };
+      Derivative howDerived(const FunctionDecl* FD) const {
+        Derivative How = Derivative::None;
+        for (const DiffRequest& Req : m_DC.m_DiffRequestGraph.getNodes()) {
+          if (!Req.Function ||
+              Req.Function->getCanonicalDecl() != FD->getCanonicalDecl())
+            continue;
+          if (!Req.CustomDerivative &&
+              (Req.Mode == DiffMode::pullback ||
+               Req.Mode == DiffMode::reverse_mode_forward_pass))
+            return Derivative::Pullback;
+          How = Derivative::Opaque;
+        }
+        return How;
+      }
+      void call(const Expr* E, const FunctionDecl* Callee) {
+        if (!Callee)
+          return;
+        const FunctionDecl* Def = Callee->getDefinition();
+        bool Recursive = llvm::any_of(m_Calls, [Callee](const auto& C) {
+          return C.first->getCanonicalDecl() == Callee->getCanonicalDecl();
+        });
+        if (Def && Def->hasBody() && !Recursive &&
+            howDerived(Callee) == Derivative::Pullback) {
+          Set Known = m_Known;
+          auto Lost = m_Lost;
+          auto Parents = std::move(m_Parents);
+          m_Parents.clear();
+          m_Calls.emplace_back(Callee, E);
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+          TraverseDecl(const_cast<FunctionDecl*>(Def));
+          m_Calls.pop_back();
+          m_Parents = std::move(Parents);
+          m_Known = std::move(Known);
+          m_Lost = std::move(Lost);
+        }
+        const GlobalAccess& Access = m_DC.getReachableGlobalAccess(Callee);
+        for (const VarDecl* VD : m_Pointers)
+          if (Access.AnyWrites.count(VD))
+            lose(VD, {Loss::Call, E, Callee});
+      }
+
+      void walk(Stmt* S) {
+        m_Parents.push_back(S);
+        Base::TraverseStmt(S);
+        m_Parents.pop_back();
+        if (const auto* DRE = dyn_cast<DeclRefExpr>(S))
+          checkUse(DRE);
+        else if (const auto* CE = dyn_cast<CallExpr>(S))
+          call(CE, CE->getDirectCallee());
+        else if (const auto* CCE = dyn_cast<CXXConstructExpr>(S))
+          call(CCE, CCE->getConstructor());
+      }
+      void walkBlock(CompoundStmt* CS) {
+        m_Parents.push_back(CS);
+        Set Entry = m_Known;
+        bool Unreachable = false;
+        for (Stmt* Child : CS->body()) {
+          const Stmt* S = Child;
+          // A jump lands here with only what the block started with.
+          while (isa<SwitchCase>(S) || isa<LabelStmt>(S)) {
+            Unreachable = false;
+            keepOnly(m_Known, Entry);
+            if (const auto* SC = dyn_cast<SwitchCase>(S))
+              S = SC->getSubStmt();
+            else
+              S = cast<LabelStmt>(S)->getSubStmt();
+          }
+          if (Unreachable)
+            continue;
+          TraverseStmt(Child);
+          if (const VarDecl* VD = assignedPointer(S)) {
+            m_Known.insert(VD);
+            m_Lost.erase(VD);
+          }
+          Unreachable = isa<ReturnStmt, BreakStmt, ContinueStmt, GotoStmt>(S);
+        }
+        // What the block assigned holds only inside it.
+        keepOnly(m_Known, Entry);
+        m_Parents.pop_back();
+      }
+
+    public:
+      Checker(DiffCollector& DC, const Set& Pointers)
+          : m_DC(DC), m_Pointers(Pointers) {}
+      // A different signature from the base's: children are walked through
+      // it, not through the base's queue.
+      bool TraverseStmt(Stmt* S) {
+        if (!S || isa<UnaryExprOrTypeTraitExpr>(S))
+          return true; // what is not evaluated
+        if (auto* CS = dyn_cast<CompoundStmt>(S)) {
+          walkBlock(CS);
+          return true;
+        }
+        if (isa<ForStmt, WhileStmt, DoStmt, CXXForRangeStmt>(S)) {
+          // An iteration starts with what the one before it left.
+          Set Entry = m_Known;
+          ++m_Silent;
+          walk(S);
+          --m_Silent;
+          keepOnly(m_Known, Entry);
+        }
+        walk(S);
+        return true;
+      }
+    };
+
+    Checker C(*this, Pointers);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    C.TraverseDecl(const_cast<FunctionDecl*>(Top));
+  }
+
   bool DiffCollector::VisitDeclRefExpr(DeclRefExpr* DRE) {
     // m_TopMostReq is dereferenced below; it is null outside a request.
     if (!m_ParentReq || !m_TopMostReq || !m_PlansGlobalAdjoints)
@@ -3636,6 +4052,14 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
 
     if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl())) {
       if (VD->isFileVarDecl() && !VD->getType().isConstQualified()) {
+        // A reference cannot be declared without what it binds to, and there
+        // is no adjoint to bind it to; diagnoseUnknownGlobalPointers reports
+        // a use that needs one.
+        if (VD->getType()->isReferenceType() &&
+            !VD->getType().getNonReferenceType().isConstQualified()) {
+          m_GlobalRefsWithoutAdjoint.insert(VD);
+          return true;
+        }
         DiffRequest request;
         request.DeclarationOnly = true;
         request.Global = VD;
