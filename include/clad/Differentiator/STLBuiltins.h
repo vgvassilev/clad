@@ -127,6 +127,18 @@ struct is_iterator<
   using type = bool;
 };
 
+template <class T, typename U = void>
+struct is_bidirectional_iterator : ::std::false_type {};
+
+template <class T>
+struct is_bidirectional_iterator<
+    T, typename ::std::enable_if<::std::is_base_of<
+           ::std::bidirectional_iterator_tag,
+           typename ::std::iterator_traits<T>::iterator_category>::value>::type>
+    : ::std::true_type {
+  using type = bool;
+};
+
 template <typename T, typename = void>
 struct is_std_smart_ptr : ::std::false_type {};
 
@@ -874,36 +886,59 @@ template <
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<It, It>
 constructor_reverse_forw(clad::Tag<It>, const It& it, const It& d_it);
 
-template <
-    typename It,
-    typename ::clad::custom_derivatives::helpers::is_iterator<It>::type = 1>
-clad::ValueAndAdjoint<It, It> operator_plus_plus_reverse_forw(It* it,
-                                                              It* d_it) {
+// The generated code restores `it` where the reverse pass needs it, so these
+// pullbacks only move `d_it` back. That needs operator--, which forward
+// iterators lack; clad differentiates their operator++ itself.
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+clad::ValueAndAdjoint<It&, It&> operator_plus_plus_reverse_forw(It* it,
+                                                                It* d_it) {
   return {++*it, ++*d_it};
 }
 
-template <
-    typename It,
-    typename ::clad::custom_derivatives::helpers::is_iterator<It>::type = 1>
-void operator_plus_plus_pullback(It* it, It pullback, It* d_it) {
-  --*it;
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+void operator_plus_plus_pullback(It* it, It* d_it) {
   --*d_it;
 }
 
-template <
-    typename It,
-    typename ::clad::custom_derivatives::helpers::is_iterator<It>::type = 1>
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
 clad::ValueAndAdjoint<It, It> operator_plus_plus_reverse_forw(It* it, int,
                                                               It* d_it, int) {
-  return {++*it, ++*d_it};
+  return {(*it)++, (*d_it)++};
 }
 
-template <
-    typename It,
-    typename ::clad::custom_derivatives::helpers::is_iterator<It>::type = 1>
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
 void operator_plus_plus_pullback(It* it, int, It pullback, It* d_it, int*) {
-  --*it;
   --*d_it;
+}
+
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+clad::ValueAndAdjoint<It&, It&> operator_minus_minus_reverse_forw(It* it,
+                                                                  It* d_it) {
+  return {--*it, --*d_it};
+}
+
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+void operator_minus_minus_pullback(It* it, It* d_it) {
+  ++*d_it;
+}
+
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+clad::ValueAndAdjoint<It, It> operator_minus_minus_reverse_forw(It* it, int,
+                                                                It* d_it, int) {
+  return {(*it)--, (*d_it)--};
+}
+
+template <typename It, typename ::clad::custom_derivatives::helpers::
+                           is_bidirectional_iterator<It>::type = 1>
+void operator_minus_minus_pullback(It* it, int, It pullback, It* d_it, int*) {
+  ++*d_it;
 }
 
 // std::shared_ptr<T> custom derivatives...
