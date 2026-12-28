@@ -57,78 +57,10 @@ inline double diff_objective_pixel(int pixel_x, int pixel_y, int samps,
   return sum * 0.25;
 }
 
-inline double diff_objective_demo_aa(double cam_x, double cam_y, double cam_z) {
-  return diff_objective_pixel(256, 192, 1, cam_x, cam_y, cam_z, kDefaultLightY,
-                              kDefaultMirrorX, kDefaultLightE);
-}
-
-inline double diff_objective_pixel_aa_samps(int pixel_x, int pixel_y,
-                                            double cam_x, double cam_y,
-                                            double cam_z, int samps) {
-  return diff_objective_pixel(pixel_x, pixel_y, samps, cam_x, cam_y, cam_z,
-                              kDefaultLightY, kDefaultMirrorX, kDefaultLightE);
-}
-
-inline double diff_objective_patch_mean(double cam_x, double cam_y,
-                                        double cam_z, int x0, int y0,
-                                        int patch_w, int patch_h, int samps) {
-  double sum = 0;
-  int count = patch_w * patch_h;
-  for (int py = y0; py < y0 + patch_h; ++py) {
-    for (int px = x0; px < x0 + patch_w; ++px) {
-      double pix =
-          diff_objective_pixel_aa_samps(px, py, cam_x, cam_y, cam_z, samps);
-      sum = sum + pix;
-    }
-  }
-  return sum / count;
-}
-
-inline double diff_objective_light_y(double light_y) {
-  return diff_objective_pixel(256, 192, 1, 50.0, 52.0, 295.6, light_y,
-                              kDefaultMirrorX, kDefaultLightE);
-}
-
-inline double diff_objective_pixel_aa_samps_light_y(int pixel_x, int pixel_y,
-                                                    double light_y, int samps) {
-  return diff_objective_pixel(pixel_x, pixel_y, samps, 50.0, 52.0, 295.6,
-                              light_y, kDefaultMirrorX, kDefaultLightE);
-}
-
-inline double diff_objective_patch_light_y(double light_y, int x0, int y0,
-                                           int patch_w, int patch_h,
-                                           int samps) {
-  double sum = 0;
-  int count = patch_w * patch_h;
-  for (int py = y0; py < y0 + patch_h; ++py) {
-    for (int px = x0; px < x0 + patch_w; ++px) {
-      double pix =
-          diff_objective_pixel_aa_samps_light_y(px, py, light_y, samps);
-      sum = sum + pix;
-    }
-  }
-  return sum / count;
-}
-
 inline double diff_objective_pixel_aa_samps_light_e(int pixel_x, int pixel_y,
                                                     double light_e, int samps) {
   return diff_objective_pixel(pixel_x, pixel_y, samps, 50.0, 52.0, 295.6,
                               kDefaultLightY, kDefaultMirrorX, light_e);
-}
-
-inline double diff_objective_patch_light_e(double light_e, int x0, int y0,
-                                           int patch_w, int patch_h,
-                                           int samps) {
-  double sum = 0;
-  int count = patch_w * patch_h;
-  for (int py = y0; py < y0 + patch_h; ++py) {
-    for (int px = x0; px < x0 + patch_w; ++px) {
-      double pix =
-          diff_objective_pixel_aa_samps_light_e(px, py, light_e, samps);
-      sum = sum + pix;
-    }
-  }
-  return sum / count;
 }
 
 inline double diff_pixel_loss_light_e(double light_e, int pixel_x, int pixel_y,
@@ -143,28 +75,6 @@ inline double diff_objective_light_e(double light_e) {
   return diff_objective_pixel(kLightEmitPatchX0, kLightEmitPatchY0, 1, 50.0,
                               52.0, 295.6, kDefaultLightY, kDefaultMirrorX,
                               light_e);
-}
-
-inline double diff_objective_pixel_aa_samps_mirror_x(int pixel_x, int pixel_y,
-                                                     double mirror_x,
-                                                     int samps) {
-  return diff_objective_pixel(pixel_x, pixel_y, samps, 50.0, 52.0, 295.6,
-                              kDefaultLightY, mirror_x, kDefaultLightE);
-}
-
-inline double diff_objective_patch_mirror_x(double mirror_x, int x0, int y0,
-                                            int patch_w, int patch_h,
-                                            int samps) {
-  double sum = 0;
-  int count = patch_w * patch_h;
-  for (int py = y0; py < y0 + patch_h; ++py) {
-    for (int px = x0; px < x0 + patch_w; ++px) {
-      double pix =
-          diff_objective_pixel_aa_samps_mirror_x(px, py, mirror_x, samps);
-      sum = sum + pix;
-    }
-  }
-  return sum / count;
 }
 
 #endif // SMALLPT_DIFF_OBJECTIVES_H

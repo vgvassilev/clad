@@ -3,7 +3,6 @@
 // RUN: %cladclang %S/../../demos/ComputerGraphics/smallpt/SmallPTDiff.cpp -I%S/../../include -o%t
 // RUN: mkdir -p %t.dir
 // RUN: cd %t.dir && %t | %filecheck_exec %s
-// XFAIL: valgrind
 // UNSUPPORTED: target={{i586.*}}
 // CHECK-EXEC: Target light_e=1.0000
 // CHECK-EXEC: Start  light_e=0.3500

@@ -62,7 +62,7 @@ inline void operator_star_pullback(const Vec* a, const Vec& b, double d_out,
 }
 inline void operator_percent_pullback(const Vec* a, const Vec& b, Vec d_out,
                                       Vec* d_a, Vec* d_b) {
-  d_a->x += d_out.y * b.z - d_out.z * b.y;
+  d_a->x += d_out.z * b.y - d_out.y * b.z;
   d_a->y += d_out.x * b.z - d_out.z * b.x;
   d_a->z += d_out.y * b.x - d_out.x * b.y;
   d_b->x += d_out.y * a->z - d_out.z * a->y;
@@ -126,10 +126,6 @@ static constexpr int kMirrorSphereId = 6;
 static constexpr double kDefaultLightY = 681.6 - .27;
 static constexpr double kDefaultMirrorX = 27.0;
 static constexpr double kDefaultLightE = 1.0;
-static constexpr int kMirrorRadiancePatchX0 = 200;
-static constexpr int kMirrorRadiancePatchY0 = 320;
-static constexpr int kMirrorRadiancePatchW = 4;
-static constexpr int kMirrorRadiancePatchH = 4;
 static constexpr int kLightEmitPatchX0 = 254;
 static constexpr int kLightEmitPatchY0 = 320;
 static constexpr int kLightEmitPatchW = 4;
