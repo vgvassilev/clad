@@ -857,26 +857,26 @@ template <class T> std::false_type is_range(...);
                                      cudaStream_t>::value) {
             return [&](auto shared_mem, cudaStream_t stream, auto&&... args_) {
               return execute_with_default_args<EnablePadding>(
-                  DropArgs_t<sizeof...(Args) - 2, F>{}, f,
+                  CheckedDropArgs_t<sizeof...(Args) - 2, F>{}, f,
                   TakeNFirstArgs_t<sizeof...(Args) - 2, decltype(f)>{},
                   CUDAkernel, grid, block, shared_mem, stream,
                   static_cast<decltype(args_)>(args_)...);
             }(static_cast<Args>(args)...);
           } else {
             return execute_with_default_args<EnablePadding>(
-                DropArgs_t<sizeof...(Args), F>{}, f,
+                CheckedDropArgs_t<sizeof...(Args), F>{}, f,
                 TakeNFirstArgs_t<sizeof...(Args), decltype(f)>{}, CUDAkernel,
                 grid, block, 0, nullptr, static_cast<Args>(args)...);
           }
         } else {
           return execute_with_default_args<EnablePadding>(
-              DropArgs_t<sizeof...(Args), F>{}, f,
+              CheckedDropArgs_t<sizeof...(Args), F>{}, f,
               TakeNFirstArgs_t<sizeof...(Args), decltype(f)>{}, CUDAkernel,
               grid, block, 0, nullptr, static_cast<Args>(args)...);
         }
 #else
         return execute_with_default_args<EnablePadding>(
-            DropArgs_t<sizeof...(Args), F>{}, f,
+            CheckedDropArgs_t<sizeof...(Args), F>{}, f,
             TakeNFirstArgs_t<sizeof...(Args), decltype(f)>{},
             static_cast<Args>(args)...);
 #endif
@@ -893,7 +893,7 @@ template <class T> std::false_type is_range(...);
       execute_helper(ReturnType C::*f, Obj&& obj, Args&&... args) const {
         // `static_cast` is required here for perfect forwarding.
         return execute_with_default_args<EnablePadding>(
-            DropArgs_t<sizeof...(Args), decltype(f)>{}, f,
+            CheckedDropArgs_t<sizeof...(Args), decltype(f)>{}, f,
             static_cast<Obj>(obj),
             TakeNFirstArgs_t<sizeof...(Args), decltype(f)>{},
             static_cast<Args>(args)...);
@@ -906,7 +906,7 @@ template <class T> std::false_type is_range(...);
       execute_helper(ReturnType C::*f, Args&&... args) const {
         // `static_cast` is required here for perfect forwarding.
         return execute_with_default_args<EnablePadding>(
-            DropArgs_t<sizeof...(Args), decltype(f)>{}, f, *m_Functor,
+            CheckedDropArgs_t<sizeof...(Args), decltype(f)>{}, f, *m_Functor,
             TakeNFirstArgs_t<sizeof...(Args), decltype(f)>{},
             static_cast<Args>(args)...);
       }
