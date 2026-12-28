@@ -891,6 +891,10 @@ public:
 
     /// Whether the body being walked is replaced by a custom derivative.
     bool m_BodyIsReplaced = false;
+    /// Whether the call VisitCallExpr is about to plan is the worker of a
+    /// std::thread, whose reverse_forw takes a restore_tracker whatever it
+    /// writes through.
+    bool m_PlansThreadWorker = false;
     /// Reports \p E if it is an active byte copy of floating-point values,
     /// which has no derivative; true if so.
     bool diagnoseByteCopy(const clang::CallExpr* E);

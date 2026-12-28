@@ -717,6 +717,10 @@ namespace clad {
     /// the record, and the statements that restore the argument once more and
     /// then drop the record are added here, to follow the pullback call.
     ///
+    /// \param[in] calleeRestores false if the callee's pullback does not put
+    /// back what the call wrote, as a custom pullback without a custom
+    /// reverse_forw does not.
+    ///
     /// \returns A triplet of differentiated arguments, i.e. ``{<original arg>,
     /// <arg for pullback>, <reverse_forw arg>}``. In practice, it will look
     /// somewhat like ``{x, &_r0, _d_x}``.
@@ -724,7 +728,8 @@ namespace clad {
         const clang::Expr* arg, const clang::ParmVarDecl* param,
         llvm::SmallVectorImpl<clang::Stmt*>& PreCallStmts, bool isNonDiff,
         bool isCUDAKernel = false,
-        llvm::SmallVectorImpl<clang::Stmt*>* PostCallStmts = nullptr);
+        llvm::SmallVectorImpl<clang::Stmt*>* PostCallStmts = nullptr,
+        bool calleeRestores = true);
 
     /// Allows to easily create and manage a counter for counting the number of
     /// executed iterations of a loop.

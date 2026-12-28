@@ -2703,6 +2703,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
   }
 
   bool DiffCollector::VisitCallExpr(CallExpr* E) {
+    bool threadWorker = std::exchange(m_PlansThreadWorker, false);
     // Check if we should look into this.
     DiffRequest request;
 
@@ -3084,8 +3085,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         request.EnableTBRAnalysis &&
         (request.Mode == DiffMode::pullback || isNonConstMethod) &&
         utils::hasMemoryTypeParams(request.Function) && request->isDefined();
+    // A std::thread worker runs its reverse_forw on the thread, where the
+    // caller cannot tape what it writes: its restore_tracker records it.
     bool shouldUseRestoreTracker =
-        utils::shouldUseRestoreTracker(request.Function);
+        threadWorker || utils::shouldUseRestoreTracker(request.Function);
     // Literal-only calls like log(2) are non-differentiable, so their
     // pushforward is never called. Builtin pushforwards use floating-point
     // types, so log<int> reports a type mismatch.
@@ -3186,7 +3189,10 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
         analyzer.Analyze(request);
         m_ModifiedSummaries[FD] = modifiedParams[FD];
         m_UsedSummaries[FD] = usedParams[FD];
-        if (modifiedParams[FD].empty())
+        auto modifiedForFD = modifiedParams.find(FD);
+        if ((modifiedForFD == modifiedParams.end() ||
+             modifiedForFD->second.empty()) &&
+            !threadWorker)
           shouldUseRestoreTracker = false;
         Saved.get()->addFunctionModifiedParams(FD, modifiedParams[FD]);
         Saved.get()->addFunctionUsedParams(FD, usedParams[FD]);
@@ -3277,12 +3283,12 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       // TBR can prove that no state needs restoring, so refresh this before
       // scheduling the request.
       forwPassRequest.UseRestoreTracker = shouldUseRestoreTracker;
-      QualType returnType = request->getReturnType();
       bool hasCustomReverseForw = LookupCustomDerivativeDecl(forwPassRequest);
 
       if (hasCustomReverseForw ||
           (!hasCustomPullback &&
-           (utils::returnsAdjoint(returnType) || shouldUseRestoreTracker ||
+           (utils::needsReverseForw(request.Function) ||
+            shouldUseRestoreTracker ||
             utils::allocatesIntoRecordParam(request.Function)))) {
         m_DiffRequestGraph.addNode(forwPassRequest, /*isSource=*/true);
       }
@@ -3645,10 +3651,47 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return true;
   }
 
+  /// The call `callable(args...)` that the std::thread constructed by \p E
+  /// runs, or nullptr if \p E does not launch a callable clad can resolve.
+  static CallExpr* BuildThreadWorkerCall(Sema& S, const CXXConstructExpr* E) {
+    if (!utils::isStdThreadLike(E->getConstructor()->getParent()) ||
+        E->getNumArgs() < 1)
+      return nullptr;
+    const FunctionDecl* callable =
+        utils::resolveThreadCallable(S, E->getArg(0));
+    if (!callable || isLambdaCallOperator(callable))
+      return nullptr;
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
+    auto* fn = const_cast<Expr*>(E->getArg(0));
+    if (auto* UO = dyn_cast<UnaryOperator>(fn->IgnoreParenImpCasts()))
+      fn = UO->getSubExpr();
+    llvm::SmallVector<Expr*, 4> args;
+    for (unsigned i = 1, e = E->getNumArgs(); i < e; ++i)
+      args.push_back(const_cast<Expr*>(E->getArg(i)));
+    // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
+    Sema::SFINAETrap Trap(S);
+    ExprResult call =
+        S.ActOnCallExpr(/*Scope=*/nullptr, fn, noLoc, args, noLoc);
+    if (Trap.hasErrorOccurred() || call.isInvalid())
+      return nullptr;
+    auto* CE = dyn_cast<CallExpr>(call.get());
+    if (!CE || !CE->getDirectCallee() ||
+        CE->getDirectCallee()->getCanonicalDecl() !=
+            callable->getCanonicalDecl())
+      return nullptr;
+    return CE;
+  }
+
   bool DiffCollector::VisitCXXConstructExpr(CXXConstructExpr* E) {
     // Don't visit CXXConstructExpr in outside differentiated functions.
     if (!m_TopMostReq)
       return true;
+
+    // The worker is differentiated as a call made where the thread is built.
+    if (CallExpr* workerCall = BuildThreadWorkerCall(m_Sema, E)) {
+      m_PlansThreadWorker = true;
+      VisitCallExpr(workerCall);
+    }
 
     // FIXME: add support for the forward mode
     if ((m_ParentReq->Mode != DiffMode::reverse) &&

@@ -1424,6 +1424,21 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
         baseOriginalE = MCE->getImplicitObjectArgument();
       else if (const auto* OCE = dyn_cast<CXXOperatorCallExpr>(CE))
         baseOriginalE = OCE->getArg(0);
+      // detach races with the worker pushforward running on the thread.
+      if (baseOriginalE && MD->getDeclName().isIdentifier() &&
+          MD->getName() == "detach") {
+        QualType baseTy =
+            baseOriginalE->getType().getNonReferenceType().getUnqualifiedType();
+        if (const auto* BaseRD = baseTy->getAsCXXRecordDecl()) {
+          if (utils::isStdThreadLike(BaseRD)) {
+            diag(DiagnosticsEngine::Error, validLoc,
+                 "detach is not supported in forward-mode AD of std::thread; "
+                 "join the thread so the worker pushforward completes before "
+                 "the derivative returns");
+            return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+          }
+        }
+      }
       baseDiff = Visit(baseOriginalE);
       Expr* baseDerivative = baseDiff.getExpr_dx();
       if (!baseDerivative || baseDerivative->getType()->isVoidType()) {
@@ -3098,6 +3113,11 @@ Expr* BaseForwardModeVisitor::FillMissingCtorTangents(
     const Expr* arg = args[i];
     QualType T = arg->getType().getNonReferenceType();
     SourceLocation L = arg->getBeginLoc();
+    // A function cannot change: the tangent is built on the same one.
+    if (T->isFunctionPointerType()) {
+      derivedArgs[i] = Clone(clonedArgs[i]);
+      continue;
+    }
     if (T->isPointerType() || T->isArrayType()) {
       // Next to arguments that do carry a derivative, a pointer to data
       // without one keeps its primal value: unlike a pushforward, a
@@ -3162,6 +3182,10 @@ Expr* BaseForwardModeVisitor::FillMissingCtorTangents(
 
 StmtDiff
 BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
+  QualType recTy = CE->getType().getNonReferenceType().getCanonicalType();
+  const auto* RecRD = recTy->getAsCXXRecordDecl();
+  const bool threadLike = utils::isStdThreadLike(RecRD);
+
   llvm::SmallVector<Expr*, 4> clonedArgs, derivedArgs;
   for (auto arg : CE->arguments()) {
     auto argDiff = Visit(arg);
@@ -3171,6 +3195,63 @@ BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
   llvm::SmallVector<const Expr*, 4> origArgs(CE->arguments());
   Expr* zeroObj =
       FillMissingCtorTangents(CE, origArgs, clonedArgs, derivedArgs);
+
+  if (!clonedArgs.empty() && !derivedArgs.empty() && CE->getNumArgs() >= 1) {
+    if (threadLike) {
+      QualType arg0Ty =
+          CE->getArg(0)->getType().getNonReferenceType().getUnqualifiedType();
+      // Move/copy of an existing thread is not a worker launch.
+      if (!utils::isStdThreadLike(arg0Ty->getAsCXXRecordDecl())) {
+        if (const FunctionDecl* callableFD =
+                utils::resolveThreadCallable(m_Sema, CE->getArg(0))) {
+          if (isLambdaCallOperator(callableFD)) {
+            // Differentiating a lambda passed to std::thread is not supported
+            // yet.
+            SourceLocation L = CE->getArg(0)->getBeginLoc();
+            diag(DiagnosticsEngine::Error, L,
+                 "forward-mode differentiation of std::thread with a lambda "
+                 "callable is not supported yet");
+            return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+          }
+          DiffRequest pushforwardFnRequest;
+          pushforwardFnRequest.Function = callableFD;
+          pushforwardFnRequest.Mode = GetPushForwardMode();
+          pushforwardFnRequest.BaseFunctionName =
+              utils::ComputeEffectiveFnName(callableFD);
+          pushforwardFnRequest.inheritAnalysesFrom(m_DiffReq);
+          // The planner plans it as a call to the callable.
+          FunctionDecl* pushforwardFD =
+              FindDerivedFunction(pushforwardFnRequest);
+          bool noTangents = llvm::all_of(
+              llvm::drop_begin(derivedArgs), [this](const Expr* dArg) {
+                return !dArg || utils::IsZeroOrNullValue(dArg, m_Context);
+              });
+          if (pushforwardFD) {
+            if (!isa<CXXMethodDecl>(callableFD))
+              derivedArgs[0] = BuildDeclRef(pushforwardFD);
+          } else if (!isa<CXXMethodDecl>(callableFD) && noTangents) {
+            // As for a call, a worker none of whose arguments has a tangent is
+            // not differentiated; the nullptr overloads run the primal.
+            derivedArgs[0] = m_Sema.ActOnCXXNullPtrLiteral(noLoc).get();
+          } else {
+            SourceLocation L = CE->getArg(0)->getBeginLoc();
+            diag(DiagnosticsEngine::Error, L,
+                 "failed to differentiate the callable passed to std::thread");
+            return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+          }
+        } else {
+          // Unresolvable callable (overloads, std::function, ...); do not skip.
+          SourceLocation L = CE->getArg(0)->getBeginLoc();
+          diag(DiagnosticsEngine::Error, L,
+               "failed to resolve callable of type %0 passed to std::thread; "
+               "forward-mode differentiation of this thread constructor is not "
+               "supported")
+              << CE->getArg(0)->getType();
+          return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+        }
+      }
+    }
+  }
 
   Expr* pushforwardCall =
       zeroObj
@@ -3184,6 +3265,10 @@ BaseForwardModeVisitor::VisitCXXConstructExpr(const CXXConstructExpr* CE) {
     Expr* pushforwardE = utils::BuildResultMember(
         m_Sema, getCurrentScope(), CloneNode(valueAndPushforwardE),
         "pushforward");
+    if (!utils::isCopyable(CE->getConstructor()->getParent())) {
+      valueE = utils::BuildStaticCastToRValue(m_Sema, valueE);
+      pushforwardE = utils::BuildStaticCastToRValue(m_Sema, pushforwardE);
+    }
     return StmtDiff(valueE, pushforwardE);
   }
 

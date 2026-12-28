@@ -25,6 +25,7 @@
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/LLVM.h"
+#include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/Specifiers.h"
@@ -1519,6 +1520,67 @@ namespace clad {
       return true;
     }
 
+    bool isStdThreadLike(const CXXRecordDecl* RD) {
+      // std::thread only; std::jthread not covered yet.
+      return RD && RD->isInStdNamespace() && RD->getName() == "thread";
+    }
+
+    bool isStdReferenceWrapper(QualType QT) {
+      QT = QT.getNonReferenceType().getUnqualifiedType();
+      if (const auto* RD = QT->getAsCXXRecordDecl())
+        return RD->isInStdNamespace() && RD->getName() == "reference_wrapper";
+      return false;
+    }
+
+    static const FunctionDecl* findCallOperator(Sema& SemaRef,
+                                                CXXRecordDecl* RD) {
+      // Differentiating std::function's type-erased operator() is useless.
+      if (RD->isInStdNamespace() && RD->getName() == "function")
+        return nullptr;
+      DeclarationName DN =
+          SemaRef.getASTContext().DeclarationNames.getCXXOperatorName(OO_Call);
+      LookupResult R(SemaRef, DN, noLoc, Sema::LookupMemberName);
+      R.suppressDiagnostics();
+      SemaRef.LookupQualifiedName(R, RD);
+      if (!R.isSingleResult())
+        return nullptr;
+      const auto* MD = dyn_cast<CXXMethodDecl>(R.getFoundDecl());
+      if (!MD || !MD->isDefined())
+        return nullptr;
+      return MD;
+    }
+
+    const FunctionDecl* resolveThreadCallable(Sema& SemaRef, const Expr* E) {
+      E = E->IgnoreParenImpCasts();
+      // Move/copy of std::thread is not a worker callable.
+      if (const auto* RD =
+              E->getType().getNonReferenceType()->getAsCXXRecordDecl())
+        if (isStdThreadLike(RD))
+          return nullptr;
+      // `&f` for a function f. A pointer to a member function takes its object
+      // as the next argument, which a functor does not.
+      if (const auto* UO = dyn_cast<UnaryOperator>(E)) {
+        const auto* DRE =
+            dyn_cast<DeclRefExpr>(UO->getSubExpr()->IgnoreParens());
+        const auto* FD = DRE ? dyn_cast<FunctionDecl>(DRE->getDecl()) : nullptr;
+        if (UO->getOpcode() == UO_AddrOf && FD && !isa<CXXMethodDecl>(FD))
+          return FD;
+        return nullptr;
+      }
+      if (const auto* DRE = dyn_cast<DeclRefExpr>(E)) {
+        if (const auto* FD = dyn_cast<FunctionDecl>(DRE->getDecl()))
+          return FD;
+        if (const auto* VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+          QualType Ty = VD->getType().getNonReferenceType();
+          if (auto* RD = Ty->getAsCXXRecordDecl())
+            return findCallOperator(SemaRef, RD);
+        }
+      }
+      if (auto* RD = E->getType().getNonReferenceType()->getAsCXXRecordDecl())
+        return findCallOperator(SemaRef, RD);
+      return nullptr;
+    }
+
     NamespaceDecl* GetCladNamespace(Sema& S) {
       DeclarationName CladName = &S.getASTContext().Idents.get("clad");
       LookupResult CladR(S, CladName, noLoc, Sema::LookupNamespaceName,
@@ -1790,6 +1852,29 @@ namespace clad {
       return FD;
     }
 
+    /// \returns true if \p FDecl is a member of std::reference_wrapper
+    /// returning a const lvalue reference, i.e. `get` and the conversion to
+    /// `const T&`.
+    static bool isConstRefReturningRefWrapperMember(const FunctionDecl* FDecl) {
+      const auto* Method = dyn_cast_or_null<CXXMethodDecl>(FDecl);
+      if (!Method)
+        return false;
+      const CXXRecordDecl* Record = Method->getParent();
+      if (!Record->isInStdNamespace() ||
+          Record->getName() != "reference_wrapper")
+        return false;
+      QualType Ty = FDecl->getReturnType().getCanonicalType();
+      return Ty->isLValueReferenceType() &&
+             Ty.getNonReferenceType().isConstQualified();
+    }
+
+    bool needsReverseForw(const FunctionDecl* FDecl) {
+      QualType Ret = FDecl->getReturnType();
+      // reference_wrapper<const T> is not a returnsAdjoint (const T* field).
+      return returnsAdjoint(Ret) || isStdReferenceWrapper(Ret) ||
+             isConstRefReturningRefWrapperMember(FDecl);
+    }
+
     bool shouldUseRestoreTracker(const FunctionDecl* FD) {
       const auto* MD = dyn_cast<CXXMethodDecl>(FD);
       if (MD && MD->isInstance() && !MD->isConst())
@@ -1817,9 +1902,54 @@ namespace clad {
       return false;
     }
 
+    /// The object a local std::reference_wrapper was constructed from, or null
+    /// if it is a parameter or that cannot be told.
+    static const Expr* getLocalWrapperReferent(const Expr* wrapper) {
+      while (true) {
+        const auto* DRE = dyn_cast<DeclRefExpr>(wrapper->IgnoreParenImpCasts());
+        const auto* VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+        if (!VD || isa<ParmVarDecl>(VD) || !VD->hasLocalStorage() ||
+            !VD->getInit() || !isStdReferenceWrapper(VD->getType()))
+          return nullptr;
+        const auto* CE =
+            dyn_cast<CXXConstructExpr>(VD->getInit()->IgnoreImplicit());
+        if (!CE || CE->getNumArgs() == 0)
+          return nullptr;
+        const Expr* arg = CE->getArg(0);
+        if (!isStdReferenceWrapper(arg->getType()))
+          return arg;
+        wrapper = arg;
+      }
+    }
+
+    bool mayRebindReferenceWrapper(const Stmt* body) {
+      // Reading or copying a wrapper only needs it const.
+      class Finder : public RecursiveASTVisitor<Finder> {
+        llvm::SmallPtrSet<const Expr*, 8> m_ConstUses;
+
+      public:
+        bool found = false;
+        bool VisitImplicitCastExpr(ImplicitCastExpr* ICE) {
+          if (ICE->getType().isConstQualified())
+            m_ConstUses.insert(ICE->getSubExpr()->IgnoreParens());
+          return true;
+        }
+        bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+          if (isStdReferenceWrapper(DRE->getType()) &&
+              !DRE->getType().isConstQualified() && !m_ConstUses.contains(DRE))
+            found = true;
+          return !found;
+        }
+      } finder;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      finder.TraverseStmt(const_cast<Stmt*>(body));
+      return !body || finder.found;
+    }
+
     bool designatesLocallyOwnedStorage(const clang::Expr* E,
                                        bool asPointerValue,
-                                       bool followLocalReferences) {
+                                       bool followLocalReferences,
+                                       bool followLocalWrappers) {
       bool peeled = asPointerValue;
       if (asPointerValue) {
         // `&lvalue` passed as a pointer designates that lvalue directly.
@@ -1828,7 +1958,8 @@ namespace clad {
         if (UO && UO->getOpcode() == clang::UO_AddrOf)
           return designatesLocallyOwnedStorage(UO->getSubExpr(),
                                                /*asPointerValue=*/false,
-                                               followLocalReferences);
+                                               followLocalReferences,
+                                               followLocalWrappers);
       }
       while (true) {
         E = E->IgnoreParens();
@@ -1852,6 +1983,17 @@ namespace clad {
           peeled = true;
           E = OCE->getArg(0);
         } else if (const auto* MCE = dyn_cast<clang::CXXMemberCallExpr>(E)) {
+          // A std::reference_wrapper, like a reference member, may be bound
+          // anywhere. A local one that is never rebound designates what it was
+          // constructed from.
+          const Expr* obj = MCE->getImplicitObjectArgument();
+          if (isStdReferenceWrapper(obj->getType())) {
+            const Expr* referent =
+                followLocalWrappers ? getLocalWrapperReferent(obj) : nullptr;
+            return referent && designatesLocallyOwnedStorage(
+                                   referent, /*asPointerValue=*/false,
+                                   followLocalReferences, followLocalWrappers);
+          }
           peeled = true;
           E = MCE->getImplicitObjectArgument();
         } else if (const auto* ME = dyn_cast<clang::MemberExpr>(E)) {
@@ -1874,7 +2016,8 @@ namespace clad {
           VD->getInit())
         return designatesLocallyOwnedStorage(VD->getInit(),
                                              /*asPointerValue=*/peeled,
-                                             followLocalReferences);
+                                             followLocalReferences,
+                                             followLocalWrappers);
       if (!VD || !VD->hasLocalStorage() || VD->getType()->isReferenceType())
         return false;
       // The variable's own slot (no indirection peeled) always has automatic
@@ -2318,7 +2461,7 @@ namespace clad {
                         mode == DiffMode::pullback ||
                         mode == DiffMode::vector_forward_mode;
       if (mode == DiffMode::reverse_mode_forward_pass) {
-        if (returnsAdjoint(oRetTy) || isa<CXXConstructorDecl>(FD)) {
+        if (needsReverseForw(FD) || isa<CXXConstructorDecl>(FD)) {
           TemplateDecl* valAndAdjointTempDecl =
               utils::LookupTemplateDeclInCladNamespace(S, "ValueAndAdjoint");
           // The adjoint of an rvalue reference is one too, into the adjoint

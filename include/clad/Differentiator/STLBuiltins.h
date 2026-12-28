@@ -6,6 +6,7 @@
 #include <clad/Differentiator/BuiltinDerivatives.h>
 #include <clad/Differentiator/Differentiator.h>
 #include <clad/Differentiator/FunctionTraits.h>
+#include <cstddef>
 #include <functional>
 #include <initializer_list>
 #include <iosfwd>
@@ -15,6 +16,7 @@
 #include <optional>
 #endif
 #include <string>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -959,22 +961,554 @@ template <typename T, typename U>
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<::std::reference_wrapper<T>,
                                                  ::std::reference_wrapper<T>>
 constructor_reverse_forw(
-    clad::ConstructorReverseForwTag<::std::reference_wrapper<T>>, U&& p,
-    U&& d_p);
+    clad::ConstructorReverseForwTag<::std::reference_wrapper<T>>, U&& arg,
+    U&& d_arg);
 
 template <typename T, typename U>
 CLAD_NOOP_DERIVATIVE void
-constructor_pullback(U& /*p*/, ::std::reference_wrapper<T>* /*dthis*/,
-                     U* /*d_p*/);
+constructor_pullback(U& /*arg*/, ::std::reference_wrapper<T>* /*dthis*/,
+                     U* /*d_arg*/);
 
 template <typename T>
 CLAD_ELIDABLE_REVERSE_FORW clad::ValueAndAdjoint<T&, T&>
 conversion_operator_reverse_forw(clad::Tag<T&>,
-                                 const ::std::reference_wrapper<T>* x,
-                                 const ::std::reference_wrapper<T>* dx);
+                                 const ::std::reference_wrapper<T>* ref,
+                                 const ::std::reference_wrapper<T>* d_ref);
+
+// Not elidable: replaying the conversion on the adjoint gives const T&, which
+// cannot be written.
+template <typename T>
+inline clad::ValueAndAdjoint<const T&, T&> conversion_operator_reverse_forw(
+    clad::Tag<const T&>, const ::std::reference_wrapper<const T>* ref,
+    ::std::reference_wrapper<const T>* d_ref) noexcept {
+  return {ref->get(), const_cast<T&>(d_ref->get())};
+}
+
+// Avoid autodiff of libc++ `return *__f_` (const T*).
+template <typename T>
+CLAD_NOOP_DERIVATIVE void conversion_operator_pullback(
+    const ::std::reference_wrapper<const T>* /*ref*/, T /*d_y*/,
+    ::std::reference_wrapper<const T>* /*d_ref*/) noexcept;
+
+template <class T>
+inline clad::ValueAndPushforward<const T&, const T&>
+get_pushforward(const ::std::reference_wrapper<const T>* ref,
+                const ::std::reference_wrapper<const T>* d_ref) noexcept {
+  return {ref->get(), d_ref->get()};
+}
+
+template <class T>
+inline clad::ValueAndAdjoint<const T&, T&>
+get_reverse_forw(const ::std::reference_wrapper<const T>* ref,
+                 ::std::reference_wrapper<const T>* d_ref) noexcept {
+  // The adjoint is mutable storage even where the primal wrapper is const.
+  return {ref->get(), const_cast<T&>(d_ref->get())};
+}
+
+template <class T>
+CLAD_NOOP_DERIVATIVE void
+get_pullback(const ::std::reference_wrapper<const T>* /*ref*/, T /*d_y*/,
+             ::std::reference_wrapper<const T>* /*d_ref*/) noexcept;
+
+template <class T>
+inline clad::ValueAndPushforward<T&, T&>
+get_pushforward(const ::std::reference_wrapper<T>* ref,
+                const ::std::reference_wrapper<T>* d_ref) noexcept {
+  return {ref->get(), d_ref->get()};
+}
+
+template <class T>
+inline clad::ValueAndAdjoint<T&, T&>
+get_reverse_forw(const ::std::reference_wrapper<T>* ref,
+                 const ::std::reference_wrapper<T>* d_ref) noexcept {
+  return {ref->get(), d_ref->get()};
+}
+
+// T& return: no _d_y. Defined: the reverse_forw is not elidable, so clad still
+// calls it.
+template <class T>
+inline void get_pullback(const ::std::reference_wrapper<T>* /*ref*/,
+                         ::std::reference_wrapper<T>* /*d_ref*/) noexcept {}
+
+// std::thread custom derivatives
+namespace thread_detail {
+template <class V, class... Args> inline V build(Args&&... args) {
+  return {::std::thread(::std::forward<Args>(args)...), ::std::thread()};
+}
+} // namespace thread_detail
+
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>) noexcept {
+  return {::std::thread(), ::std::thread()};
+}
+
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (* /*f*/)(),
+                        void (*pf)()) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(pf);
+}
+
+// Moving a thread launches no worker.
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, ::std::thread t,
+                        ::std::thread d_t) noexcept {
+  return {::std::move(t), ::std::move(d_t)};
+}
+
+// Separate DF/DA*/Arg* so T& workers can take std::ref without deduction
+// conflict.
+
+template <class F, class DF>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, DF&& d_f) {
+  if constexpr (::std::is_class<::std::decay_t<F>>::value) {
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        [f = ::std::forward<F>(f), d_f = ::std::forward<DF>(d_f)]() mutable {
+          operator_call_pushforward(&f, &d_f);
+        });
+  } else {
+    (void)d_f;
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        ::std::forward<F>(f));
+  }
+}
+
+template <class A0, class Arg0, class DArg0>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (* /*f*/)(A0), Arg0&& a0,
+                        void (*pf)(A0, A0), DArg0&& d_a0) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      pf, ::std::forward<Arg0>(a0), ::std::forward<DArg0>(d_a0));
+}
+
+template <class F, class A0, class DF, class DA0>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0, DF&& d_f,
+                        DA0&& d_a0) {
+  if constexpr (::std::is_class<::std::decay_t<F>>::value) {
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        [f = ::std::forward<F>(f), d_f = ::std::forward<DF>(d_f),
+         a0 = ::std::forward<A0>(a0),
+         d_a0 = ::std::forward<DA0>(d_a0)]() mutable {
+          operator_call_pushforward(&f, a0, &d_f, d_a0);
+        });
+  } else {
+    (void)d_f;
+    (void)d_a0;
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        ::std::forward<F>(f), ::std::forward<A0>(a0));
+  }
+}
+
+template <class F, class A0, class DA0>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0,
+                        ::std::nullptr_t, DA0&& /*d_a0*/) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      ::std::forward<F>(f), ::std::forward<A0>(a0));
+}
+
+template <class A0, class Arg0, class DA0>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (*f)(A0), Arg0&& a0,
+                        ::std::nullptr_t, DA0&& /*d_a0*/) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      f, ::std::forward<Arg0>(a0));
+}
+
+template <class A0, class A1, class Arg0, class Arg1, class DArg0, class DArg1>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (* /*f*/)(A0, A1),
+                        Arg0&& a0, Arg1&& a1, void (*pf)(A0, A1, A0, A1),
+                        DArg0&& d_a0, DArg1&& d_a1) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      pf, ::std::forward<Arg0>(a0), ::std::forward<Arg1>(a1),
+      ::std::forward<DArg0>(d_a0), ::std::forward<DArg1>(d_a1));
+}
+
+template <class F, class A0, class A1, class DF, class DA0, class DA1>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                        DF&& d_f, DA0&& d_a0, DA1&& d_a1) {
+  if constexpr (::std::is_class<::std::decay_t<F>>::value) {
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        [f = ::std::forward<F>(f), d_f = ::std::forward<DF>(d_f),
+         a0 = ::std::forward<A0>(a0), a1 = ::std::forward<A1>(a1),
+         d_a0 = ::std::forward<DA0>(d_a0),
+         d_a1 = ::std::forward<DA1>(d_a1)]() mutable {
+          operator_call_pushforward(&f, a0, a1, &d_f, d_a0, d_a1);
+        });
+  } else {
+    (void)d_f;
+    (void)d_a0;
+    (void)d_a1;
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        ::std::forward<F>(f), ::std::forward<A0>(a0), ::std::forward<A1>(a1));
+  }
+}
+
+template <class F, class A0, class A1, class DA0, class DA1>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                        ::std::nullptr_t, DA0&& /*d_a0*/, DA1&& /*d_a1*/) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      ::std::forward<F>(f), ::std::forward<A0>(a0), ::std::forward<A1>(a1));
+}
+
+template <class A0, class A1, class Arg0, class Arg1, class DA0, class DA1>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (*f)(A0, A1), Arg0&& a0,
+                        Arg1&& a1, ::std::nullptr_t, DA0&& /*d_a0*/,
+                        DA1&& /*d_a1*/) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      f, ::std::forward<Arg0>(a0), ::std::forward<Arg1>(a1));
+}
+
+template <class A0, class A1, class A2, class Arg0, class Arg1, class Arg2,
+          class DArg0, class DArg1, class DArg2>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, void (* /*f*/)(A0, A1, A2),
+                        Arg0&& a0, Arg1&& a1, Arg2&& a2,
+                        void (*pf)(A0, A1, A2, A0, A1, A2), DArg0&& d_a0,
+                        DArg1&& d_a1, DArg2&& d_a2) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      pf, ::std::forward<Arg0>(a0), ::std::forward<Arg1>(a1),
+      ::std::forward<Arg2>(a2), ::std::forward<DArg0>(d_a0),
+      ::std::forward<DArg1>(d_a1), ::std::forward<DArg2>(d_a2));
+}
+
+template <class F, class A0, class A1, class A2, class DF, class DA0, class DA1,
+          class DA2>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                        A2&& a2, DF&& d_f, DA0&& d_a0, DA1&& d_a1, DA2&& d_a2) {
+  if constexpr (::std::is_class<::std::decay_t<F>>::value) {
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        [f = ::std::forward<F>(f), d_f = ::std::forward<DF>(d_f),
+         a0 = ::std::forward<A0>(a0), a1 = ::std::forward<A1>(a1),
+         a2 = ::std::forward<A2>(a2), d_a0 = ::std::forward<DA0>(d_a0),
+         d_a1 = ::std::forward<DA1>(d_a1),
+         d_a2 = ::std::forward<DA2>(d_a2)]() mutable {
+          operator_call_pushforward(&f, a0, a1, a2, &d_f, d_a0, d_a1, d_a2);
+        });
+  } else {
+    (void)d_f;
+    (void)d_a0;
+    (void)d_a1;
+    (void)d_a2;
+    return thread_detail::build<
+        clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+        ::std::forward<F>(f), ::std::forward<A0>(a0), ::std::forward<A1>(a1),
+        ::std::forward<A2>(a2));
+  }
+}
+
+template <class F, class A0, class A1, class A2, class DA0, class DA1,
+          class DA2>
+inline clad::ValueAndPushforward<::std::thread, ::std::thread>
+constructor_pushforward(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                        A2&& a2, ::std::nullptr_t, DA0&& /*d_a0*/,
+                        DA1&& /*d_a1*/, DA2&& /*d_a2*/) {
+  return thread_detail::build<
+      clad::ValueAndPushforward<::std::thread, ::std::thread>>(
+      ::std::forward<F>(f), ::std::forward<A0>(a0), ::std::forward<A1>(a1),
+      ::std::forward<A2>(a2));
+}
+
+inline void join_pushforward(::std::thread* t, ::std::thread* /*d_t*/) {
+  t->join();
+}
+
+inline void detach_pushforward(::std::thread* t, ::std::thread* /*d_t*/) {
+  t->detach();
+}
+
+inline clad::ValueAndPushforward<bool, bool>
+joinable_pushforward(const ::std::thread* t,
+                     const ::std::thread* /*d_t*/) noexcept {
+  return {t->joinable(), false};
+}
+
+// Reverse mode: primal on a real thread; pullback runs on the main thread after
+// join. Clad passes nullptr as the callable's adjoint, which reverse_forw does
+// not use; the nullptr_t overloads take it.
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(),
+                         void (* /*d_f*/)()) {
+  return {::std::thread(f), ::std::thread()};
+}
+
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(),
+                         ::std::nullptr_t) {
+  return {::std::thread(f), ::std::thread()};
+}
+
+template <class F, class DF>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, DF&& /*d_f*/) {
+  return {::std::thread(::std::forward<F>(f)), ::std::thread()};
+}
+
+template <class A0, class DA0>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0), A0 a0,
+                         void (* /*d_f*/)(A0), DA0&& /*d_a0*/) {
+  return {::std::thread(f, a0), ::std::thread()};
+}
+
+template <class F, class A0, class DF, class DA0>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, A0&& a0, DF&& /*d_f*/,
+                         DA0&& /*d_a0*/) {
+  return {::std::thread(::std::forward<F>(f), ::std::forward<A0>(a0)),
+          ::std::thread()};
+}
+
+template <class A0, class DA0>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0), A0&& a0,
+                         ::std::nullptr_t, DA0&& /*d_a0*/) {
+  return {::std::thread(f, ::std::forward<A0>(a0)), ::std::thread()};
+}
+
+template <class A0, class A1, class DA0, class DA1>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0, A1), A0 a0,
+                         A1 a1, void (* /*d_f*/)(A0, A1), DA0&& /*d_a0*/,
+                         DA1&& /*d_a1*/) {
+  return {::std::thread(f, a0, a1), ::std::thread()};
+}
+
+template <class F, class A0, class A1, class DF, class DA0, class DA1>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                         DF&& /*d_f*/, DA0&& /*d_a0*/, DA1&& /*d_a1*/) {
+  return {::std::thread(::std::forward<F>(f), ::std::forward<A0>(a0),
+                        ::std::forward<A1>(a1)),
+          ::std::thread()};
+}
+
+template <class A0, class A1, class DA0, class DA1>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0, A1), A0&& a0,
+                         A1&& a1, ::std::nullptr_t, DA0&& /*d_a0*/,
+                         DA1&& /*d_a1*/) {
+  return {::std::thread(f, ::std::forward<A0>(a0), ::std::forward<A1>(a1)),
+          ::std::thread()};
+}
+
+template <class F, class A0, class A1, class DA0, class DA1>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                         ::std::nullptr_t, DA0&& /*d_a0*/, DA1&& /*d_a1*/) {
+  return {::std::thread(::std::forward<F>(f), ::std::forward<A0>(a0),
+                        ::std::forward<A1>(a1)),
+          ::std::thread()};
+}
+
+template <class A0, class A1, class A2, class DA0, class DA1, class DA2>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0, A1, A2), A0 a0,
+                         A1 a1, A2 a2, void (* /*d_f*/)(A0, A1, A2),
+                         DA0&& /*d_a0*/, DA1&& /*d_a1*/, DA2&& /*d_a2*/) {
+  return {::std::thread(f, a0, a1, a2), ::std::thread()};
+}
+
+template <class F, class A0, class A1, class A2, class DF, class DA0, class DA1,
+          class DA2>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                         A2&& a2, DF&& /*d_f*/, DA0&& /*d_a0*/, DA1&& /*d_a1*/,
+                         DA2&& /*d_a2*/) {
+  return {::std::thread(::std::forward<F>(f), ::std::forward<A0>(a0),
+                        ::std::forward<A1>(a1), ::std::forward<A2>(a2)),
+          ::std::thread()};
+}
+
+template <class A0, class A1, class A2, class DA0, class DA1, class DA2>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, void (*f)(A0, A1, A2),
+                         A0&& a0, A1&& a1, A2&& a2, ::std::nullptr_t,
+                         DA0&& /*d_a0*/, DA1&& /*d_a1*/, DA2&& /*d_a2*/) {
+  return {::std::thread(f, ::std::forward<A0>(a0), ::std::forward<A1>(a1),
+                        ::std::forward<A2>(a2)),
+          ::std::thread()};
+}
+
+template <class F, class A0, class A1, class A2, class DA0, class DA1,
+          class DA2>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+constructor_reverse_forw(clad::Tag<::std::thread>, F&& f, A0&& a0, A1&& a1,
+                         A2&& a2, ::std::nullptr_t, DA0&& /*d_a0*/,
+                         DA1&& /*d_a1*/, DA2&& /*d_a2*/) {
+  return {::std::thread(::std::forward<F>(f), ::std::forward<A0>(a0),
+                        ::std::forward<A1>(a1), ::std::forward<A2>(a2)),
+          ::std::thread()};
+}
+
+inline void constructor_pullback(void (* /*f*/)(), ::std::thread* /*dthis*/,
+                                 void (** /*d_f*/)()) noexcept {}
+
+template <class F, class DF>
+inline void constructor_pullback(F&& /*f*/, ::std::thread* /*dthis*/,
+                                 DF* /*d_f*/) noexcept {}
+
+template <class A0, class DA0>
+inline void
+constructor_pullback(void (* /*f*/)(A0), A0 /*a0*/, ::std::thread* /*dthis*/,
+                     void (** /*d_f*/)(A0), DA0* /*d_a0*/) noexcept {}
+
+template <class F, class A0, class DF, class DA0>
+inline void constructor_pullback(F&& /*f*/, A0&& /*a0*/,
+                                 ::std::thread* /*dthis*/, DF* /*d_f*/,
+                                 DA0* /*d_a0*/) noexcept {}
+
+template <class A0, class A1, class DA0, class DA1>
+inline void constructor_pullback(void (* /*f*/)(A0, A1), A0 /*a0*/, A1 /*a1*/,
+                                 ::std::thread* /*dthis*/,
+                                 void (** /*d_f*/)(A0, A1), DA0* /*d_a0*/,
+                                 DA1* /*d_a1*/) noexcept {}
+
+template <class F, class A0, class A1, class DF, class DA0, class DA1>
+inline void constructor_pullback(F&& /*f*/, A0&& /*a0*/, A1&& /*a1*/,
+                                 ::std::thread* /*dthis*/, DF* /*d_f*/,
+                                 DA0* /*d_a0*/, DA1* /*d_a1*/) noexcept {}
+
+template <class A0, class A1, class A2, class DA0, class DA1, class DA2>
+inline void constructor_pullback(void (* /*f*/)(A0, A1, A2), A0 /*a0*/,
+                                 A1 /*a1*/, A2 /*a2*/, ::std::thread* /*dthis*/,
+                                 void (** /*d_f*/)(A0, A1, A2), DA0* /*d_a0*/,
+                                 DA1* /*d_a1*/, DA2* /*d_a2*/) noexcept {}
+
+template <class F, class A0, class A1, class A2, class DF, class DA0, class DA1,
+          class DA2>
+inline void constructor_pullback(F&& /*f*/, A0&& /*a0*/, A1&& /*a1*/,
+                                 A2&& /*a2*/, ::std::thread* /*dthis*/,
+                                 DF* /*d_f*/, DA0* /*d_a0*/, DA1* /*d_a1*/,
+                                 DA2* /*d_a2*/) noexcept {}
+
+namespace thread_detail {
+/// Hands an argument to std::thread so that the parameter P of the function
+/// it runs gets it as from a direct call: by std::ref for a reference
+/// parameter, which std::thread would otherwise copy.
+template <class P> struct pass {
+  template <class A> static A&& arg(A&& a) { return ::std::forward<A>(a); }
+};
+template <class P> struct pass<P&> {
+  template <class A> static ::std::reference_wrapper<A> arg(A& a) {
+    return ::std::ref(a);
+  }
+};
+} // namespace thread_detail
+
+// Run the reverse_forw of a worker on the thread, with the arguments a direct
+// call of it would take. Its restore_tracker records what the worker writes,
+// so the pullback can start from the state before it.
+template <class R, class... P, class... A>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+thread_worker_reverse_forw(R (*rf)(P...), A&&... a) {
+  return {
+      ::std::thread(rf, thread_detail::pass<P>::arg(::std::forward<A>(a))...),
+      ::std::thread()};
+}
+
+// As above, for a functor: the thread runs on its own copy, as std::thread
+// does. The call operator is const, so the copy is never written.
+template <class R, class F, class... P, class... A>
+inline clad::ValueAndAdjoint<::std::thread, ::std::thread>
+thread_functor_reverse_forw(R (*rf)(const F*, P...), F f, A&&... a) {
+  return {::std::thread([rf](F self, auto... b) { rf(&self, b...); },
+                        ::std::move(f),
+                        thread_detail::pass<P>::arg(::std::forward<A>(a))...),
+          ::std::thread()};
+}
+
+inline void join_reverse_forw(::std::thread* t, ::std::thread* /*d_t*/) {
+  t->join();
+}
+
+CLAD_NOOP_DERIVATIVE void join_pullback(::std::thread* /*t*/,
+                                        ::std::thread* /*d_t*/) noexcept;
+
+inline void detach_reverse_forw(::std::thread* t, ::std::thread* /*d_t*/) {
+  // Prefer join under AD: ReverseModeVisitor diagnoses detach. Kept for
+  // completeness if a custom path is selected manually.
+  t->detach();
+}
+
+CLAD_NOOP_DERIVATIVE void detach_pullback(::std::thread* /*t*/,
+                                          ::std::thread* /*d_t*/) noexcept;
+
+inline clad::ValueAndAdjoint<bool, bool>
+joinable_reverse_forw(const ::std::thread* t,
+                      const ::std::thread* /*d_t*/) noexcept {
+  return {t->joinable(), false};
+}
+
+CLAD_NOOP_DERIVATIVE void joinable_pullback(const ::std::thread* /*t*/,
+                                            bool /*_d_y*/,
+                                            ::std::thread* /*d_t*/) noexcept;
+
 } // namespace class_functions
 
 namespace std {
+
+// std::ref and std::cref
+
+template <class T>
+inline clad::ValueAndPushforward<::std::reference_wrapper<T>,
+                                 ::std::reference_wrapper<T>>
+ref_pushforward(T& val, T& d_val) noexcept {
+  return {::std::ref(val), ::std::ref(d_val)};
+}
+
+template <class T>
+inline clad::ValueAndPushforward<::std::reference_wrapper<const T>,
+                                 ::std::reference_wrapper<const T>>
+cref_pushforward(const T& val, const T& d_val) noexcept {
+  return {::std::cref(val), ::std::cref(d_val)};
+}
+
+template <class T>
+inline clad::ValueAndAdjoint<::std::reference_wrapper<T>,
+                             ::std::reference_wrapper<T>>
+ref_reverse_forw(T& val, T& d_val) noexcept {
+  return {::std::ref(val), ::std::ref(d_val)};
+}
+
+template <class T>
+inline clad::ValueAndAdjoint<::std::reference_wrapper<const T>,
+                             ::std::reference_wrapper<const T>>
+cref_reverse_forw(const T& val, const T& d_val) noexcept {
+  return {::std::cref(val), ::std::cref(d_val)};
+}
+
+// Wrappers only alias storage; adjoints accumulate through get() / conversion.
+template <class T>
+CLAD_NOOP_DERIVATIVE void ref_pullback(T& /*val*/,
+                                       ::std::reference_wrapper<T> /*d_y*/,
+                                       T* /*d_val*/) noexcept;
+
+template <class T>
+CLAD_NOOP_DERIVATIVE void
+cref_pullback(const T& /*val*/, ::std::reference_wrapper<const T> /*d_y*/,
+              T* /*d_val*/) noexcept;
 
 // tie and maketuple forward mode
 

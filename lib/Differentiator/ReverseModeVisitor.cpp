@@ -2416,7 +2416,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
   StmtDiff ReverseModeVisitor::DifferentiateCallArg(
       const Expr* arg, const ParmVarDecl* param,
       llvm::SmallVectorImpl<clang::Stmt*>& PreCallStmts, bool isNonDiff,
-      bool isCUDAKernel, llvm::SmallVectorImpl<clang::Stmt*>* PostCallStmts) {
+      bool isCUDAKernel, llvm::SmallVectorImpl<clang::Stmt*>* PostCallStmts,
+      bool calleeRestores) {
     // Constructors inside arguments do not directly initialize a variable,
     // even when the enclosing call does.
     llvm::SaveAndRestore<bool> saveTrackVarDecl(m_TrackVarDeclConstructor,
@@ -2601,6 +2602,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     if (isNonDiff)
       result.updateStmtDx(nullptr);
     QualType paramTy = param->getType();
+    // For pullback args, take '&' of the adjoint unless the parameter is
+    // already a pointer/array. Strip only rvalue references so Args&& in
+    // std::thread (e.g. double*&&) is treated as a pointer, while double*&
+    // still gets an extra '&' (double**).
+    QualType paramValueTy = paramTy;
+    if (paramTy->isRValueReferenceType())
+      paramValueTy = paramTy.getNonReferenceType();
     if (Expr* adjointArg = result.getExpr_dx()) {
       // An argument of an opaque (non-differentiable) type carries no adjoint,
       // so its adjoint expression has void type. Taking its address for the
@@ -2608,7 +2616,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // through.
       if (adjointArg->getType()->isVoidType())
         result.updateStmtDx(nullptr);
-      else if (!(isNonDiff || utils::isArrayOrPointerType(paramTy) ||
+      else if (!(isNonDiff || utils::isArrayOrPointerType(paramValueTy) ||
                  isCUDAKernel))
         result.updateStmtDx(
             BuildOp(UO_AddrOf, adjointArg, m_DiffReq->getLocation()));
@@ -2648,8 +2656,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
                      !paramTy.getNonReferenceType().isConstQualified();
     const CXXRecordDecl* argRD =
         arg->getType().getNonReferenceType()->getAsCXXRecordDecl();
-    if (passByRef && m_DiffReq.shouldBeRecorded(arg) &&
-        !utils::hasNoPrimalTapeAttribute(m_Sema, argRD)) {
+    // A function or a non-copyable object cannot be taped by value. A function
+    // cannot change. A non-copyable object is restored around the pullback by
+    // the callee's reverse_forw, which records what it writes in a
+    // restore_tracker; a callee that does not restore leaves nothing to put
+    // it back.
+    QualType storedTy = argDiff.getExpr()->getType().getNonReferenceType();
+    bool canTape = !storedTy->isFunctionType();
+    if (const CXXRecordDecl* storedRD = storedTy->getAsCXXRecordDecl())
+      canTape = utils::isCopyable(storedRD);
+    bool needsStore = passByRef && m_DiffReq.shouldBeRecorded(arg) &&
+                      !utils::hasNoPrimalTapeAttribute(m_Sema, argRD);
+    if (needsStore && !canTape && !calleeRestores &&
+        !storedTy->isFunctionType())
+      diag(DiagnosticsEngine::Error, arg->getBeginLoc(),
+           "cannot restore %0, which cannot be copied, around a custom "
+           "pullback without a custom reverse_forw; its gradient would be "
+           "wrong")
+          << storedTy;
+    if (needsStore && canTape) {
       // argDiff.getExpr() is also returned below as the call argument; clone
       // it for the store/restore so the node is not shared with the call.
       StmtDiff pushPop =
@@ -2816,6 +2841,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         baseOriginalE = OCE->getArg(0);
     }
 
+    // detach has no happens-before with the worker pullback (scheduled on the
+    // constructor's reverse sweep). Require join instead.
+    if (MD && MD->isInstance() && FDName == "detach" && baseOriginalE) {
+      QualType baseTy =
+          baseOriginalE->getType().getNonReferenceType().getUnqualifiedType();
+      if (const auto* BaseRD = baseTy->getAsCXXRecordDecl()) {
+        if (utils::isStdThreadLike(BaseRD)) {
+          diag(DiagnosticsEngine::Error, Loc,
+               "detach is not supported in reverse-mode AD of std::thread; "
+               "join the thread so the worker completes before the reverse "
+               "sweep");
+          return StmtDiff(Clone(CE));
+        }
+      }
+    }
+
     // Lookup a reverse_forw function and build if necessary.
     DiffRequest calleeFnForwPassReq;
     calleeFnForwPassReq.Function = FD;
@@ -2925,8 +2966,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     QualType returnType = FD->getReturnType();
     // FIXME: Decide this in the diff planner
     // A callee allocating into a record argument must shape its adjoint too.
-    bool needsForwPass = utils::returnsAdjoint(returnType) ||
-                         utils::allocatesIntoRecordParam(FD);
+    bool needsForwPass =
+        utils::needsReverseForw(FD) || utils::allocatesIntoRecordParam(FD);
     // Nothing reads the result of a call made for what it writes, such as a
     // memcpy, so nothing needs the adjoint a reverse_forw would return with
     // it either.
@@ -3092,6 +3133,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // stored copies do both: restore them before the pullback as usual, and
     // once more after it. The forward sweep then calls the primal.
     llvm::SmallVector<Stmt*, 4> PostCallStmts;
+    bool nonReplayingCall = m_DiffReq.NonReplayingCalls.count(CE) != 0;
     bool callerRestoresWrites = false;
     if (!nonDiff && usingRestoreTracker && !m_RestoreTracker &&
         m_DiffReq.Mode != DiffMode::reverse_mode_forward_pass &&
@@ -3111,7 +3153,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       StmtDiff argDiff =
           DifferentiateCallArg(arg, PVD, PreCallStmts, /*isNonDiff=*/nonDiff,
                                isa<CUDAKernelCallExpr>(CE),
-                               callerRestoresWrites ? &PostCallStmts : nullptr);
+                               callerRestoresWrites ? &PostCallStmts : nullptr,
+                               /*calleeRestores=*/!nonReplayingCall);
 
       Expr* finalArg = argDiff.getExpr();
       if (const auto* ICE = dyn_cast<ImplicitCastExpr>(arg)) {
@@ -3547,7 +3590,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // reverse_forw returns; where nothing reads that, its records are all it
     // gives.
     bool onlyForRecords = !utils::allocatesIntoRecordParam(FD) &&
-                          (!utils::returnsAdjoint(returnType) || resultUnused);
+                          (!utils::needsReverseForw(FD) || resultUnused);
     if ((usingRestoreTracker || (nonReplaying && !m_RestoreTracker)) &&
         !recordsAreDead && !restoresNothing &&
         (hasStoredParams || needsForwPass) && onlyForRecords &&
@@ -3715,9 +3758,23 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       InsertTemplateTagArgs(FD, forwCallArgs,
                             (bool)MD && MD->isInstance() &&
                                 !isLambdaCallOperator(MD));
-      if (const auto* CD = dyn_cast<CXXConversionDecl>(FD))
-        forwCallArgs.push_back(
-            utils::GetCladTagExpr(m_Sema, CD->getConversionType()));
+      if (const auto* CD = dyn_cast<CXXConversionDecl>(FD)) {
+        Expr* tag = utils::GetCladTagExpr(m_Sema, CD->getConversionType());
+        // A derived reverse_forw is a member called on the object, (Tag,
+        // d_obj); a custom one is free and takes (Tag, &obj, d_obj).
+        if (isa<CXXMethodDecl>(calleeFnForwPassFD)) {
+          forwCallArgs.push_back(tag);
+        } else {
+          Expr*& obj = forwCallArgs.front();
+          if (!utils::isArrayOrPointerType(obj->getType())) {
+            if (obj->isPRValue())
+              obj = StoreAndRef(obj, direction::forward, "_t",
+                                /*forceDeclCreation=*/true);
+            obj = BuildOp(UO_AddrOf, obj);
+          }
+          forwCallArgs.insert(forwCallArgs.begin(), tag);
+        }
+      }
       std::size_t FirstAdjointArg = forwCallArgs.size();
       forwCallArgs.insert(forwCallArgs.end(), revForwAdjointArgs.begin(),
                           revForwAdjointArgs.end());
@@ -7065,22 +7122,223 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     bool elideReverseForw =
         constrForw && utils::hasElidableReverseForwAttribute(constrForw);
 
+    const CXXRecordDecl* RD = CD->getParent();
+    const bool threadLike = utils::isStdThreadLike(RD);
+    const FunctionDecl* threadCallableFD = nullptr;
+    if (threadLike && CE->getNumArgs() >= 1) {
+      QualType arg0Ty =
+          CE->getArg(0)->getType().getNonReferenceType().getUnqualifiedType();
+      // Move/copy of an existing thread is not a worker launch.
+      if (!utils::isStdThreadLike(arg0Ty->getAsCXXRecordDecl())) {
+        threadCallableFD = utils::resolveThreadCallable(m_Sema, CE->getArg(0));
+        if (!threadCallableFD) {
+          // Unresolvable callable (overloads, std::function, ...); do not skip.
+          SourceLocation L = CE->getArg(0)->getBeginLoc();
+          diag(DiagnosticsEngine::Error, L,
+               "failed to resolve callable of type %0 passed to std::thread; "
+               "reverse-mode differentiation of this thread constructor is not "
+               "supported")
+              << CE->getArg(0)->getType();
+          return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+        }
+        if (isLambdaCallOperator(threadCallableFD)) {
+          // Differentiating a lambda passed to std::thread is not supported
+          // yet.
+          SourceLocation L = CE->getArg(0)->getBeginLoc();
+          diag(DiagnosticsEngine::Error, L,
+               "reverse-mode differentiation of std::thread with a lambda "
+               "callable is not supported yet");
+          return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+        }
+      }
+    }
+
     for (std::size_t i = 0, e = CE->getNumArgs(); i != e; ++i) {
       const Expr* arg = CE->getArg(i);
       const ParmVarDecl* PVD = CD->getParamDecl(i);
+      // Prefer the worker parameter type over std::thread's Args&& packing.
+      if (threadCallableFD && i >= 1 &&
+          i - 1 < threadCallableFD->getNumParams())
+        PVD = threadCallableFD->getParamDecl(i - 1);
+      // Free-function callables need no object adjoint; functors do (for
+      // operator_call_pullback's _d_this).
+      const bool argNonDiff =
+          nonDiff ||
+          (threadCallableFD && i == 0 && !isa<CXXMethodDecl>(threadCallableFD));
       StmtDiff argDiff = DifferentiateCallArg(arg, PVD, prePullbackCallStmts,
-                                              /*isNonDiff=*/nonDiff);
+                                              /*isNonDiff=*/argNonDiff);
       if (!argDiff.getExpr())
         continue;
       adjointArgs.push_back(argDiff.getExpr_dx());
       primalArgs.push_back(argDiff.getExpr());
+      // Clone: Visit(arg) may already parent the same node in the reverse
+      // block (e.g. ref_reverse_forw's adjoint used by ref_pullback).
       if (elideReverseForw && PVD->getType()->isIntegerType())
-        reverseForwAdjointArgs.push_back(argDiff.getExpr());
+        reverseForwAdjointArgs.push_back(CloneNode(argDiff.getExpr()));
       else
-        reverseForwAdjointArgs.push_back(argDiff.getRevSweepAsExpr());
+        reverseForwAdjointArgs.push_back(
+            CloneNode(argDiff.getRevSweepAsExpr()));
+    }
+    Expr* functorAdjoint = nullptr;
+    // Pass nullptr for the callable adjoint so nullptr_t reverse_forw
+    // overloads are selected.
+    if (threadCallableFD && !reverseForwAdjointArgs.empty()) {
+      functorAdjoint = reverseForwAdjointArgs[0];
+      reverseForwAdjointArgs[0] = m_Sema.ActOnCXXNullPtrLiteral(noLoc).get();
     }
 
-    const CXXRecordDecl* RD = CD->getParent();
+    auto unwrapRefWrapper = [&](Expr* E, QualType workerTy) -> Expr* {
+      if (utils::isStdReferenceWrapper(E->getType()) &&
+          !utils::isStdReferenceWrapper(workerTy)) {
+        Expr* getME =
+            utils::BuildMemberExpr(m_Sema, getCurrentScope(), E, "get");
+        return m_Sema.ActOnCallExpr(getCurrentScope(), getME, noLoc, {}, noLoc)
+            .get();
+      }
+      return E;
+    };
+
+    // As for a call, a worker none of whose arguments is varied is not
+    // differentiated.
+    bool workerActive =
+        threadCallableFD &&
+        (isa<CXXMethodDecl>(threadCallableFD) ||
+         llvm::any_of(llvm::drop_begin(CE->arguments()),
+                      [this](const Expr* A) { return m_DiffReq.isVaried(A); }));
+    // The worker runs its reverse_forw on the thread, with a restore_tracker
+    // of its own, and its pullback runs between two restore()s of it, as for a
+    // call. The caller cannot tape what the worker writes while it runs.
+    Expr* workerForwCall = nullptr;
+    Expr* workerTracker = nullptr;
+    Expr* workerTrackerPop = nullptr;
+    Expr* functorPop = nullptr;
+    // A reverse_forw records what it writes in its caller's tracker, which the
+    // thread would write while this thread does. The call counts as
+    // non-differentiable there, since nothing reads its adjoint.
+    if (workerActive && m_RestoreTracker) {
+      diag(DiagnosticsEngine::Error, CE->getArg(0)->getBeginLoc(),
+           "reverse-mode differentiation of std::thread is not supported in a "
+           "function whose writes clad records for its caller");
+      return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+    }
+    if (!nonDiff && workerActive) {
+      SourceLocation L = CE->getArg(0)->getBeginLoc();
+      const auto* workerMD = dyn_cast<CXXMethodDecl>(threadCallableFD);
+      bool isFunctor = workerMD && workerMD->isInstance();
+      DiffRequest workerForwReq;
+      workerForwReq.Function = threadCallableFD;
+      workerForwReq.Mode = DiffMode::reverse_mode_forward_pass;
+      workerForwReq.BaseFunctionName =
+          utils::ComputeEffectiveFnName(threadCallableFD);
+      FunctionDecl* workerForwFD = FindDerivedFunction(workerForwReq);
+      QualType trackerType = utils::GetRestoreTrackerType(m_Sema);
+      bool takesTracker =
+          workerForwFD && !workerForwFD->parameters().empty() &&
+          clad_compat::hasSameUnqualifiedType(
+              m_Context,
+              utils::GetValueType(workerForwFD->parameters().back()->getType()),
+              trackerType);
+      std::size_t numWorkerArgs = primalArgs.size() - 1;
+      if (isFunctor && !workerMD->isConst()) {
+        // The thread runs on its own copy of the functor, which is gone by
+        // the time a tracker could put back what it wrote into it.
+        diag(DiagnosticsEngine::Error, L,
+             "reverse-mode differentiation of std::thread requires the call "
+             "operator of %0 to be const")
+            << workerMD->getParent();
+        return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+      }
+      if (!takesTracker || workerForwFD->getNumParams() !=
+                               (2 * (numWorkerArgs + isFunctor)) + 1) {
+        diag(DiagnosticsEngine::Error, L,
+             "cannot record what the callable passed to std::thread writes; "
+             "its gradient would be wrong");
+        return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+      }
+      if (isInsideLoop()) {
+        // A tracker per iteration: the tape does not move its elements, so
+        // the thread can hold the one it is given.
+        Expr* freshTracker =
+            utils::BuildDefaultConstructExpr(m_Sema, trackerType);
+        auto CladTape =
+            MakeCladTapeFor(freshTracker, /*prefix=*/"_tracker", trackerType);
+        addToCurrentBlock(CladTape.Push, direction::forward);
+        workerTracker = CladTape.Last();
+        workerTrackerPop = CladTape.Pop;
+      } else {
+        VarDecl* trackerDecl = GlobalStoreImpl(
+            trackerType, /*prefix=*/"_tracker", getZeroInit(trackerType));
+        addToCurrentBlock(
+            BuildCallExprToMemFn(BuildDeclRef(trackerDecl), "clear", {}, L));
+        workerTracker = BuildDeclRef(trackerDecl);
+      }
+      // A temporary functor is kept where the reverse sweep can reach it: the
+      // pullback needs it as this, after the thread has destroyed its copy.
+      if (isFunctor && !primalArgs[0]->isLValue()) {
+        QualType functorTy = utils::getNonConstType(
+            primalArgs[0]->getType().getNonReferenceType(), m_Sema);
+        if (!utils::isCopyable(functorTy->getAsCXXRecordDecl())) {
+          diag(DiagnosticsEngine::Error, L,
+               "reverse-mode differentiation of std::thread requires a "
+               "temporary callable of type %0 to be copyable")
+              << functorTy;
+          return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+        }
+        if (isInsideLoop()) {
+          auto CladTape =
+              MakeCladTapeFor(primalArgs[0], /*prefix=*/"_t", functorTy);
+          addToCurrentBlock(CladTape.Push, direction::forward);
+          primalArgs[0] = CladTape.Last();
+          functorPop = CladTape.Pop;
+        } else {
+          primalArgs[0] = GlobalStoreAndRef(primalArgs[0], functorTy,
+                                            /*prefix=*/"_t",
+                                            /*force=*/true);
+        }
+      }
+      // The arguments a direct call of the reverse_forw takes; the helper
+      // hands them to the thread.
+      llvm::SmallVector<Expr*, 8> forwArgs{BuildDeclRef(workerForwFD)};
+      if (isFunctor)
+        forwArgs.push_back(CloneNode(primalArgs[0]));
+      for (std::size_t i = 1; i <= numWorkerArgs; ++i)
+        forwArgs.push_back(
+            unwrapRefWrapper(CloneNode(primalArgs[i]),
+                             threadCallableFD->getParamDecl(i - 1)->getType()));
+      if (isFunctor) {
+        QualType functorTy = utils::getNonConstType(
+            primalArgs[0]->getType().getNonReferenceType(), m_Sema);
+        Expr* dSelf = functorAdjoint;
+        if (!dSelf || !dSelf->isLValue() ||
+            !m_Context.hasSameUnqualifiedType(dSelf->getType(), functorTy)) {
+          VarDecl* dSelfDecl = GlobalStoreImpl(functorTy, /*prefix=*/"_d_w",
+                                               getZeroInit(functorTy));
+          dSelf = BuildDeclRef(dSelfDecl);
+        } else {
+          dSelf = CloneNode(dSelf);
+        }
+        forwArgs.push_back(BuildOp(UO_AddrOf, dSelf));
+      }
+      for (std::size_t i = 1; i <= numWorkerArgs; ++i) {
+        QualType paramTy =
+            workerForwFD->getParamDecl(forwArgs.size() - 1)->getType();
+        Expr* dArg =
+            unwrapRefWrapper(CloneNode(reverseForwAdjointArgs[i]),
+                             threadCallableFD->getParamDecl(i - 1)->getType());
+        forwArgs.push_back(castAwayAdjointConst(m_Sema, dArg, paramTy));
+      }
+      forwArgs.push_back(CloneNode(workerTracker));
+      workerForwCall = m_Builder.BuildCallToCustomDerivativeOrNumericalDiff(
+          isFunctor ? "thread_functor_reverse_forw"
+                    : "thread_worker_reverse_forw",
+          forwArgs, getCurrentScope(), CE);
+      if (!workerForwCall) {
+        diag(DiagnosticsEngine::Error, L,
+             "cannot run the reverse_forw of the callable passed to "
+             "std::thread on the thread");
+        return StmtDiff(Clone(CE), getZeroInit(CE->getType()));
+      }
+    }
 
     if (!nonDiff) {
       // Try to create a pullback constructor call
@@ -7139,6 +7397,128 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       }
       if (pullbackCall)
         curRevBlock.insert(it, pullbackCall);
+
+      // Insert the worker's pullback in this constructor's reverse sweep
+      // (after the forward-pass join).
+      if (workerForwCall) {
+        DiffRequest workerPullbackReq{};
+        workerPullbackReq.Function = threadCallableFD;
+        workerPullbackReq.Mode = DiffMode::pullback;
+        workerPullbackReq.BaseFunctionName =
+            utils::ComputeEffectiveFnName(threadCallableFD);
+        workerPullbackReq.inheritAnalysesFrom(m_DiffReq);
+        // CE args are [callable, arg0, ...]; worker params map to arg0+.
+        for (size_t i = 0, e = threadCallableFD->getNumParams(); i < e; ++i)
+          if (i + 1 < adjointArgs.size() && adjointArgs[i + 1])
+            workerPullbackReq.DVI.push_back(threadCallableFD->getParamDecl(i));
+
+        // The planner plans it as a call to the callable.
+        FunctionDecl* workerPullbackFD = FindDerivedFunction(workerPullbackReq);
+        if (!workerPullbackFD)
+          diag(DiagnosticsEngine::Error, CE->getArg(0)->getBeginLoc(),
+               "failed to differentiate the callable passed to std::thread");
+        if (workerPullbackFD) {
+          llvm::SmallVector<Expr*, 8> workerPullbackArgs;
+          const auto* threadCallableMD =
+              dyn_cast<CXXMethodDecl>(threadCallableFD);
+          const bool threadCallableIsMethod =
+              threadCallableMD && threadCallableMD->isInstance();
+          // BuildCallExprToFunction takes the object of an instance method as
+          // arg[0] and passes its address as self.
+          if (threadCallableIsMethod)
+            workerPullbackArgs.push_back(CloneNode(primalArgs[0]));
+
+          for (size_t i = 1, e = primalArgs.size(); i < e; ++i) {
+            Expr* primal = CloneNode(primalArgs[i]);
+            // thread(f, std::ref(x)) stores a reference_wrapper while f may
+            // take T&; unwrap so the worker pullback sees T / T*.
+            if (i - 1 < threadCallableFD->getNumParams()) {
+              QualType workerTy =
+                  threadCallableFD->getParamDecl(i - 1)->getType();
+              primal = unwrapRefWrapper(primal, workerTy);
+            }
+            workerPullbackArgs.push_back(primal);
+          }
+          // void / pointer / ref returns: no separate dfdx seed (same as
+          // VisitCallExpr).
+          QualType retTy = threadCallableFD->getReturnType();
+          if (!(utils::isNonConstReferenceType(retTy) ||
+                retTy->isPointerType() || retTy->isVoidType())) {
+            workerPullbackArgs.push_back(getZeroInit(retTy));
+          }
+          // operator_call_pullback(self, args..., dfdx?, _d_this, _d_args...)
+          Stmt* dThisDeclStmt = nullptr;
+          if (threadCallableIsMethod) {
+            Expr* dThis = nullptr;
+            if (adjointArgs[0]) {
+              dThis = CloneNode(adjointArgs[0]);
+            } else {
+              QualType dThisTy = utils::getNonConstType(
+                  primalArgs[0]->getType().getNonReferenceType(), m_Sema);
+              VarDecl* dThisDecl =
+                  BuildVarDecl(dThisTy, "_r", getZeroInit(dThisTy));
+              dThisDeclStmt = BuildDeclStmt(dThisDecl);
+              dThis = BuildOp(UO_AddrOf, BuildDeclRef(dThisDecl));
+            }
+            workerPullbackArgs.push_back(dThis);
+          }
+          for (size_t i = 1, e = adjointArgs.size(); i < e; ++i) {
+            if (!adjointArgs[i])
+              continue;
+            Expr* adjoint = CloneNode(adjointArgs[i]);
+            if (i - 1 < threadCallableFD->getNumParams()) {
+              QualType workerTy =
+                  threadCallableFD->getParamDecl(i - 1)->getType();
+              if (!utils::isStdReferenceWrapper(workerTy)) {
+                QualType adjTy = adjoint->getType();
+                if ((adjTy->isPointerType() &&
+                     utils::isStdReferenceWrapper(adjTy->getPointeeType())) ||
+                    utils::isStdReferenceWrapper(adjTy)) {
+                  Expr* getME = utils::BuildMemberExpr(
+                      m_Sema, getCurrentScope(), adjoint, "get");
+                  ExprResult getCall = m_Sema.ActOnCallExpr(
+                      getCurrentScope(), getME, noLoc, {}, noLoc);
+                  adjoint = BuildOp(UO_AddrOf, getCall.get());
+                }
+              }
+            }
+            // std::cref gives the adjoint of a const T& as a const T*.
+            if (workerPullbackArgs.size() < workerPullbackFD->getNumParams())
+              adjoint = castAwayAdjointConst(
+                  m_Sema, adjoint,
+                  workerPullbackFD->getParamDecl(workerPullbackArgs.size())
+                      ->getType());
+            workerPullbackArgs.push_back(adjoint);
+          }
+
+          Expr* workerPullbackCall =
+              BuildCallExprToFunction(workerPullbackFD, workerPullbackArgs);
+          if (workerPullbackCall) {
+            Stmts::iterator workerIt =
+                std::next(std::begin(curRevBlock),
+                          static_cast<Stmts::difference_type>(
+                              insertionPoint + prePullbackCallStmts.size()));
+            if (pullbackCall)
+              workerIt = std::next(workerIt);
+            auto restoreWorkerState = [&]() {
+              workerIt = std::next(curRevBlock.insert(
+                  workerIt, BuildCallExprToMemFn(CloneNode(workerTracker),
+                                                 "restore", {}, noLoc)));
+            };
+            restoreWorkerState();
+            if (dThisDeclStmt)
+              workerIt = std::next(curRevBlock.insert(workerIt, dThisDeclStmt));
+            workerIt =
+                std::next(curRevBlock.insert(workerIt, workerPullbackCall));
+            restoreWorkerState();
+            if (workerTrackerPop)
+              workerIt =
+                  std::next(curRevBlock.insert(workerIt, workerTrackerPop));
+            if (functorPop)
+              curRevBlock.insert(workerIt, functorPop);
+          }
+        }
+      }
     }
 
     // Create the constructor call in the forward-pass, or creates
@@ -7172,8 +7552,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
           reverseForwAdjointArgs.begin(),
           utils::GetCladTagExpr(m_Sema,
                                 clad_compat::getRecordType(m_Context, RD)));
-      Expr* customReverseForwFnCall =
-          BuildCallExprToFunction(constrForw, reverseForwAdjointArgs);
+      // Resolve thread reverse_forw against concrete args (e.g. std::ref),
+      // not only the constructor signature FindDerivedFunction saw.
+      Expr* customReverseForwFnCall = workerForwCall;
+      if (threadLike && !customReverseForwFnCall)
+        customReverseForwFnCall =
+            m_Builder.BuildCallToCustomDerivativeOrNumericalDiff(
+                "constructor_reverse_forw", reverseForwAdjointArgs,
+                getCurrentScope(), CE);
+      if (!customReverseForwFnCall)
+        customReverseForwFnCall =
+            BuildCallExprToFunction(constrForw, reverseForwAdjointArgs);
       if (RD->isAggregate()) {
         SourceLocation L = CE->getBeginLoc();
         diag(DiagnosticsEngine::Warning, L,

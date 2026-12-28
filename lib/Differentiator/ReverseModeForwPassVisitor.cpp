@@ -289,8 +289,10 @@ StmtDiff ReverseModeForwPassVisitor::StoreAndRestore(
   // Storage owned by this function's locals is gone by the time the caller
   // restores the tracker; recording it would replay bytes into freed memory.
   // A local reference bound to such storage is no different.
-  if (utils::designatesLocallyOwnedStorage(E, /*asPointerValue=*/false,
-                                           /*followLocalReferences=*/true))
+  if (utils::designatesLocallyOwnedStorage(
+          E, /*asPointerValue=*/false, /*followLocalReferences=*/true,
+          /*followLocalWrappers=*/
+          !utils::mayRebindReferenceWrapper(m_DiffReq->getBody())))
     return {};
   // Clone both the tracker base (reused across every store call) and the stored
   // expression E (the caller passes the same node it emits into the primal), so
@@ -367,7 +369,7 @@ ReverseModeForwPassVisitor::VisitReturnStmt(const clang::ReturnStmt* RS) {
   if (value)
     returnDiff = Visit(value);
   SourceLocation validLoc{RS->getBeginLoc()};
-  if (!utils::returnsAdjoint(m_DiffReq->getReturnType()))
+  if (!utils::needsReverseForw(m_DiffReq.Function))
     return m_Sema.BuildReturnStmt(validLoc, returnDiff.getExpr()).get();
   llvm::SmallVector<Expr*, 2> returnArgs = {returnDiff.getExpr(),
                                             returnDiff.getExpr_dx()};

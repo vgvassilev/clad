@@ -661,6 +661,19 @@ clang::Sema::SemaDiagnosticBuilder diag(
     splitMethodCall(const clang::CallExpr* CE,
                     llvm::ArrayRef<const clang::Expr*>& Args);
 
+    /// True if RD is ``std::thread`` (not ``std::jthread``).
+    bool isStdThreadLike(const clang::CXXRecordDecl* RD);
+
+    /// True if QT (ignoring refs/cv) is ``std::reference_wrapper``.
+    bool isStdReferenceWrapper(clang::QualType QT);
+
+    /// Resolves the callable expression passed as the first argument of a
+    /// ``std::thread`` constructor to a FunctionDecl (free function or the
+    /// unique ``operator()`` of a class/functor). Returns nullptr when the
+    /// callable cannot be resolved uniquely.
+    const clang::FunctionDecl* resolveThreadCallable(clang::Sema& SemaRef,
+                                                     const clang::Expr* E);
+
     bool exprDependsOnVarDecl(const clang::Expr* E, const clang::VarDecl* VD);
 
     bool isLinearConstructor(const clang::CXXConstructorDecl* CD,
@@ -698,6 +711,11 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// when no usable overload returns the primal type by value.
     clang::FunctionDecl* LookupCladZeroLike(clang::Sema& S, clang::Expr* value);
 
+    /// \returns true if differentiating a call to \p FDecl needs a
+    /// `reverse_forw` (``returnsAdjoint`` return, ``reference_wrapper``, or a
+    /// const-ref accessor that still needs a non-const adjoint channel).
+    bool needsReverseForw(const clang::FunctionDecl* FDecl);
+
     bool hasMemoryTypeParams(const clang::FunctionDecl* FD);
 
     /// Whether FD writes into a record argument that owns memory, whose adjoint
@@ -708,15 +726,25 @@ clang::Sema::SemaDiagnosticBuilder diag(
     /// Returns true when E designates storage with automatic storage
     /// duration in the current function, reached through subscripts,
     /// members, dereferences or accessor calls. Such storage dies with the
-    /// function, so a caller must not try to restore it.
+    /// function, so a caller must not try to restore it. What a reference
+    /// member or a std::reference_wrapper refers to is not judged owned,
+    /// unless followLocalWrappers applies.
     /// \param E the expression to judge.
     /// \param asPointerValue E is a pointer rvalue passed to a callee, so
     /// the pointee is judged rather than the pointer variable's own slot.
     /// \param followLocalReferences judge a local reference by what it is
     /// bound to: right for lifetime, not for aliasing.
+    /// \param followLocalWrappers judge what a local std::reference_wrapper
+    /// refers to by the object it was constructed from. Only valid when the
+    /// function never rebinds a wrapper; see mayRebindReferenceWrapper.
     bool designatesLocallyOwnedStorage(const clang::Expr* E,
                                        bool asPointerValue = false,
-                                       bool followLocalReferences = false);
+                                       bool followLocalReferences = false,
+                                       bool followLocalWrappers = false);
+
+    /// Whether \p body may rebind a std::reference_wrapper variable. True if
+    /// there is no body to check.
+    bool mayRebindReferenceWrapper(const clang::Stmt* body);
 
     bool IsDifferentiableType(clang::QualType T);
 
