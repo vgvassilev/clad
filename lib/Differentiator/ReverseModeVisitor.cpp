@@ -2862,8 +2862,25 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // Declared on first use and reused by both calls, so the reverse_forw's
     // out-argument is present even if the pullback later fails to resolve.
     Expr* pullbackStateRef = nullptr;
+    Expr* pullbackStatePop = nullptr;
     auto getPullbackStateRef = [&]() -> Expr* {
       if (!pullbackStateRef && !pullbackStateType.isNull()) {
+        bool hasReverseSweep =
+            m_DiffReq.Mode != DiffMode::reverse_mode_forward_pass;
+        if (hasReverseSweep && isInsideLoop()) {
+          Expr* fresh =
+              utils::BuildDefaultConstructExpr(m_Sema, pullbackStateType);
+          auto CladTape = MakeCladTapeFor(fresh, "_state", pullbackStateType);
+          addToCurrentBlock(CladTape.Push, direction::forward);
+          pullbackStatePop = CladTape.Pop;
+          pullbackStateRef = CladTape.Last();
+          return pullbackStateRef;
+        }
+        if (hasReverseSweep && !getCurrentScope()->isFunctionScope()) {
+          pullbackStateRef = BuildDeclRef(GlobalStoreImpl(
+              pullbackStateType, "_state", getZeroInit(pullbackStateType)));
+          return pullbackStateRef;
+        }
         VarDecl* stateDecl = BuildVarDecl(pullbackStateType, "_state",
                                           getZeroInit(pullbackStateType));
         addToCurrentBlock(BuildDeclStmt(stateDecl));
@@ -3697,6 +3714,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         m_DiffReq.Mode == DiffMode::reverse_mode_forward_pass && MD &&
         MD->isInstance() && !MD->isConst() &&
         utils::isMemoryType(MD->getThisType()->getPointeeType());
+    if (pullbackStatePop)
+      PostCallStmts.push_back(pullbackStatePop);
     if (!PostCallStmts.empty()) {
       Stmts& block = getCurrentBlock(direction::reverse);
       std::size_t postPullback =
