@@ -36,6 +36,22 @@ QualType getUnderlyingArrayType(QualType baseType, ASTContext& C) {
   return baseType;
 }
 
+/// Returns the name of the variable or data member an assignment to \p E
+/// writes, for example `a` for `a[i][j]`, `p` for `*p` and `v` for `s.v`.
+static std::string getAssignedName(const Expr* E) {
+  E = E->IgnoreParenImpCasts();
+  if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E))
+    return getAssignedName(ASE->getBase());
+  if (const auto* UO = dyn_cast<UnaryOperator>(E))
+    return getAssignedName(UO->getSubExpr());
+  if (const auto* ME = dyn_cast<MemberExpr>(E))
+    return ME->getMemberDecl()->getNameAsString();
+  if (const auto* DRE = dyn_cast<DeclRefExpr>(E))
+    return DRE->getDecl()->getNameAsString();
+  // Nothing has a name in, for example, `*(p + i)`.
+  return "assign_expr";
+}
+
 DeclRefExpr* ErrorEstimationHandler::BuildFinalErrorExpr() {
   return m_RMV->BuildDeclRef(m_Params->back());
 }
@@ -191,7 +207,12 @@ void ErrorEstimationHandler::EmitFinalErrorStmts(
             m_RMV->BuildOp(BO_AddAssign, BuildFinalErrorExpr(), errorExpr));
       } else {
         Expr* LdiffExpr = m_RMV->buildAdjoint(m_RMV->m_Variables[decl]);
-        Expr* size = getSizeExpr(decl);
+        // A parameter that is never subscripted, only used as *p, has no size
+        // variable, and it is too late to declare one: estimate only p[0].
+        Expr* size = m_ArrSizes.count(decl)
+                         ? getSizeExpr(decl)
+                         : m_RMV->getZeroInit(
+                               clad_compat::getSizeType(m_RMV->m_Context));
         VarDecl* idxExprDecl = nullptr;
         // Save our index expression so it can be used later.
         if (!m_IdxExpr) {
@@ -254,14 +275,18 @@ void ErrorEstimationHandler::EmitUnaryOpErrorStmts(StmtDiff var) {
 void ErrorEstimationHandler::EmitBinaryOpErrorStmts(Expr* LExpr,
                                                     Expr* oldValue) {
   // Assign the error.
-  auto decl = GetUnderlyingDeclRefOrNull(LExpr)->getDecl();
-  if (!ShouldEstimateErrorFor(cast<VarDecl>(decl)))
+  // There is no variable to ask for a target like a[i][j], *p or s.v.
+  DeclRefExpr* DRE = GetUnderlyingDeclRefOrNull(LExpr);
+  if (DRE && !ShouldEstimateErrorFor(cast<VarDecl>(DRE->getDecl())))
+    return;
+  // Only a floating-point value has a rounding error.
+  if (!LExpr->getType()->isFloatingType())
     return;
   if (m_ErrorFromFunctionCall)
     return;
   Expr* errorExpr =
       GetError(m_RMV->CloneNode(LExpr), m_RMV->CloneNode(oldValue),
-               decl->getNameAsString());
+               getAssignedName(LExpr));
   AddErrorStmtToBlock(errorExpr);
   // If there are assign statements to emit in reverse, do that.
   EmitErrorEstimationStmts(direction::reverse);
