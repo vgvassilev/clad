@@ -2025,10 +2025,10 @@ StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
       derivedOp = BuildOp(opKind, diff.getExpr_dx());
     return StmtDiff(op, derivedOp);
   } else if (opKind == UnaryOperatorKind::UO_Deref) {
-  QualType literalTy =
-      utils::GetValueType(UnOp->getSubExpr()->getType()->getPointeeType());
-  Expr* zero = getZeroInit(literalTy);
-  if (Expr* dx = diff.getExpr_dx()) {
+    QualType literalTy =
+        utils::GetValueType(UnOp->getSubExpr()->getType()->getPointeeType());
+    Expr* zero = getZeroInit(literalTy);
+    if (Expr* dx = diff.getExpr_dx()) {
       // The guard tests the tangent and reads through it. A tangent that steps
       // a pointer (`_d_q++`) would take that step once per occurrence, so give
       // the two occurrences a single evaluation to share.
