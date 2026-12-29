@@ -828,6 +828,59 @@ double addressOfMember(double a) {
 //CHECK-NEXT:     *_d_a += _d_s.x;
 //CHECK-NEXT: }
 
+// Three paths meet after the chain and only the middle one reads t. What it
+// recorded must outlive the visit of the last one, or t is not stored before it
+// is overwritten.
+double middleBranch(double x) {
+  double t = x, s = 0;
+  if (x < 0)
+    s = 1;
+  else if (x < 5)
+    s = t * t;
+  else
+    s = 2;
+  t = 7;
+  return s + t;
+}
+
+//CHECK: void middleBranch_grad(double x, double *_d_x) {
+//CHECK:     double _t0 = t;
+//CHECK-NEXT:     t = 7;
+//CHECK:     t = _t0;
+//CHECK: }
+
+// The same join after a switch, where the variable to restore is the counter.
+double middleCase(double x) {
+  double a[2] = {x, x * x}, s = 0;
+  for (int i = 0; i < 2; ++i) {
+    switch (i) {
+    case 0:
+      break;
+    case 1:
+      s = a[i];
+      break;
+    default:
+      break;
+    }
+  }
+  return s;
+}
+
+// And after a loop left from two places.
+double middleBreak(double x) {
+  double t = x, s = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (i == 1) {
+      s = t * t;
+      break;
+    }
+    if (x > 90)
+      break;
+  }
+  t = 7;
+  return s + t;
+}
+
 #define TEST(F, x) { \
   result[0] = 0; \
   auto F##grad = clad::gradient<clad::opts::enable_tbr>(F);\
@@ -885,4 +938,7 @@ int main() {
   TEST(logicalConditionWrite, 2); // CHECK-EXEC: {12.00}
   TEST(comparisonIndex, 2); // CHECK-EXEC: {4.00}
   TEST(addressOfMember, 2); // CHECK-EXEC: {4.00}
+  TEST(middleBranch, 3); // CHECK-EXEC: {6.00}
+  TEST(middleCase, 3); // CHECK-EXEC: {6.00}
+  TEST(middleBreak, 3); // CHECK-EXEC: {6.00}
 }
