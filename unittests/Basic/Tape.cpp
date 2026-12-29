@@ -98,6 +98,18 @@ TEST(Tape, TapeOutlivesThePool) {
   fill(t, /*n=*/23);
 }
 
+// The capacity of a tape without inline elements starts at zero, like that of
+// an OpenMP worker's zeroed tape. Its slabs must still have one owner only.
+TEST(Tape, NoInlineElements) {
+  for (int round = 0; round < 2; ++round) {
+    clad::tape<double, /*SBO_SIZE=*/0, /*SLAB_SIZE=*/4> t;
+    for (int i = 0; i < 9; ++i)
+      clad::push(t, static_cast<double>(i));
+    for (int i = 9; i-- > 0;)
+      EXPECT_EQ(clad::pop(t), i);
+  }
+}
+
 TEST(Tape, IteratorFollowsPushOrder) {
   SmallTape t = {};
   fill(t, 23);

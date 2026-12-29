@@ -1008,6 +1008,26 @@ int main() {
   fn2_grad.execute(x, 3, y, dx, &dn, dy);
   printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {0.00, 108.00, 256.00, 500.00}
 
+  // Every thread saves more values than fit in a tape without a slab.
+  const int many = 100000;
+  double* xs = new double[many + 1];
+  double* ys = new double[many + 1];
+  double* dxs = new double[many + 1]();
+  double* dys = new double[many + 1];
+  for (int i = 0; i <= many; ++i) {
+    xs[i] = i % 7;
+    dys[i] = 1;
+  }
+  fn2_grad.execute(xs, many, ys, dxs, &dn, dys);
+  int wrong = 0;
+  for (int i = 1; i <= many; ++i)
+    wrong += dxs[i] != 4 * xs[i] * xs[i] * xs[i];
+  printf("wrong: %d\n", wrong); // CHECK-EXEC-NEXT: wrong: 0
+  delete[] xs;
+  delete[] ys;
+  delete[] dxs;
+  delete[] dys;
+
   reset(dx); reset(dy, 1);
   auto fn3_grad = clad::gradient(fn3);
   fn3_grad.execute(x, 4, y, dx, &dn, dy);
