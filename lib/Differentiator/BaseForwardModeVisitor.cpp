@@ -2027,8 +2027,7 @@ StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
   } else if (opKind == UnaryOperatorKind::UO_Deref) {
     QualType literalTy =
         utils::GetValueType(UnOp->getSubExpr()->getType()->getPointeeType());
-    Expr* zero =
-        ConstantFolder::synthesizeLiteral(literalTy, m_Context, /*val=*/0);
+    Expr* zero = getZeroInit(literalTy);
     if (Expr* dx = diff.getExpr_dx()) {
       // The guard tests the tangent and reads through it. A tangent that steps
       // a pointer (`_d_q++`) would take that step once per occurrence, so give
