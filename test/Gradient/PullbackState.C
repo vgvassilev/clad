@@ -156,6 +156,45 @@ double scaled(double x) {
 //CHECK: void scaled_grad(double x, double *_d_x)
 //CHECK: clad::custom_derivatives::scale_by_pullback(&x, k, _d_x, &_r{{[0-9]+}}, _state0);
 
+void sq(double* p) { *p = *p * *p; }
+
+namespace clad::custom_derivatives {
+void sq_reverse_forw(double* p, double* d_p,
+                     clad::pullback_state<double>& state) {
+  state.data = *p;
+  *p = *p * *p;
+}
+void sq_pullback(double* p, double* d_p, clad::pullback_state<double> state) {
+  *p = state.data;
+  *d_p *= 2 * state.data;
+}
+} // namespace clad::custom_derivatives
+
+double f_loop(double x) {
+  double y = x;
+  for (int i = 0; i < 3; ++i)
+    sq(&y);
+  return y;
+}
+
+//CHECK: void f_loop_grad(double x, double *_d_x) {
+//CHECK:     clad::tape<clad::pullback_state<double> > _state0 = {};
+//CHECK:     clad::custom_derivatives::sq_reverse_forw(&y, &_d_y, clad::back(_state0));
+//CHECK:     clad::custom_derivatives::sq_pullback(&y, &_d_y, clad::back(_state0));
+//CHECK-NEXT:     clad::pop(_state0);
+
+double f_branch(double x) {
+  double y = x;
+  if (x > 0)
+    sq(&y);
+  return y;
+}
+
+//CHECK: void f_branch_grad(double x, double *_d_x) {
+//CHECK:     clad::pullback_state<double> _state0 = {0.};
+//CHECK:     if (
+//CHECK:     clad::custom_derivatives::sq_reverse_forw(&y, &_d_y, _state0);
+
 int main() {
   double dx = 0;
   INIT_GRADIENT(f);
@@ -177,4 +216,12 @@ int main() {
   dx = 0;
   clad::gradient<clad::opts::enable_va>(scaled).execute(2, &dx);
   printf("scaled: %.0f\n", dx); // CHECK-EXEC: scaled: 3
+
+  dx = 0;
+  INIT_GRADIENT(f_loop);
+  TEST_GRADIENT(f_loop, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: 1024.00
+
+  dx = 0;
+  INIT_GRADIENT(f_branch);
+  TEST_GRADIENT(f_branch, /*numOfDerivativeArgs=*/1, 3, &dx); // CHECK-EXEC: 6.00
 }
