@@ -4205,8 +4205,141 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return StmtDiff(op, ResultRef, valueForRevPass);
   }
 
+  /// How often \p E names \p D, a variable or a field.
+  static unsigned countUses(const Expr* E, const ValueDecl* D) {
+    struct Counter : public RecursiveASTVisitor<Counter> {
+      const ValueDecl* Decl;
+      unsigned Uses = 0;
+      Counter(const ValueDecl* D) : Decl(D) {}
+      bool VisitDeclRefExpr(DeclRefExpr* DRE) {
+        Uses += DRE->getDecl() == Decl;
+        return true;
+      }
+      bool VisitMemberExpr(MemberExpr* ME) {
+        Uses += ME->getMemberDecl() == Decl;
+        return true;
+      }
+    } Uses(D);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    Uses.TraverseStmt(const_cast<Expr*>(E));
+    return Uses.Uses;
+  }
+
+  /// Whether evaluating \p E changes a variable, as `a[i++]` does.
+  static bool hasStep(const Expr* E) {
+    struct StepFinder : public RecursiveASTVisitor<StepFinder> {
+      bool Found = false;
+      bool VisitUnaryOperator(UnaryOperator* UO) {
+        Found |= UO->isIncrementDecrementOp();
+        return !Found;
+      }
+      bool VisitBinaryOperator(BinaryOperator* BO) {
+        Found |= BO->isAssignmentOp();
+        return !Found;
+      }
+      static bool TraverseLambdaExpr(LambdaExpr* /*LE*/) { return true; }
+    } Finder;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    Finder.TraverseStmt(const_cast<Expr*>(E));
+    return Finder.Found;
+  }
+
+  /// Whether \p E is an element or a member reached through a step, such as
+  /// `a[i++]` or `*p++`.
+  static bool stepsToElement(const Expr* E) {
+    E = E->IgnoreParens();
+    const auto* UO = dyn_cast<UnaryOperator>(E);
+    return (isa<ArraySubscriptExpr, MemberExpr>(E) ||
+            (UO && UO->getOpcode() == UO_Deref)) &&
+           hasStep(E);
+  }
+
+  Expr* ReverseModeVisitor::nameBeforeSteps(
+      const Expr* E, llvm::SmallVectorImpl<const ValueDecl*>& Stepped) {
+    if (!E->HasSideEffects(m_Context))
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+      return const_cast<Expr*>(E);
+    if (const auto* PE = dyn_cast<ParenExpr>(E)) {
+      Expr* Sub = nameBeforeSteps(PE->getSubExpr(), Stepped);
+      return Sub ? BuildParens(Sub) : nullptr;
+    }
+    // Sema adds the conversions back where the result is used.
+    if (const auto* ICE = dyn_cast<ImplicitCastExpr>(E))
+      return nameBeforeSteps(ICE->getSubExpr(), Stepped);
+    if (const auto* CE = dyn_cast<ExplicitCastExpr>(E)) {
+      Expr* Sub = nameBeforeSteps(CE->getSubExpr(), Stepped);
+      return Sub ? m_Sema
+                       .BuildCStyleCastExpr(noLoc, CE->getTypeInfoAsWritten(),
+                                            noLoc, Sub)
+                       .get()
+                 : nullptr;
+    }
+    if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+      Expr* Base = nameBeforeSteps(ASE->getBase(), Stepped);
+      Expr* Idx = nameBeforeSteps(ASE->getIdx(), Stepped);
+      return Base && Idx ? BuildArraySubscript(Base, Idx) : nullptr;
+    }
+    if (const auto* ME = dyn_cast<MemberExpr>(E)) {
+      Expr* Base = nameBeforeSteps(ME->getBase(), Stepped);
+      if (!Base || !isa<FieldDecl>(ME->getMemberDecl()) ||
+          ME->getMemberDecl()->getName().empty())
+        return nullptr;
+      return utils::BuildMemberExpr(m_Sema, getCurrentScope(), Base,
+                                    ME->getMemberDecl()->getName());
+    }
+
+    // What steps a variable, and by how much.
+    auto addStep = [&](Expr* Var) {
+      const Expr* V = Var->IgnoreParens();
+      if (V->HasSideEffects(m_Context))
+        return false;
+      if (const auto* DRE = dyn_cast<DeclRefExpr>(V))
+        Stepped.push_back(DRE->getDecl());
+      else if (const auto* ME = dyn_cast<MemberExpr>(V))
+        Stepped.push_back(ME->getMemberDecl());
+      else
+        return false;
+      return true;
+    };
+    if (const auto* UO = dyn_cast<UnaryOperator>(E)) {
+      Expr* Sub = UO->getSubExpr();
+      if (UO->getOpcode() == UO_Deref) {
+        Sub = nameBeforeSteps(Sub, Stepped);
+        return Sub ? BuildOp(UO_Deref, Sub) : nullptr;
+      }
+      if (!UO->isIncrementDecrementOp() || !addStep(Sub))
+        return nullptr;
+      if (UO->isPostfix())
+        return Sub;
+      return BuildParens(BuildOp(
+          UO->isIncrementOp() ? BO_Add : BO_Sub, Sub,
+          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 1)));
+    }
+    if (const auto* BO = dyn_cast<BinaryOperator>(E)) {
+      Expr* LHS = BO->getLHS();
+      Expr* RHS = BO->getRHS();
+      BinaryOperatorKind Op = BO->getOpcode();
+      if (Op == BO_Assign || Op == BO_AddAssign || Op == BO_SubAssign) {
+        if (!addStep(LHS) || RHS->HasSideEffects(m_Context))
+          return nullptr;
+        if (Op == BO_Assign)
+          return RHS;
+        Op = Op == BO_AddAssign ? BO_Add : BO_Sub;
+      } else if (Op == BO_Add || Op == BO_Sub) {
+        LHS = nameBeforeSteps(LHS, Stepped);
+        RHS = nameBeforeSteps(RHS, Stepped);
+      } else
+        return nullptr;
+      return LHS && RHS ? BuildParens(BuildOp(Op, LHS, RHS)) : nullptr;
+    }
+    return nullptr;
+  }
+
   StmtDiff
   ReverseModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
+    // What the forward sweep does to the adjoints of the pointers the left
+    // side of an assignment steps.
+    Stmts LSteps;
     auto opCode = BinOp->getOpcode();
     StmtDiff Ldiff{};
     StmtDiff Rdiff{};
@@ -4352,19 +4485,67 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       assert(L->isModifiableLvalue(m_Context) == Expr::MLV_Valid &&
              "LHS of an assignment is not modifiable");
 
+      // `a[i++]` and `*p++` write the element from before the step. Undo the
+      // steps first in the reverse sweep: both sweeps then name the element by
+      // the values from before the statement, as `a[i]` and `*p`, and the right
+      // side, evaluated ahead of the steps, sees those values too.
+      Expr* element = nullptr;
+      auto warnUnsupported = [&] {
+        if (m_DiffReq.Mode != DiffMode::reverse_mode_forward_pass)
+          diag(DiagnosticsEngine::Warning, L->getBeginLoc(),
+               "the side effects of the left-hand side of this assignment are "
+               "not supported in reverse mode; the derivative may be "
+               "incorrect");
+      };
+      if (stepsToElement(L)) {
+        llvm::SmallVector<const ValueDecl*, 2> Stepped;
+        element = nameBeforeSteps(L, Stepped);
+        // A variable the left side also reads elsewhere, or that the right
+        // side changes, has no single value from before the statement.
+        if (llvm::any_of(Stepped, [&](const ValueDecl* D) {
+              return countUses(L, D) != 1 ||
+                     (R->HasSideEffects(m_Context) && countUses(R, D));
+            }))
+          element = nullptr;
+        if (!element)
+          warnUnsupported();
+      }
+
       // Visit LHS, but delay emission of its derivative statements, save them
       // in Lblock
-      beginBlock(direction::reverse);
-      Ldiff = Visit(L, dfdx());
+      Expr* LRev = nullptr;
+      if (element) {
+        beginBlock(direction::forward);
+        Ldiff = Visit(L);
+        LSteps = EndBlockWithoutCreatingCS(direction::forward);
+        beginBlock(direction::reverse);
+        StmtDiff elementDiff = Visit(element, dfdx());
+        LRev = elementDiff.getExpr();
+        Ldiff = {Ldiff.getExpr(), elementDiff.getExpr_dx(),
+                 elementDiff.getRevSweepAsExpr()};
+      } else {
+        beginBlock(direction::reverse);
+        Ldiff = Visit(L, dfdx());
+        // The adjoint of `v[i++]`, a call, would step the index again.
+        if (!stepsToElement(L) && Ldiff.getExpr_dx() &&
+            hasStep(Ldiff.getExpr_dx()))
+          warnUnsupported();
+      }
 
       // Re-evaluate the element access in the reverse pass, as for an array
       // subscript, instead of storing its address.
-      if (L->HasSideEffects(m_Context) &&
+      if (!element && L->HasSideEffects(m_Context) &&
           !(utils::isPureElementAccess(L, m_Context) &&
             utils::isPureElementAccess(Ldiff.getExpr(), m_Context))) {
         Expr* E = Ldiff.getExpr();
         llvm::SmallVector<Expr*, 4> returnExprs;
         utils::GetInnermostReturnExpr(E, returnExprs);
+        // An element inside E, as in `(a[i++] = x) *= y`, is named again in
+        // the reverse sweep, which would step the index once more.
+        if (llvm::any_of(returnExprs, [E](const Expr* Inner) {
+              return Inner != E && hasStep(Inner);
+            }))
+          warnUnsupported();
         if (returnExprs.size() == 1) {
           // Only an lvalue inside E, such as `t` in `(t = x) = y`, leaves
           // something to do first. When E is the lvalue itself, evaluating it
@@ -4409,8 +4590,22 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       }
 
       Stmts Lblock = EndBlockWithoutCreatingCS(direction::reverse);
+      // An external source adds to the front of the block: keep the steps the
+      // reverse sweep has undone out of it.
+      if (element)
+        beginBlock(direction::reverse);
+      auto closeElementBlock = [&] {
+        if (!element)
+          return;
+        Stmts Block = EndBlockWithoutCreatingCS(direction::reverse);
+        for (Stmt* S : Block)
+          addToCurrentBlock(S, direction::reverse);
+      };
 
       Expr* LCloned = Ldiff.getExpr();
+      // The left side where it is read rather than written.
+      if (!LRev)
+        LRev = LCloned;
       // For x, ResultRef is _d_x, for x[i] its _d_x[i], for reference exprs
       // like (x = y) it propagates recursively, so _d_x is also returned.
       ResultRef = Ldiff.getExpr_dx();
@@ -4491,11 +4686,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // Clone: LCloned is also consumed by the forward reconstruction, so
         // the store/restore must not share it.
         Expr* storeE =
-            (isInsideLoop() && callLValue) ? Clone(L) : CloneNode(LCloned);
+            (isInsideLoop() && callLValue) ? Clone(L) : CloneNode(LRev);
         StmtDiff pushPop = StoreAndRestore(storeE);
         addToCurrentBlock(pushPop.getStmt(), direction::forward);
         addToCurrentBlock(pushPop.getStmt_dx(), direction::reverse);
-        if (isInsideOMPBlock) {
+        // After the loop, a stepped element is one past the thread's last.
+        if (isInsideOMPBlock && !element) {
           // The push/pop already went into the loop body above; the OpenMP
           // residual sweep emits them once more after the loop, so it needs
           // its own nodes -- reusing these objects would place one statement
@@ -4509,8 +4705,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       // local nothing varies, differentiates nothing; the assignment is
       // rebuilt from its visited sides rather than cloned, since a reference
       // promoted to a pointer is read through `*` only once it is visited.
-      if (!ResultRef)
-        return BuildOp(opCode, LCloned, Visit(R).getExpr());
+      if (!ResultRef) {
+        for (Stmt* S : LSteps)
+          addToCurrentBlock(S, direction::forward);
+        Expr* RCloned = Visit(R).getExpr();
+        closeElementBlock();
+        return BuildOp(opCode, LCloned, RCloned);
+      }
       // We need to store values of derivative pointer variables in forward pass
       // and restore them in reverse pass (except across a realloc, see above).
       if (isPointerOp && !isReallocAssignment) {
@@ -4576,7 +4777,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         //   double r = _ref0 *= z;
         if (isInsideLoop())
           // Clone: LCloned is reused as the primal compound-assignment LHS.
-          addToCurrentBlock(CloneNode(LCloned), direction::forward);
+          addToCurrentBlock(CloneNode(LRev), direction::forward);
         // Add the statement `dl = 0;`
         Expr* zero = getZeroInit(ResultRef->getType());
         addToCurrentBlock(BuildOp(BO_Assign, CloneNode(ResultRef), zero),
@@ -4587,7 +4788,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // LCloned is reused below as the LHS of the primal compound assignment
         // (via Ldiff); clone it here so the reverse-derivative product does not
         // share the node with it.
-        Expr* dr = BuildOp(BO_Mul, CloneNode(LCloned), oldValue);
+        Expr* dr = BuildOp(BO_Mul, CloneNode(LRev), oldValue);
         Rdiff = Visit(R, dr);
         Stmts RBlock = EndBlockWithoutCreatingCS(direction::reverse);
         // Rdiff.getRevSweepAsExpr() aliases the forward expr returned below;
@@ -4622,16 +4823,16 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             direction::reverse);
         if (isInsideLoop())
           // Clone: LCloned is reused as the primal compound-assignment LHS.
-          addToCurrentBlock(CloneNode(LCloned), direction::forward);
+          addToCurrentBlock(CloneNode(LRev), direction::forward);
         // RStored may be the un-stored reverse-sweep expr itself (StoreAndRef
         // passes simple refs through), which is reused as the primal RHS via
         // RResult below; clone both factors so RxR shares nothing with it.
         Expr* RxR = BuildParens(
             BuildOp(BO_Mul, CloneNode(RStored), CloneNode(RStored)));
         // Clone LCloned (reused as the primal compound-assignment LHS below).
-        Expr* dr = BuildOp(
-            BO_Mul, CloneNode(oldValue),
-            BuildOp(UO_Minus, BuildOp(BO_Div, CloneNode(LCloned), RxR)));
+        Expr* dr =
+            BuildOp(BO_Mul, CloneNode(oldValue),
+                    BuildOp(UO_Minus, BuildOp(BO_Div, CloneNode(LRev), RxR)));
         dr = StoreAndRef(dr, direction::reverse);
         Rdiff = Visit(R, dr);
         RDelayed.Finalize(Rdiff.getExpr());
@@ -4651,16 +4852,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         // Without a value of its own the reverse sweep would fall back to the
         // forward expression and assign a second time. Read the left side
         // instead, which holds the result there.
-        valueForRevPass = CloneNode(LCloned);
+        valueForRevPass = CloneNode(LRev);
       } else
         llvm_unreachable("unknown assignment opCode");
       if (m_ExternalSource)
-        m_ExternalSource->ActBeforeFinalizingAssignOp(LCloned, ResultRef, R,
+        m_ExternalSource->ActBeforeFinalizingAssignOp(LRev, ResultRef, R,
                                                       opCode);
 
       // Output statements from Visit(L).
       for (Stmt* S : Lblock)
         addToCurrentBlock(S, direction::reverse);
+      closeElementBlock();
     } else if (opCode == BO_Comma) {
       auto* zero =
           ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
@@ -4755,6 +4957,8 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
             addToCurrentBlock(memsetCall, direction::forward);
       }
     }
+    for (Stmt* S : LSteps)
+      addToCurrentBlock(S, direction::forward);
     return StmtDiff(op, ResultRef, valueForRevPass);
   }
 

@@ -10,6 +10,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h" // IWYU pragma: keep -- function_ref on LLVM<14
+#include "llvm/ADT/SmallPtrSet.h"
 
 #include "AnalysisBase.h"
 #include "clad/Differentiator/CladUtils.h"
@@ -62,7 +63,15 @@ class TBRAnalyzer : public clang::RecursiveASTVisitor<TBRAnalyzer>,
   llvm::DenseMap<const clang::VarDecl*, const clang::Stmt*>
       m_CheckpointedLocals;
 
+  /// The pointers the left side of an assignment steps, as in `*p++ = x`. The
+  /// reverse sweep reads the element through them once it has stepped them
+  /// back, so each of their values is needed. Their VarData cannot say so: it
+  /// stands for what they point to.
+  llvm::SmallPtrSet<const clang::ValueDecl*, 4> m_SteppedPointers;
+
   //// Setters
+  /// Records the pointers \p L, the left side of an assignment, steps.
+  void markSteppedPointers(clang::Expr* L);
   /// Marks S if it is required to store.
   /// E could be DeclRefExpr, ArraySubscriptExpr, MemberExpr, or DeclStmt.
   void markLocation(const clang::Stmt* S);
