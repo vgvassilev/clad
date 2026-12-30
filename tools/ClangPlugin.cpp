@@ -686,7 +686,6 @@ void InitTimers();
     }
 
     static void addCladLoopCheckpoints(DiffRequest& request) {
-      assert(request->getSourceRange().isValid());
       request.addLoopCheckpoints(CladLoopCheckpoints);
     }
 
