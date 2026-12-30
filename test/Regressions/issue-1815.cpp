@@ -1,7 +1,9 @@
-// RUN: %cladclang -Xclang -plugin-arg-clad -Xclang -fdump-derived-fn -fsyntax-only -std=c++17 -I%S/../../include %s | FileCheck %s
+// RUN: %cladclang -std=c++17 -I%S/../../include %s -o %t | FileCheck %s
+// RUN: %t | %filecheck_exec %s
 
 #include "clad/Differentiator/Differentiator.h"
 #include <cstdarg>
+#include <cstdio>
 
 typedef enum { a } b;
 typedef enum { c, d } e;
@@ -23,7 +25,7 @@ char i, o, j;
 int k;
 
 void l(float val) {
-  va_list arg;
+  va_list arg{};
   h(a, d, &i, &o, k, 0, '\0', &j, arg);
 }
 
@@ -32,8 +34,12 @@ double n(double x) {
   return x * x; 
 }
 
-void check() {
+int main() {
   auto grad_n = clad::gradient(n);
+  double dx = 0;
+  grad_n.execute(3, &dx);
+  printf("%.2f\n", dx);
+  // CHECK-EXEC: 6.00
 }
 
 // CHECK: void n_grad(double x, double *_d_x)
