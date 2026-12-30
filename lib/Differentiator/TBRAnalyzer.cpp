@@ -281,8 +281,10 @@ void TBRAnalyzer::VisitCFGBlock(const CFGBlock& block) {
     // loop condition and the loop body has already been visited 2 times.  This
     // means we should not visit the loop body anymore.
     if (notLastPass) {
-      // Add the successor to the queue.
-      m_CFGQueue.insert(succ->getBlockID());
+      // Add the successor to the queue. Blocks are taken off it from the
+      // highest ID down, so a block stays there until every predecessor before
+      // it has been visited: only the first of them finds it missing.
+      bool isFirstPred = m_CFGQueue.insert(succ->getBlockID()).second;
 
       // This part is necessary for loops. For other cases, this is not supposed
       // to do anything.
@@ -291,10 +293,12 @@ void TBRAnalyzer::VisitCFGBlock(const CFGBlock& block) {
         // We have to set it's loop pass counter to 0 (it might be 3
         // from the previous outer loop pass).
         m_BlockPassCounter[succ->getBlockID()] = 0;
-        // Remove VarsData left after the previous pass. A do-while's back
-        // edge also goes to a lower ID but must keep the previous
-        // iteration's data, like the back edges of other loops.
-        if (!isa_and_nonnull<DoStmt>(block.getLoopTarget()))
+        // Remove VarsData left after the previous pass, before the first
+        // predecessor of this pass adds its own. Doing it for a later one
+        // would drop what the predecessors in between have merged. A
+        // do-while's back edge also goes to a lower ID but must keep the
+        // previous iteration's data, like the back edges of other loops.
+        if (isFirstPred && !isa_and_nonnull<DoStmt>(block.getLoopTarget()))
           varsData->clear();
       }
     }
