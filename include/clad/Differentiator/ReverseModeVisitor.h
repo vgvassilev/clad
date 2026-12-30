@@ -324,6 +324,16 @@ namespace clad {
     /// Otherwise, returns nullptr;
     clang::Expr* getStdInitListSizeExpr(const clang::Expr* E);
 
+    /// Names what \p E denotes by the values its variables have before \p E
+    /// steps them: `a[i]` for `a[i++]`, `*(p + 1)` for `*++p`. That is how the
+    /// forward sweep reads the element ahead of the statement, and the reverse
+    /// sweep once it has undone the steps.
+    /// \param[out] Stepped The variables and fields \p E steps.
+    /// \returns null if \p E has another side effect.
+    clang::Expr*
+    nameBeforeSteps(const clang::Expr* E,
+                    llvm::SmallVectorImpl<const clang::ValueDecl*>& Stepped);
+
     /// Stores the result of an expression in a temporary variable (of the same
     /// type as is the result of the expression) and returns a reference to it.
     /// If force decl creation is true, this will allways create a temporary

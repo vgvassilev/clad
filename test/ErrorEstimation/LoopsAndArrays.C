@@ -323,6 +323,45 @@ double func6(double x) {
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT: }
 
+// The error of the element written is taken with the index stepped back.
+float func7(float x, float y) {
+  float a[2] = {x, y};
+  int i = 0;
+  a[i++] *= x;
+  return a[0] + 2 * a[1];
+}
+
+//CHECK: void func7_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     double _ret_value0 = 0.;
+//CHECK-NEXT:     float _d_a[2] = {0};
+//CHECK-NEXT:     float a[2] = {x, y};
+//CHECK-NEXT:     int _d_i = 0;
+//CHECK-NEXT:     int i = 0;
+//CHECK-NEXT:     float _t0 = a[i];
+//CHECK-NEXT:     a[i++] *= x;
+//CHECK-NEXT:     _ret_value0 = a[0] + 2 * a[1];
+//CHECK-NEXT:     {
+//CHECK-NEXT:         _d_a[0] += 1;
+//CHECK-NEXT:         _d_a[1] += 2 * 1;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         i--;
+//CHECK-NEXT:         _final_error += std::abs(_d_a[i] * a[i] * {{.+}});
+//CHECK-NEXT:         a[i] = _t0;
+//CHECK-NEXT:         float _r_d0 = _d_a[i];
+//CHECK-NEXT:         _d_a[i] = 0.F;
+//CHECK-NEXT:         _d_a[i] += _r_d0 * x;
+//CHECK-NEXT:         *_d_x += a[i] * _r_d0;
+//CHECK-NEXT:     }
+//CHECK-NEXT:     {
+//CHECK-NEXT:         *_d_x += _d_a[0];
+//CHECK-NEXT:         *_d_y += _d_a[1];
+//CHECK-NEXT:     }
+//CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
+//CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
+//CHECK-NEXT:     _final_error += std::abs(1. * _ret_value0 * {{.+}});
+//CHECK-NEXT: }
+
 int main() {
   float p[] = {1, 2, 3, 4, 5}, dp[5] = {0};
   int dn = 0;
@@ -351,4 +390,8 @@ int main() {
   double dx_d = 0;
   INIT_ERROR_ESTIMATION(func6);
   TEST_ERROR_ESTIMATION(func6, /*PrecissionType*/float, -3, &dx_d); // CHECK-EXEC: {405.00}
+
+  dx = dy = 0;
+  INIT_ERROR_ESTIMATION(func7);
+  TEST_ERROR_ESTIMATION(func7, /*PrecissionType*/float, 3, 5, &dx, &dy); // CHECK-EXEC: {56.00}
 }

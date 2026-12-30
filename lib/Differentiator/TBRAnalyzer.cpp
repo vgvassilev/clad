@@ -320,6 +320,9 @@ bool TBRAnalyzer::TraverseDeclStmt(DeclStmt* DS) {
         if (findReq(*data))
           markLocation(DS);
       }
+      // The loop around the declaration has stepped the pointer before.
+      if (m_SteppedPointers.count(VD))
+        markLocation(DS);
       addVar(VD);
       if (clang::Expr* init = VD->getInit()) {
 
@@ -462,6 +465,31 @@ void TBRAnalyzer::markReads(const Stmt* S, const Stmt* Loop) {
   resetMode();
 }
 
+void TBRAnalyzer::markSteppedPointers(Expr* L) {
+  struct StepFinder : public RecursiveASTVisitor<StepFinder> {
+    TBRAnalyzer& Analyzer;
+    StepFinder(TBRAnalyzer& A) : Analyzer(A) {}
+    void mark(const Expr* Stepped) {
+      if (!Stepped->getType()->isPointerType())
+        return;
+      Analyzer.markLocation(Stepped);
+      if (const auto* DRE = dyn_cast<DeclRefExpr>(Stepped->IgnoreParens()))
+        Analyzer.m_SteppedPointers.insert(DRE->getDecl());
+    }
+    bool VisitUnaryOperator(UnaryOperator* UO) {
+      if (UO->isIncrementDecrementOp())
+        mark(UO->getSubExpr());
+      return true;
+    }
+    bool VisitBinaryOperator(BinaryOperator* BO) {
+      if (BO->isAssignmentOp())
+        mark(BO->getLHS());
+      return true;
+    }
+  } Finder(*this);
+  Finder.TraverseStmt(L);
+}
+
 bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
   const auto opCode = BinOp->getOpcode();
   Expr* L = BinOp->getLHS();
@@ -569,8 +597,10 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
       resetMode();
     }
     // If L should be recorded, mark its location.
-    if (findReq(L))
+    const auto* LRef = dyn_cast<DeclRefExpr>(L->IgnoreParens());
+    if (findReq(L) || (LRef && m_SteppedPointers.count(LRef->getDecl())))
       markLocation(L);
+    markSteppedPointers(L);
     // Set them to not required to store because the values were changed.
     // (if some value was not changed, this could only happen if it was
     // already not required to store).

@@ -989,6 +989,30 @@ double fn24(const double *x, int n) {
 // CHECK-NEXT:              }
 // CHECK-NEXT:  }
 
+// Each thread steps an index and a pointer of its own.
+double fn25(const double *x, int n) {
+  double y[4] = {2, 2, 2, 2};
+  #pragma omp parallel for
+  for (int i = 0; i < n; i++) {
+    int k = i;
+    y[k++] *= x[i];
+  }
+  return y[0] * y[1] + y[2] * y[3];
+}
+
+double fn26(const double *x, int n) {
+  double total = 0;
+  #pragma omp parallel for reduction(+:total)
+  for (int i = 0; i < n; i++) {
+    double a[2] = {x[i], x[i]};
+    double *p = a;
+    *p++ *= x[i];
+    *p++ = x[i];
+    total += a[0] * a[1];
+  }
+  return total;
+}
+
 template <size_t N>
 void reset(double (&arr)[N], double val = 0) {
   for (size_t i = 0; i < N; ++i)
@@ -1118,5 +1142,15 @@ int main() {
   auto fn24_grad = clad::gradient(fn24);
   fn24_grad.execute(x, 4, dx, &dn);
   printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {6.00, 12.00, 16.00, 8.00}
+
+  reset(dx);
+  auto fn25_grad = clad::gradient(fn25);
+  fn25_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {12.00, 8.00, 20.00, 16.00}
+
+  reset(dx);
+  auto fn26_grad = clad::gradient(fn26);
+  fn26_grad.execute(x, 4, dx, &dn);
+  printf("{%.2f, %.2f, %.2f, %.2f}\n", dx[0], dx[1], dx[2], dx[3]); // CHECK-EXEC: {12.00, 27.00, 48.00, 75.00}
   return 0;
 }

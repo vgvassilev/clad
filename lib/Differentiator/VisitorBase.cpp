@@ -906,7 +906,9 @@ namespace clad {
       LLoc = GenLoc();
     if (!RLoc.isValid())
       RLoc = GenLoc();
-    Expr* result = Base;
+    // A subscript binds as tightly as a member access: `(++p)[0]`.
+    Expr* result =
+        Base ? utils::ParenthesizePostfixBase(m_Sema, Base) : nullptr;
     // A missing index, or an ill-formed subscript (get() is null), leaves the
     // caller with null.
     for (Expr* I : Indices)
@@ -1029,7 +1031,7 @@ namespace clad {
       Loc = m_DiffReq->getLocation();
     CXXScopeSpec SS;
     bool isArrow = Base->getType()->isPointerType();
-    Base = utils::ParenthesizeMemberBase(m_Sema, Base);
+    Base = utils::ParenthesizePostfixBase(m_Sema, Base);
     auto ME = m_Sema
                   .ActOnMemberAccessExpr(getCurrentScope(), Base, Loc,
                                          isArrow ? tok::TokenKind::arrow
