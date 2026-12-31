@@ -6,6 +6,7 @@
 #define CLAD_DIFFERENTIATOR_KOKKOSBUILTINS_H
 
 #include "clad/Differentiator/Differentiator.h"
+#include "clad/Differentiator/STLBuiltins.h"
 #include <Kokkos_Core.hpp>
 #include <cstddef>
 #include <string>
@@ -134,6 +135,53 @@ CLAD_NOOP_DERIVATIVE void constructor_pullback(
     unsigned long* /*d_idx0*/, size_t* /*d_idx1*/, size_t* /*d_idx2*/,
     size_t* /*d_idx3*/, size_t* /*d_idx4*/, size_t* /*d_idx5*/,
     size_t* /*d_idx5*/, size_t* /*d_idx6*/);
+
+template <class DataType, class... ViewParams>
+clad::ValueAndAdjoint<::Kokkos::View<DataType, ViewParams...>,
+                      ::Kokkos::View<DataType, ViewParams...>>
+constructor_reverse_forw(clad::Tag<::Kokkos::View<DataType, ViewParams...>>,
+                         const ::std::string& name,
+                         const ::std::string& /*d_name*/) {
+  return {::Kokkos::View<DataType, ViewParams...>(name),
+          ::Kokkos::View<DataType, ViewParams...>("_diff_" + name)};
+}
+template <class DataType, class... ViewParams>
+CLAD_NOOP_DERIVATIVE void
+constructor_pullback(const ::std::string& /*name*/,
+                     ::Kokkos::View<DataType, ViewParams...>* /*d_this*/,
+                     ::std::string* /*d_name*/);
+
+template <class DataType, class... ViewParams, typename Idx0>
+clad::ValueAndAdjoint<::Kokkos::View<DataType, ViewParams...>,
+                      ::Kokkos::View<DataType, ViewParams...>>
+constructor_reverse_forw(clad::Tag<::Kokkos::View<DataType, ViewParams...>>,
+                         const ::std::string& name, const Idx0 idx0,
+                         const ::std::string& /*d_name*/,
+                         const Idx0 /*d_idx0*/) {
+  return {::Kokkos::View<DataType, ViewParams...>(name, idx0),
+          ::Kokkos::View<DataType, ViewParams...>("_diff_" + name, idx0)};
+}
+template <class DataType, class... ViewParams, typename Idx0>
+CLAD_NOOP_DERIVATIVE void
+constructor_pullback(const ::std::string& /*name*/, const Idx0 /*idx0*/,
+                     ::Kokkos::View<DataType, ViewParams...>* /*d_this*/,
+                     ::std::string* /*d_name*/, Idx0* /*d_idx0*/);
+
+template <class DataType, class... ViewParams, typename Idx0, typename Idx1>
+clad::ValueAndAdjoint<::Kokkos::View<DataType, ViewParams...>,
+                      ::Kokkos::View<DataType, ViewParams...>>
+constructor_reverse_forw(clad::Tag<::Kokkos::View<DataType, ViewParams...>>,
+                         const ::std::string& name, const Idx0 idx0,
+                         const Idx1 idx1, const ::std::string& /*d_name*/,
+                         const Idx0 /*d_idx0*/, const Idx1 /*d_idx1*/) {
+  return {::Kokkos::View<DataType, ViewParams...>(name, idx0, idx1),
+          ::Kokkos::View<DataType, ViewParams...>("_diff_" + name, idx0, idx1)};
+}
+template <class DataType, class... ViewParams, typename Idx0, typename Idx1>
+CLAD_NOOP_DERIVATIVE void constructor_pullback(
+    const ::std::string& /*name*/, const Idx0 /*idx0*/, const Idx1 /*idx1*/,
+    ::Kokkos::View<DataType, ViewParams...>* /*d_this*/,
+    ::std::string* /*d_name*/, Idx0* /*d_idx0*/, Idx1* /*d_idx1*/);
 /// View indexing
 template <typename View, typename Idx>
 inline clad::ValueAndPushforward<typename View::reference_type,
