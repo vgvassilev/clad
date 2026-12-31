@@ -210,6 +210,31 @@ function(disable_werror C_FLAGS_VAR CXX_FLAGS_VAR)
   endif()
 endfunction()
 
+#-------------------------------------------------------------------------------
+# macro clad_use_clang_for_tests()
+#   Builds what the calling directory defines with the clang clad runs in:
+#   the tests and benchmarks are compiled with clad as a plugin, which the
+#   compiler clad itself was built with may not load. A macro, so that the
+#   compilers and flags it sets belong to the calling directory and go back
+#   to what they were when that directory ends.
+#-------------------------------------------------------------------------------
+macro(clad_use_clang_for_tests)
+  if(NOT CLAD_BUILD_STATIC_ONLY)
+    # Swap both C and C++ -- clad_externalproject_add forwards both,
+    # so a CXX-only swap leaves gtest with a mixed toolchain.
+    set(CMAKE_CXX_COMPILER ${LLVM_TOOLS_BINARY_DIR}/clang)
+    set(CMAKE_C_COMPILER ${LLVM_TOOLS_BINARY_DIR}/clang)
+    # Drop GCC-only flags now that both C and CXX route through clang. The
+    # warning options LLVM picked for a GCC build are ones clang may not know,
+    # which -Werror would turn into errors.
+    foreach(_flags CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
+      string(REPLACE "-fno-lifetime-dse" "" ${_flags} "${${_flags}}")
+      string(REPLACE "-Wno-class-memaccess" "" ${_flags} "${${_flags}}")
+      string(APPEND ${_flags} " -Wno-unknown-warning-option")
+    endforeach()
+  endif()
+endmacro()
+
 include(ExternalProject)
 #-------------------------------------------------------------------------------
 # function clad_externalproject_add(NAME

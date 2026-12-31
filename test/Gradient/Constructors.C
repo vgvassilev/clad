@@ -68,6 +68,8 @@ double fn1(double x, double y) {
 // CHECK-NEXT:  }
 
 // CHECK:  void fn1_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_y0 = *_d_y;
+// CHECK-NEXT:     *_d_y = 0.;
 // CHECK-NEXT:      clad::ValueAndAdjoint<argByVal, argByVal> _t0 = constructor_reverse_forw(clad::Tag<argByVal>(), x, 0.);
 // CHECK-NEXT:      argByVal g(_t0.value);
 // CHECK-NEXT:      argByVal _d_g(_t0.adjoint);
@@ -85,6 +87,7 @@ double fn1(double x, double y) {
 // CHECK-NEXT:          constructor_pullback(x, &_d_g, &_r0);
 // CHECK-NEXT:          *_d_x += _r0;
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
 struct S1{
@@ -360,6 +363,8 @@ double fn5(double x, double y) {
 // CHECK-NEXT:  }
 
 // CHECK:  void fn5_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_y0 = *_d_y;
+// CHECK-NEXT:     *_d_y = 0.;
 // CHECK-NEXT:      clad::ValueAndAdjoint<argByValWrapper, argByValWrapper> _t0 = constructor_reverse_forw(clad::Tag<argByValWrapper>(), x, 0.);
 // CHECK-NEXT:      argByValWrapper g(_t0.value);
 // CHECK-NEXT:      argByValWrapper _d_g(_t0.adjoint);
@@ -377,6 +382,7 @@ double fn5(double x, double y) {
 // CHECK-NEXT:          constructor_pullback(x, &_d_g, &_r0);
 // CHECK-NEXT:          *_d_x += _r0;
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_y += _d_y0;
 // CHECK-NEXT:  }
 
 double fn6(double x, double y) {

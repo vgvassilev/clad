@@ -1,3 +1,5 @@
+clad_use_clang_for_tests()
+
 add_custom_target(CladUnitTests)
 set_target_properties(CladUnitTests PROPERTIES FOLDER "Clad tests")
 
