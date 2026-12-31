@@ -1165,10 +1165,14 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     return StmtDiff(Forward, Reverse);
   }
 
-  // Whether \p Cond is an &&, whose value VisitBinaryOperator stores.
-  static bool isLogicalAnd(const Expr* Cond) {
+  // Whether VisitBinaryOperator stored the value of \p Cond, given the \p Diff
+  // it returned: it does for every &&, and for an || that it did not keep.
+  static bool isStoredLogicalOp(const Expr* Cond, const Expr* Diff) {
     const auto* BO = dyn_cast<BinaryOperator>(Cond->IgnoreParenImpCasts());
-    return BO && BO->getOpcode() == BO_LAnd;
+    if (!BO || !BO->isLogicalOp())
+      return false;
+    return BO->getOpcode() == BO_LAnd ||
+           !isa<BinaryOperator>(Diff->IgnoreParenImpCasts());
   }
 
   StmtDiff ReverseModeVisitor::VisitIfStmt(const clang::IfStmt* If) {
@@ -1215,9 +1219,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
     // Condition has to be stored as a "global" variable, to take the correct
     // branch in the reverse pass.
-    // An && condition was stored where it was lowered.
+    // A lowered && or || condition was stored where it was lowered.
     Expr* condDiffStored =
-        isLogicalAnd(If->getCond())
+        isStoredLogicalOp(If->getCond(), condDiff.getExpr())
             ? condDiff.getExpr()
             : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
                                 /*force=*/false, m_DiffReq.hasEarlyReturns());
@@ -1313,7 +1317,7 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // check of an adjoint pointer, is re-evaluated instead of stored.
     Expr* condStored =
         m_DiffReq.readsOnlyUnwrittenParams(CO->getCond()) ||
-                isLogicalAnd(CO->getCond())
+                isStoredLogicalOp(CO->getCond(), condDiff.getExpr())
             ? condDiff.getExpr()
             : GlobalStoreAndRef(condDiff.getExpr(), m_Context.BoolTy, "_cond",
                                 /*force=*/false, m_DiffReq.hasEarlyReturns());
@@ -4681,6 +4685,58 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       return GlobalStoreAndRef(
           BuildOp(BO_LAnd, condDiffStored, CloneNode(condVarRef)),
           m_Context.BoolTy, "_cond", /*force=*/true);
+    } else if (opCode == BO_LOr) {
+      // R runs only if L is false, and so must what its visit emits, such as
+      // the reverse of a write or a nested &&. Without any, keep `L || R`.
+      beginBlock(direction::reverse);
+      Expr* LCloned = Visit(L).getExpr();
+      Stmts LReverse = EndBlockWithoutCreatingCS(direction::reverse);
+      beginBlock(direction::forward);
+      beginBlock(direction::reverse);
+      Expr* RCloned = nullptr;
+      {
+        ScopeRAII RScope(*this, Scope::DeclScope);
+        RCloned = Visit(R).getExpr();
+      }
+      Stmts RReverse = EndBlockWithoutCreatingCS(direction::reverse);
+      Stmts RForward = EndBlockWithoutCreatingCS(direction::forward);
+      if (RForward.empty() && RReverse.empty()) {
+        for (Stmt* S : LReverse)
+          addToCurrentBlock(S, direction::reverse);
+        return BuildOp(opCode, LCloned, RCloned);
+      }
+
+      // Store `!L`, not L: after an early return the store may not have run,
+      // and its zero has to mean that R did not run either.
+      beginBlock(direction::reverse);
+      Expr* runsR = GlobalStoreAndRef(BuildOp(UO_LNot, BuildParens(LCloned)),
+                                      m_Context.BoolTy, "_cond", /*force=*/true,
+                                      m_DiffReq.hasEarlyReturns());
+      Stmts runsRReverse = EndBlockWithoutCreatingCS(direction::reverse);
+      VarDecl* RValue = GlobalStoreImpl(m_Context.BoolTy, "_cond");
+      RForward.push_back(BuildOp(BO_Assign, BuildDeclRef(RValue), RCloned));
+      auto addGuarded = [&](Stmts& Block, direction d) {
+        if (Block.empty())
+          return;
+        Stmt* Then = utils::unwrapIfSingleStmt(MakeCompoundStmt(Block));
+        addToCurrentBlock(clad_compat::IfStmt_Create(
+                              m_Context, noLoc, /*IsConstexpr=*/false,
+                              /*Init=*/nullptr, /*Var=*/nullptr,
+                              CloneNode(runsR), noLoc, noLoc, Then, noLoc,
+                              /*Else=*/nullptr),
+                          d);
+      };
+      addGuarded(RForward, direction::forward);
+      // R ran last, so its reverse runs first.
+      addGuarded(RReverse, direction::reverse);
+      for (Stmt* S : runsRReverse)
+        addToCurrentBlock(S, direction::reverse);
+      for (Stmt* S : LReverse)
+        addToCurrentBlock(S, direction::reverse);
+      return GlobalStoreAndRef(BuildOp(BO_LOr,
+                                       BuildOp(UO_LNot, CloneNode(runsR)),
+                                       BuildDeclRef(RValue)),
+                               m_Context.BoolTy, "_cond", /*force=*/true);
     } else if (opCode == BO_Rem) {
       return BuildOp(opCode, Visit(L).getExpr(), Visit(R).getExpr());
     } else {
