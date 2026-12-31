@@ -124,6 +124,22 @@ double runtimeBound(double x, int n) {
 // CHECK-REPORT: LoopSlots.C:[[# @LINE - 11]]:23: note: the start or the bound is not a literal, so the count is not known until run time
 // CHECK-REPORT: LoopSlots.C:[[# @LINE - 12]]:3: note: to avoid this, make it a loop with a literal count (CLAD1005)
 
+// The condition runs once more than the body, so what it stores has no slot
+// of its own on the last run and keeps the tape. The body keeps its slots.
+double conditionStore(double x) {
+  double a[3] = {x, 2 * x, 3 * x};
+  double t = 1;
+  for (unsigned i = 0; i < sizeof(a) / sizeof(a[0]); i++)
+    t *= a[i];
+  return t;
+}
+
+// CHECK: void conditionStore_grad(double x, double *_d_x) {
+// CHECK: clad::tape<{{.*}}> _t1 = {};
+// CHECK: double _t2[3];
+// CHECK: for (i = 0; i < sizeof (a) / clad::push(_t1, sizeof (a[0])); i++) {
+// CHECK-NEXT: _t2[i] = t;
+
 int main() {
   double dx = 0;
   INIT_GRADIENT(offsetSlot);
@@ -151,4 +167,9 @@ int main() {
   dx = 0;
   INIT_GRADIENT(runtimeBound, "x");
   TEST_GRADIENT(runtimeBound, /*numOfDerivativeArgs=*/1, 2, 3, &dx); // CHECK-EXEC: {12.00}
+
+  // t = 6 x^3
+  dx = 0;
+  INIT_GRADIENT(conditionStore);
+  TEST_GRADIENT(conditionStore, /*numOfDerivativeArgs=*/1, 2, &dx); // CHECK-EXEC: {72.00}
 }
