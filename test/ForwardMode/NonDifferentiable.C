@@ -86,6 +86,37 @@ double fn_non_diff_new(double i, double j) {
   return i * j;
 }
 
+double fn_non_diff_assign(double i, double j) {
+  double r = 0, s = 0;
+  fn_non_diff(r = i * j, s = i + j);
+  return r + s;
+}
+
+double fn_non_diff_compound(double i, double j) {
+  double r = i;
+  fn_non_diff(r *= j, j);
+  return r;
+}
+
+double fn_non_diff_increment(double i, double j) {
+  double values[] = {i, i * j};
+  double* p = values;
+  fn_non_diff(*p++, j);
+  return *p;
+}
+
+double fn_non_diff_logical(double i, double j) {
+  double r = i;
+  fn_non_diff(j > 0 && (r = i * 3), j);
+  return r;
+}
+
+double fn_non_diff_conditional(double i, double j) {
+  double r = i;
+  fn_non_diff(j > 0 ? (r = i * i) : (r = i * 5), j);
+  return r;
+}
+
 #define INIT_EXPR(classname)                                                   \
   classname expr_1(2, 3);                                                      \
   classname expr_2(3, 5);
@@ -131,6 +162,18 @@ int main() {
   TEST_FUNC(fn_non_diff_call, 3, 5) // CHECK-EXEC: 5.00
 
   TEST_FUNC(fn_non_diff_new, 3, 5) // CHECK-EXEC: 5.00
+
+  TEST_FUNC(fn_non_diff_assign, 2, 3) // CHECK-EXEC: 4.00
+
+  TEST_FUNC(fn_non_diff_compound, 2, 3) // CHECK-EXEC: 3.00
+
+  TEST_FUNC(fn_non_diff_increment, 2, 3) // CHECK-EXEC: 3.00
+
+  TEST_FUNC(fn_non_diff_logical, 2, 1) // CHECK-EXEC: 3.00
+  printf("%.2f\n", d_fn_non_diff_logical.execute(2, -1)); // CHECK-EXEC: 1.00
+
+  TEST_FUNC(fn_non_diff_conditional, 2, 1) // CHECK-EXEC: 4.00
+  printf("%.2f\n", d_fn_non_diff_conditional.execute(2, -1)); // CHECK-EXEC: 5.00
 
   // CHECK: double mem_fn_1_darg0(double i, double j) {
   // CHECK-NEXT:     double _d_i = 1;
@@ -243,5 +286,58 @@ int main() {
   // CHECK-NEXT:     double _d_j = 0;
   // CHECK-NEXT:     release(new (std::nothrow) int(1));
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_assign_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_r = 0, _d_s = 0;
+  // CHECK-NEXT:     double r = 0, s = 0;
+  // CHECK-NEXT:     _d_r = _d_i * j + i * _d_j;
+  // CHECK-NEXT:     _d_s = _d_i + _d_j;
+  // CHECK-NEXT:     fn_non_diff(r = i * j, s = i + j);
+  // CHECK-NEXT:     return _d_r + _d_s;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_compound_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_r = _d_i;
+  // CHECK-NEXT:     double r = i;
+  // CHECK-NEXT:     _d_r = _d_r * j + r * _d_j;
+  // CHECK-NEXT:     fn_non_diff(r *= j, j);
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_increment_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_values[2] = {_d_i, _d_i * j + i * _d_j};
+  // CHECK-NEXT:     double values[2] = {i, i * j};
+  // CHECK-NEXT:     double *_d_p = _d_values;
+  // CHECK-NEXT:     double *p = values;
+  // CHECK-NEXT:     double *_t0 = _d_p++;
+  // CHECK-NEXT:     fn_non_diff(*p++, j);
+  // CHECK-NEXT:     return *_d_p;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_logical_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_r = _d_i;
+  // CHECK-NEXT:     double r = i;
+  // CHECK-NEXT:     fn_non_diff((j > 0) && ((_d_r = _d_i * 3) , (r = i * 3)), j);
+  // CHECK-NEXT:     return _d_r;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_conditional_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_r = _d_i;
+  // CHECK-NEXT:     double r = i;
+  // CHECK-NEXT:     bool _t0 = j > 0;
+  // CHECK-NEXT:     _t0 ? (_d_r = _d_i * i + i * _d_i) : (_d_r = _d_i * 5);
+  // CHECK-NEXT:     fn_non_diff(_t0 ? (r = i * i) : (r = i * 5), j);
+  // CHECK-NEXT:     return _d_r;
   // CHECK-NEXT: }
 }
