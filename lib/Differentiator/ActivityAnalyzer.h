@@ -50,6 +50,8 @@ class VariedAnalyzer : public clang::RecursiveASTVisitor<VariedAnalyzer>,
       m_ReachedThrough;
   void AnalyzeCFGBlock(const clang::CFGBlock& block);
   void TraverseAllStmtInsideBlock(const clang::CFGBlock& block);
+  /// Makes \p VD varied from here on in the function being analyzed.
+  void markVaried(const clang::VarDecl* VD);
 
 public:
   /// Constructor
@@ -84,6 +86,7 @@ public:
   bool TraverseCXXMemberCallExpr(clang::CXXMemberCallExpr* CE);
   bool TraverseCXXThisExpr(clang::CXXThisExpr* TE);
   bool TraverseCXXConstructExpr(clang::CXXConstructExpr* CE);
+  bool TraverseLambdaExpr(clang::LambdaExpr* LE);
 };
 } // namespace clad
 #endif // CLAD_DIFFERENTIATOR_ACTIVITYANALYZER_H

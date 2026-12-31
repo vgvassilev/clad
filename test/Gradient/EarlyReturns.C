@@ -160,6 +160,8 @@ double nested_early_return(double x, double y) {
 }
 
 // CHECK-LABEL: void nested_early_return_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     bool _cond0 = false;
 // CHECK-NEXT:     double _t0 = 0.;
 // CHECK-NEXT:     bool _cond1 = false;

@@ -160,9 +160,9 @@ int main() {
 
 // CHECK: inline void f1_pushforward_pullback(float x, float _d_x, clad::ValueAndPushforward<float, float> _d_y, float *_d_x0) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::sin_pushforward(x, _d_x);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::sin_pushforward(x, _d_x);
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t1 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t10 = clad::custom_derivatives::std::cos_pushforward(x, _d_x);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t1 = clad::custom_derivatives::std::cos_pushforward(x, _d_x);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t1.value += _d_y.value;
@@ -207,7 +207,7 @@ int main() {
 
 // CHECK: inline void f2_pushforward_pullback(float x, float _d_x, clad::ValueAndPushforward<float, float> _d_y, float *_d_x0) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::exp_pushforward(x, _d_x);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::exp_pushforward(x, _d_x);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t0.pushforward += _d_y.pushforward;
@@ -247,7 +247,7 @@ int main() {
 
 // CHECK: inline void f3_pushforward_pullback(float x, float _d_x, clad::ValueAndPushforward<float, float> _d_y, float *_d_x0) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::log_pushforward(x, _d_x);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::log_pushforward(x, _d_x);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t0.pushforward += _d_y.pushforward;
@@ -349,7 +349,7 @@ int main() {
 
 // CHECK: inline void f4_pushforward_pullback(float x, float _d_x, clad::ValueAndPushforward<float, float> _d_y, float *_d_x0) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::pow_pushforward(x, 4.F, _d_x, 0.F);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::pow_pushforward(x, 4.F, _d_x, 0.F);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t0.pushforward += _d_y.pushforward;
@@ -375,7 +375,7 @@ int main() {
 
 // CHECK: inline void f5_pushforward_pullback(float x, float _d_x, clad::ValueAndPushforward<float, float> _d_y, float *_d_x0) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::pow_pushforward(2.F, x, 0.F, _d_x);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::pow_pushforward(2.F, x, 0.F, _d_x);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t0.pushforward += _d_y.pushforward;
@@ -401,7 +401,7 @@ int main() {
 
 // CHECK: inline void f6_pushforward_pullback(float x, float y, float _d_x, float _d_y, clad::ValueAndPushforward<float, float> _d_y0, float *_d_x0, float *_d_y1) {
 // CHECK-NEXT:     ValueAndPushforward<float, float> _d_t0 = {0.F, 0.F};
-// CHECK-NEXT:     ValueAndPushforward<float, float> _t00 = clad::custom_derivatives::std::pow_pushforward(x, y, _d_x, _d_y);
+// CHECK-NEXT:     clad::ValueAndPushforward<float, float> _t0 = clad::custom_derivatives::std::pow_pushforward(x, y, _d_x, _d_y);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y0.value;
 // CHECK-NEXT:         _d_t0.pushforward += _d_y0.pushforward;
