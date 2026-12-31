@@ -1733,8 +1733,12 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     // but it is not generally true, e.g. for (...; (x = y); ...)...
     StmtDiff condDiff;
     StmtDiff condExprDiff;
-    if (FS->getCond())
+    if (FS->getCond()) {
+      // The condition runs once more than the body, which is what the slots
+      // are counted for: what it stores goes on a tape.
+      llvm::SaveAndRestore<VarDecl*> NoSlots(Loop.Index, nullptr);
       std::tie(condDiff, condExprDiff) = DifferentiateSingleExpr(FS->getCond());
+    }
 
     // Differentiate the increment expression of the for loop
     StmtDiff incDiff;
