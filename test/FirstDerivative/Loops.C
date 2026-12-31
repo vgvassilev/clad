@@ -720,6 +720,37 @@ double fn22_darg0(double x);
 // CHECK-NEXT: }
 
 
+// Every operand of a comma in the increment is part of the loop, whether or
+// not it has a derivative.
+double fn25(double x) {
+  double s = 0;
+  int j = 3;
+  for (int i = 0; i < j; i++, j--)
+    s += x * (10 * i + j);
+  return s;
+}
+
+// CHECK: double fn25_darg0(double x) {
+// CHECK: for (int i = 0; i < j; i++ , j--) {
+
+double fn26(double x) {
+  double s = 0, t = x;
+  for (int i = 0; i < 3; t *= x, i++)
+    s += t;
+  return s;
+}
+
+// CHECK: double fn26_darg0(double x) {
+// CHECK: for (int i = 0; i < 3; ((_d_t = _d_t * x + t * _d_x) , (t *= x)) , i++) {
+
+double fn27(double x) {
+  double s = 0;
+  int j = 0, k = 0;
+  for (int i = 0; i < 3; i++, j += 2, k--)
+    s += x * (10 * j + k);
+  return s;
+}
+
 #define TEST(fn)\
 auto d_##fn = clad::differentiate(fn, "i");\
 printf("%.2f\n", d_##fn.execute(3, 5));
@@ -807,4 +838,16 @@ int main() {
 
   auto d_fn24 = clad::differentiate(fn24, 0);
   printf("Result is = %.2f\n", d_fn24.execute(1.5)); // CHECK-EXEC: Result is = 9.00
+
+  // s = 3 * x + (10 + 2) * x
+  auto d_fn25 = clad::differentiate(fn25, 0);
+  printf("Result is = %.2f\n", d_fn25.execute(2)); // CHECK-EXEC: Result is = 15.00
+
+  // s = x + x^2 + x^3
+  auto d_fn26 = clad::differentiate(fn26, 0);
+  printf("Result is = %.2f\n", d_fn26.execute(2)); // CHECK-EXEC: Result is = 17.00
+
+  // s = (20 - 1 + 40 - 2) * x
+  auto d_fn27 = clad::differentiate(fn27, 0);
+  printf("Result is = %.2f\n", d_fn27.execute(2)); // CHECK-EXEC: Result is = 57.00
 }

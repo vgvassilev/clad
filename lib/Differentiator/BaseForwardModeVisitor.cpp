@@ -873,8 +873,18 @@ StmtDiff BaseForwardModeVisitor::VisitForStmt(const ForStmt* FS) {
   } else if (incDiff.getExpr_dx() && incDiff.getExpr()) {
     // If no declarations are required and only two Expressions are produced,
     // join them with comma expression.
-    if (!isUnusedResult(incDiff.getExpr_dx()))
-      incResult = BuildOp(BO_Comma, BuildParens(incDiff.getExpr_dx()),
+    // The derivative of `i++, j--` is `i++, 0`: nothing reads the zero, but
+    // the step in front of it is part of the loop.
+    Expr* inc_dx = incDiff.getExpr_dx();
+    while (isUnusedResult(inc_dx) && inc_dx->HasSideEffects(m_Context)) {
+      auto* Comma = dyn_cast<BinaryOperator>(inc_dx->IgnoreParens());
+      if (!Comma || Comma->getOpcode() != BO_Comma ||
+          Comma->getRHS()->HasSideEffects(m_Context))
+        break;
+      inc_dx = Comma->getLHS();
+    }
+    if (!isUnusedResult(inc_dx) || inc_dx->HasSideEffects(m_Context))
+      incResult = BuildOp(BO_Comma, BuildParens(inc_dx),
                           BuildParens(incDiff.getExpr()));
     else
       incResult = incDiff.getExpr();
