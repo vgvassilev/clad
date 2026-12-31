@@ -244,15 +244,11 @@ void InitTimers();
       // explanation. See DiagnoseConstantInitRequests.
       DiagnoseConstantInitRequests(m_CI.getSema(), CladEnabledRange, DGR);
 #if CLANG_VERSION_MAJOR > 16
-      // Traverse all constexpr FunctionDecls for the static graph only once to
-      // differentiate them immeditely.
       {
         TimedAnalysisRegion R("Rest of constexpr TU");
         for (Decl* D : DGR) {
-          if (!isa<FunctionDecl>(D))
-            continue;
-          auto* FD = cast<FunctionDecl>(D);
-          if (FD->isConstexpr() || !m_Multiplexer) {
+          const auto* FD = dyn_cast<FunctionDecl>(D);
+          if (!m_Multiplexer || (FD && FD->isConstexpr())) {
             getScheduler().Plan(DGR);
             break;
           }
