@@ -30,9 +30,9 @@ double sumOfScales(double x) { return scale(x, 2.) + scale(x, 3); }
 
 // CHECK: inline void sumOfScales_pushforward_pullback(double x, double _d_x, clad::ValueAndPushforward<double, double> _d_y, double *_d_x0) {
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
-// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t00 = scale_pushforward(x, 2., _d_x, 0.);
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = scale_pushforward(x, 2., _d_x, 0.);
 // CHECK-NEXT:     clad::ValueAndPushforward<double, double> _d_t1 = {0., 0.};
-// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t10 = scale_pushforward(x, 3, _d_x, 0);
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t1 = scale_pushforward(x, 3, _d_x, 0);
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0.value += _d_y.value;
 // CHECK-NEXT:         _d_t1.value += _d_y.value;

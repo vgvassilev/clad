@@ -85,7 +85,7 @@ struct SumOfCubesArr {
 // CHECK-NEXT:     double _d_d_y = 0.;
 // CHECK-NEXT:     const double _d_y0 = 0;
 // CHECK:          clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
-// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t00 = cube_pushforward(x, _d_x0);
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(x, _d_x0);
 // CHECK-NOT:      cube_pushforward(y
 
 // CHECK: void operator_call_darg1_grad(const double x, const double y, SumOfCubes *_d_this, double *_d_x, double *_d_y) const {
@@ -94,7 +94,7 @@ struct SumOfCubesArr {
 // CHECK-NEXT:     double _d_d_y = 0.;
 // CHECK-NEXT:     const double _d_y0 = 1;
 // CHECK:          clad::ValueAndPushforward<double, double> _d_t0 = {0., 0.};
-// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t00 = cube_pushforward(y, _d_y0);
+// CHECK-NEXT:     clad::ValueAndPushforward<double, double> _t0 = cube_pushforward(y, _d_y0);
 // CHECK-NOT:      cube_pushforward(x
 
 // The pullback of the free function's pushforward bounds the CHECK-NOT

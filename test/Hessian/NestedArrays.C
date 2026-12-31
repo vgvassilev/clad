@@ -49,10 +49,10 @@ double f2_outer(double x) {
 
 // CHECK: inline void f0_inner_pushforward_pullback(double *params, double *_d_params, clad::ValueAndPushforward<double, double> _d_y, double *_d_params0) {
 // CHECK-NEXT:     double _d_t0 = 0.;
-// CHECK-NEXT:     double _t00 = params[0] * params[1];
+// CHECK-NEXT:     double _t0 = params[0] * params[1];
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0 += _d_y.value * params[2];
-// CHECK-NEXT:         _d_params0[2] += _t00 * _d_y.value;
+// CHECK-NEXT:         _d_params0[2] += _t0 * _d_y.value;
 // CHECK-NEXT:         _d_params0[3] += _d_y.value * params[3];
 // CHECK-NEXT:         _d_params0[3] += params[3] * _d_y.value;
 // CHECK-NEXT:         _d_params0[4] += _d_y.value * params[0];
@@ -85,17 +85,17 @@ double f2_outer(double x) {
 
 // CHECK: inline void f2_inner_pushforward_pullback(double *p, double x, double *_d_p, double _d_x, clad::ValueAndPushforward<double, double> _d_y, double *_d_p0, double *_d_x0, double *_d_d_p, double *_d_d_x) {
 // CHECK-NEXT:     double _d_t0 = 0.;
-// CHECK-NEXT:     double _t00 = p[0] * x;
+// CHECK-NEXT:     double _t0 = p[0] * x;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_t0 += _d_y.value * x;
-// CHECK-NEXT:         *_d_x0 += _t00 * _d_y.value;
+// CHECK-NEXT:         *_d_x0 += _t0 * _d_y.value;
 // CHECK-NEXT:         _d_d_p[0] += _d_y.pushforward * x * x;
 // CHECK-NEXT:         *_d_x0 += _d_p[0] * _d_y.pushforward * x;
 // CHECK-NEXT:         _d_p0[0] += _d_y.pushforward * x * _d_x;
 // CHECK-NEXT:         *_d_d_x += p[0] * _d_y.pushforward * x;
 // CHECK-NEXT:         *_d_x0 += (_d_p[0] * x + p[0] * _d_x) * _d_y.pushforward;
 // CHECK-NEXT:         _d_t0 += _d_y.pushforward * _d_x;
-// CHECK-NEXT:         *_d_d_x += _t00 * _d_y.pushforward;
+// CHECK-NEXT:         *_d_d_x += _t0 * _d_y.pushforward;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     {
 // CHECK-NEXT:         _d_p0[0] += _d_t0 * x;
