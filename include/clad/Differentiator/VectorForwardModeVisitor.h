@@ -80,6 +80,7 @@ public:
 
   StmtDiff VisitFloatingLiteral(const clang::FloatingLiteral* FL) override;
   StmtDiff VisitIntegerLiteral(const clang::IntegerLiteral* IL) override;
+  StmtDiff VisitStmt(const clang::Stmt* S) override;
   StmtDiff
   VisitArraySubscriptExpr(const clang::ArraySubscriptExpr* ASE) override;
   StmtDiff VisitReturnStmt(const clang::ReturnStmt* RS) override;

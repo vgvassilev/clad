@@ -49,10 +49,59 @@ double fn_indirect_call(double x, double y) {
   return 1;
 }
 
+double fn_mul_assign(double x) {
+  double r = x;
+  r *= (x ?: 2.0); // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+  return r;
+}
+
+// CHECK: double fn_mul_assign_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_r = _d_x;
+// CHECK-NEXT:     double r = x;
+// CHECK-NEXT:     double _t0 = x ?: 2.;
+// CHECK-NEXT:     _d_r = _d_r * _t0;
+// CHECK-NEXT:     r *= _t0;
+// CHECK-NEXT:     return _d_r;
+// CHECK-NEXT: }
+
+double fn_div_assign(double x) {
+  double r = x;
+  r /= (x ?: 2.0); // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+  return r;
+}
+
+double fn_div(double x) {
+  return x / (x ?: 2.0); // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+}
+
+double fn_div_left(double x) {
+  return (x ?: 2.0) / x; // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+}
+
+// A pointer has no zero tangent to give: reading through it would be invalid.
+double fn_pointer(double x) {
+  double a[2] = {x, 2 * x};
+  double* p = a;
+  return *(p ?: a) * x; // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+}
+
+double fn_vector(double x) {
+  double r = 3;
+  r = (x ?: 2.0); // expected-warning {{statement kind 'BinaryConditionalOperator' is not supported}}
+  return r * x;
+}
+
 int main() {
     clad::gradient(fn_StmtExpr);
     clad::differentiate(fn_StmtExpr, "x");
     clad::differentiate(fn_StmtExpr_used, "x");
     clad::differentiate(fn_indirect_call_init, "x");
     clad::gradient<clad::opts::disable_tbr>(fn_indirect_call);
+    clad::differentiate(fn_mul_assign, "x");
+    clad::differentiate(fn_div_assign, "x");
+    clad::differentiate(fn_div, "x");
+    clad::differentiate(fn_div_left, "x");
+    clad::differentiate(fn_pointer, "x");
+    clad::differentiate<clad::opts::vector_mode>(fn_vector, "x");
 }

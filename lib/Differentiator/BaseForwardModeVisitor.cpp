@@ -491,7 +491,13 @@ void BaseForwardModeVisitor::GenerateSeeds(const clang::FunctionDecl* dFD) {
 StmtDiff BaseForwardModeVisitor::VisitStmt(const Stmt* S) {
   diagUnsupported(S);
   // Unknown stmt, just clone it.
-  return StmtDiff(Clone(S));
+  StmtDiff Result(Clone(S));
+  // A number is treated as a constant. A pointer keeps no tangent: a null one
+  // would be read through.
+  if (const auto* E = dyn_cast<Expr>(S))
+    if (E->getType()->isRealType())
+      Result.updateStmtDx(getZeroInit(E->getType()));
+  return Result;
 }
 
 StmtDiff BaseForwardModeVisitor::VisitAttributedStmt(const AttributedStmt* S) {
