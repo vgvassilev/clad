@@ -36,7 +36,7 @@ public:
                 const CheckpointPragmas& Pragmas)
       : m_Sema(S), m_Options(std::move(Opts)), m_Interval(Interval),
         m_Collector(m_Interval, Pragmas, m_Graph, m_Sema, m_Options,
-                    m_AllAnalysisDC) {}
+                    m_AllAnalysisDC, m_DFC) {}
 
   DynamicGraph<DiffRequest>& getGraph() { return m_Graph; }
   DerivedFnCollector& getDerivedFns() { return m_DFC; }

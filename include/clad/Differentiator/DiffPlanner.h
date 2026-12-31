@@ -849,6 +849,7 @@ public:
     clang::Sema& m_Sema;
 
     const Options& m_Options;
+    const DerivedFnCollector& m_DFC;
 
     /// The requests whose bodies the planner has walked. Two requests for the
     /// same function, such as two pullbacks that take different parameters,
@@ -914,7 +915,8 @@ public:
   public:
     DiffCollector(DiffInterval& Interval, const CheckpointPragmas& Pragmas,
                   clad::DynamicGraph<DiffRequest>& requestGraph, clang::Sema& S,
-                  Options& opts, OwnedAnalysisContexts& AllAnalysisDC);
+                  Options& opts, OwnedAnalysisContexts& AllAnalysisDC,
+                  const DerivedFnCollector& DFC);
     /// Run the static planning pass over a group of top-level declarations,
     /// populating the request graph. A no-op when the clad-enabled interval is
     /// empty. Re-entrant calls (e.g. module decls deserialized during a
@@ -985,6 +987,8 @@ public:
                                     bool* foundAnyDecl = nullptr);
 
   private:
+    clang::Expr* getOverloadExpr(clang::DeclContext* DC, DiffRequest& R,
+                                 bool* foundAnyDecl, bool quiet);
     bool isInInterval(clang::SourceLocation Loc) const;
   };
 }

@@ -794,8 +794,10 @@ void InitTimers();
               utils::isNoopDerivative(DerivativeDecl))
             return nullptr;
           if (DerivativeDecl)
-            getScheduler().getDerivedFns().Add(DerivedFnInfo(
-                request, DerivativeDecl, OverloadedDerivativeDecl));
+            getScheduler().getDerivedFns().Add(
+                DerivedFnInfo(request, DerivativeDecl,
+                              OverloadedDerivativeDecl),
+                !request.CustomDerivative);
         }
       }
 

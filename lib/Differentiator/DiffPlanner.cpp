@@ -340,10 +340,11 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
                                const CheckpointPragmas& Pragmas,
                                clad::DynamicGraph<DiffRequest>& requestGraph,
                                clang::Sema& S, Options& opts,
-                               OwnedAnalysisContexts& AllAnalysisDC)
+                               OwnedAnalysisContexts& AllAnalysisDC,
+                               const DerivedFnCollector& DFC)
       : m_Interval(Interval), m_CheckpointPragmas(Pragmas),
         m_DiffRequestGraph(requestGraph), m_AllAnalysisDC(AllAnalysisDC),
-        m_Sema(S), m_Options(opts) {}
+        m_Sema(S), m_Options(opts), m_DFC(DFC) {}
 
   void DiffCollector::Walk(DeclGroupRef DGR) {
     if (m_Interval.empty())
@@ -520,9 +521,6 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
     return result;
   }
 
-  static Expr* getOverloadExpr(Sema& S, DeclContext* DC, DiffRequest& R,
-                               bool* foundAnyDecl, bool quiet);
-
   /// Whether \p FD is declared in clad::custom_derivatives, as a derivative
   /// the user provides, which may be defined in another translation unit.
   static bool isCustomDerivativeDecl(const FunctionDecl* FD) {
@@ -561,7 +559,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
       auto* DC = const_cast<DeclContext*>(request.Function->getDeclContext());
       request.CustomDerivative =
-          getOverloadExpr(m_Sema, DC, request, /*foundAnyDecl=*/nullptr,
+          getOverloadExpr(DC, request, /*foundAnyDecl=*/nullptr,
                           /*quiet=*/true);
     }
     if (Def && Def->hasBody()) {
@@ -2253,9 +2251,9 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
                : OE && OE->getNumDecls() && llvm::all_of(OE->decls(), elidable);
   }
 
-  static Expr* getOverloadExpr(Sema& S, DeclContext* DC, DiffRequest& R,
-                               bool* foundAnyDecl = nullptr,
-                               bool quiet = false) {
+  Expr* DiffCollector::getOverloadExpr(DeclContext* DC, DiffRequest& R,
+                                       bool* foundAnyDecl, bool quiet) {
+    Sema& S = m_Sema;
     if (foundAnyDecl)
       *foundAnyDecl = false;
     // Error estimation only uses forward mode derivatives if they are
@@ -2266,7 +2264,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
             R.Function, dyn_cast_or_null<CallExpr>(R.CallContext))) {
       R.Mode = DiffMode::pushforward;
       R.EnableErrorEstimation = false;
-      if (Expr* overload = getOverloadExpr(S, DC, R, foundAnyDecl, quiet)) {
+      if (Expr* overload = getOverloadExpr(DC, R, foundAnyDecl, quiet)) {
         R.DVI.clear();
         return overload;
       }
@@ -2417,7 +2415,21 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
       }
     }
 
-    if (!enableDiagnostics)
+    // Only user declarations can cause a signature error after lookup fails.
+    if (R.Mode == DiffMode::pushforward) {
+      auto Filter = Found.makeFilter();
+      while (Filter.hasNext()) {
+        const auto* FD =
+            dyn_cast<FunctionDecl>(Filter.next()->getUnderlyingDecl());
+        if (FD && m_DFC.IsGeneratedDerivative(FD))
+          Filter.erase();
+      }
+      Filter.done();
+      if (foundAnyDecl)
+        *foundAnyDecl = !Found.empty();
+    }
+
+    if (!enableDiagnostics || Found.empty())
       return nullptr;
 
     // We did not match the found candidates. Warn and offer the user hints.
@@ -2556,7 +2568,7 @@ static QualType GetDerivedFunctionType(const CallExpr* CE) {
             m_Sema, DC, utils::GetCustomDerivativeLookupContext(fnDecl));
       if (!DC)
         return static_cast<Expr*>(nullptr);
-      return getOverloadExpr(m_Sema, DC, request, foundDecl, quiet);
+      return getOverloadExpr(DC, request, foundDecl, quiet);
     };
 
     // Look for the user overrides namespace nested inside custom_derivatives
