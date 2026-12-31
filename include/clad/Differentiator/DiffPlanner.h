@@ -198,6 +198,13 @@ private:
     bool HasAnalysisRun = false;
   } m_EarlyReturnInfo;
 
+  /// Cache for writesParam(): the parameters of the primal's definition that
+  /// its body may change. A property of the Function, computed once on demand.
+  mutable struct WrittenParamInfo {
+    llvm::SmallPtrSet<const clang::ParmVarDecl*, 4> Written;
+    bool HasAnalysisRun = false;
+  } m_WrittenParamInfo;
+
   /// Cache for hasBreakOrContinue(), per loop body: asked at every return
   /// inside the loop, so walked once.
   mutable llvm::DenseMap<const clang::Stmt*, bool> m_BreakOrContinueInfo;
@@ -270,6 +277,12 @@ public:
   /// lambdas belong to their own function and are skipped). A void function
   /// seeds no return value, so its returns skip the encoding.
   bool hasEarlyReturns() const;
+
+  /// Whether the primal body may change the value of its parameter \p PVD
+  /// with a built-in assignment or increment, by taking its address, or by
+  /// binding it to a non-const lvalue reference, a variable's or a callee's
+  /// parameter. A write inside a nested lambda counts.
+  bool writesParam(const clang::ParmVarDecl* PVD) const;
 
   /// The parameters the primal writes its result through, in parameter order:
   /// non-const lvalue references to a floating point type. Only a function

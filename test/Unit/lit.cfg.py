@@ -4,6 +4,18 @@ import platform
 
 import lit.formats
 
+# When check-clad-unit runs, lit starts in the source directory test/Unit
+# where there is no generated lit.site.cfg.py, so lit loads this file
+# directly without clad_obj_root set. Load the generated site config from
+# clad_unit_site_config instead. That file loads lit.cfg.py again with
+# clad_obj_root set, and we exit here to avoid running the config twice.
+if not hasattr(config, "clad_obj_root"):
+    unit_site_cfg = lit_config.params.get("clad_unit_site_config")
+    if not unit_site_cfg or not os.path.exists(unit_site_cfg):
+        lit_config.fatal("No site specific configuration available for Unit tests!")
+    lit_config.load_config(config, unit_site_cfg)
+    raise SystemExit
+
 config.name = "Clad Unit Tests"
 config.suffixes = []  # Seems not to matter for google tests?
 

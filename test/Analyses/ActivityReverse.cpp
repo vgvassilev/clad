@@ -225,6 +225,8 @@ double f7(double x){
 }
 
 // CHECK: void f7_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double &_d_a = *_d_x;
 // CHECK-NEXT:     double &a = x;
 // CHECK-NEXT:     double *_d_b = &_d_a;
@@ -232,6 +234,7 @@ double f7(double x){
 // CHECK-NEXT:     double arr[3] = {1, 2, 3};
 // CHECK-NEXT:     double c = arr[0] * *b + arr[1] * a + arr[2] * x;
 // CHECK-NEXT:     _d_a += 1;
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double f8_1(double v, double u){

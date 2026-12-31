@@ -15,6 +15,10 @@ float func(float x, float y) {
 }
 
 //CHECK: void func_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
+//CHECK-NEXT:     float _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.F;
 //CHECK-NEXT:     float _t0 = x;
 //CHECK-NEXT:     x = x + y;
 //CHECK-NEXT:     float _t1 = y;
@@ -46,6 +50,8 @@ float func(float x, float y) {
 //CHECK-NEXT:         *_d_x += _r_d0;
 //CHECK-NEXT:         *_d_y += _r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT: }
@@ -59,6 +65,8 @@ float func2(float x, float y) {
 }
 
 //CHECK: void func2_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
 //CHECK-NEXT:     float _t0 = x;
 //CHECK-NEXT:     x = x - y - y * y;
 //CHECK-NEXT:     float _d_z = 0.F;
@@ -80,6 +88,7 @@ float func2(float x, float y) {
 //CHECK-NEXT:         *_d_y += -_r_d0 * y;
 //CHECK-NEXT:         *_d_y += y * -_r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT: }
@@ -94,6 +103,10 @@ float func3(float x, float y) {
 }
 
 //CHECK: void func3_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
+//CHECK-NEXT:     float _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.F;
 //CHECK-NEXT:     float _t0 = x;
 //CHECK-NEXT:     x = x - y - y * y;
 //CHECK-NEXT:     float _d_z = 0.F;
@@ -125,6 +138,8 @@ float func3(float x, float y) {
 //CHECK-NEXT:         *_d_y += -_r_d0 * y;
 //CHECK-NEXT:         *_d_y += y * -_r_d0;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT: }
@@ -154,6 +169,8 @@ float func5(float x, float y) {
 }
 
 //CHECK: void func5_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.F;
 //CHECK-NEXT:     double _ret_value0 = 0.;
 //CHECK-NEXT:     float _t0 = y;
 //CHECK-NEXT:     y = std::sin(x);
@@ -170,6 +187,7 @@ float func5(float x, float y) {
 //CHECK-NEXT:         *_d_x += _r0;
 //CHECK-NEXT:         *_d_y = 0.F;
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(1. * _ret_value0 * {{.+}});
@@ -252,6 +270,8 @@ float func8(float x, float y) {
 }
 
 //CHECK: void func8_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
 //CHECK-NEXT:     float _d_z = 0.F;
 //CHECK-NEXT:     float z;
 //CHECK-NEXT:     float _t0 = z;
@@ -267,6 +287,7 @@ float func8(float x, float y) {
 //CHECK-NEXT:         _d_z = 0.F;
 //CHECK-NEXT:         _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT: }
@@ -278,6 +299,10 @@ float func9(float x, float y) {
 }
 
 //CHECK: void func9_grad(float x, float y, float *_d_x, float *_d_y, double &_final_error) {
+//CHECK-NEXT:     float _d_x0 = *_d_x;
+//CHECK-NEXT:     *_d_x = 0.F;
+//CHECK-NEXT:     float _d_y0 = *_d_y;
+//CHECK-NEXT:     *_d_y = 0.F;
 //CHECK-NEXT:     float _t0 = x;
 //CHECK-NEXT:     double _t1 = helper2(x);
 //CHECK-NEXT:     float _d_z = 0.F;
@@ -309,6 +334,8 @@ float func9(float x, float y) {
 //CHECK-NEXT:         helper2_pullback(x, _d_z, _d_x, _final_error);
 //CHECK-NEXT:         _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     }
+//CHECK-NEXT:     *_d_x += _d_x0;
+//CHECK-NEXT:     *_d_y += _d_y0;
 //CHECK-NEXT:     _final_error += std::abs(*_d_x * x * {{.+}});
 //CHECK-NEXT:     _final_error += std::abs(*_d_y * y * {{.+}});
 //CHECK-NEXT: }

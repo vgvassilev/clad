@@ -1341,6 +1341,7 @@ StmtDiff BaseForwardModeVisitor::VisitCallExpr(const CallExpr* CE) {
             auto* capVD = cast<VarDecl>(Capture.getCapturedVar());
             auto [val, adjoint] = getCaptureValueAndAdjoint(
                 calledLambda, capVD, Capture.getCaptureKind() == LCK_ByCopy);
+            assert(adjoint && "every variable has a tangent in forward mode");
             args.push_back(val);
             args.push_back(adjoint);
           }
@@ -2341,7 +2342,7 @@ BaseForwardModeVisitor::DifferentiateVarDecl(const clang::VarDecl* VD,
 
   // Here we are assuming that derived type and the original type are same.
   // This may not necessarily be true in the future.
-  VarDecl* VDClone = BuildVarDecl(VD->getType(), CloneName(VD),
+  VarDecl* VDClone = BuildVarDecl(VD->getType(), CreateCloneIdentifier(VD),
                                   initDiff.getExpr(), VD->isDirectInit());
   // FIXME: Create unique identifier for derivative.
   Expr* initDx = initDiff.getExpr_dx();

@@ -70,6 +70,18 @@ namespace clad {
     return S;
   }
 
+  void SplitCommaStmt(const Stmt* S,
+                      llvm::SmallVectorImpl<const Stmt*>& Parts) {
+    const auto* E = dyn_cast<Expr>(SkipLikelihoodHints(S));
+    const auto* BO = E ? dyn_cast<BinaryOperator>(E->IgnoreParens()) : nullptr;
+    if (!BO || BO->getOpcode() != BO_Comma) {
+      Parts.push_back(S);
+      return;
+    }
+    SplitCommaStmt(BO->getLHS(), Parts);
+    SplitCommaStmt(BO->getRHS(), Parts);
+  }
+
     static SourceLocation noLoc{};
 
     std::string ComputeEffectiveFnName(const FunctionDecl* FD) {
