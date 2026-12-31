@@ -1,3 +1,8 @@
+clad_use_clang_for_tests()
+# FIXME: Remove when vgvassilev/clad#2641 is resolved: the derivatives the
+# benchmarks generate declare adjoints nothing reads.
+disable_werror(CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
+
 set(CTEST_BUILD_NAME ${ROOT_ARCHITECTURE}-${CMAKE_BUILD_TYPE})
 enable_testing()
 

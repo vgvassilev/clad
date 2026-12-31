@@ -31,6 +31,8 @@ double minimalPointer(double x) {
 }
 
 // CHECK: void minimalPointer_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_p = _d_x;
 // CHECK-NEXT:     double *const p = &x;
 // CHECK-NEXT:     double _t0 = *p;
@@ -43,6 +45,7 @@ double minimalPointer(double x) {
 // CHECK-NEXT:         *_d_p += _r_d0 * *p;
 // CHECK-NEXT:         *_d_p += *p * _r_d0;
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double arrayPointer(const double* arr) {
@@ -570,6 +573,8 @@ double listInitPtrFn (double x, double y) {
 }
 
 // CHECK:  void listInitPtrFn_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:      double *_d_ptr{_d_x};
 // CHECK-NEXT:      double *ptr{&x};
 // CHECK-NEXT:      *ptr += y;
@@ -578,6 +583,7 @@ double listInitPtrFn (double x, double y) {
 // CHECK-NEXT:          double _r_d0 = *_d_ptr;
 // CHECK-NEXT:          *_d_y += _r_d0;
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT:  }
 
 struct Node {
@@ -884,9 +890,12 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: void viaBuiltinAddressof_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double *_d_p = clad_addressof(*_d_x);
 // CHECK-NEXT:     double *p = __builtin_addressof(x);
 // CHECK-NEXT:     *_d_p += 1 * 3;
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 // CHECK: void viaAddressofOfBox_grad(double x, double *_d_x) {

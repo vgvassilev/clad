@@ -18,14 +18,14 @@ __attribute__((always_inline)) double f_cubed_add1(double a, double b) {
 void f_cubed_add1_hessian(double a, double b, double *hessianMatrix);
 //CHECK:{{[__attribute__((always_inline)) ]*}}inline void f_cubed_add1_pushforward_pullback(double a, double b, double _d_a, double _d_b, clad::ValueAndPushforward<double, double> _d_y, double *_d_a0, double *_d_b0){{[ __attribute__((always_inline))]*}} {
 //CHECK-NEXT:    double _d_t0 = 0.;
-//CHECK-NEXT:    double _t00 = a * a;
+//CHECK-NEXT:     double _t0 = a * a;
 //CHECK-NEXT:    double _d_t1 = 0.;
-//CHECK-NEXT:    double _t10 = b * b;
+//CHECK-NEXT:     double _t1 = b * b;
 //CHECK-NEXT:    {
 //CHECK-NEXT:        _d_t0 += _d_y.value * a;
-//CHECK-NEXT:        *_d_a0 += _t00 * _d_y.value;
+//CHECK-NEXT:         *_d_a0 += _t0 * _d_y.value;
 //CHECK-NEXT:        _d_t1 += _d_y.value * b;
-//CHECK-NEXT:        *_d_b0 += _t10 * _d_y.value;
+//CHECK-NEXT:         *_d_b0 += _t1 * _d_y.value;
 //CHECK-NEXT:        *_d_a0 += _d_a * _d_y.pushforward * a;
 //CHECK-NEXT:        *_d_a0 += _d_y.pushforward * a * _d_a;
 //CHECK-NEXT:        *_d_a0 += (_d_a * a + a * _d_a) * _d_y.pushforward;

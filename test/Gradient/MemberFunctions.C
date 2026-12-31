@@ -585,6 +585,10 @@ double fn6(double u, double v) {
 // CHECK-NEXT: }
 
 // CHECK: void fn6_grad(double u, double v, double *_d_u, double *_d_v) {
+// CHECK-NEXT:     double _d_u0 = *_d_u;
+// CHECK-NEXT:     *_d_u = 0.;
+// CHECK-NEXT:     double _d_v0 = *_d_v;
+// CHECK-NEXT:     *_d_v = 0.;
 // CHECK-NEXT:      double &_d_w = *_d_u;
 // CHECK-NEXT:      double &w = u;
 // CHECK-NEXT:      clad::ValueAndAdjoint<SafeTestClass, SafeTestClass> _t0 = {{.*}}constructor_reverse_forw(clad::Tag<SafeTestClass>());
@@ -602,6 +606,8 @@ double fn6(double u, double v) {
 // CHECK-NEXT:          constructor_pullback(u, &v, &_d_s2, &_r0, _d_v);
 // CHECK-NEXT:          *_d_u += _r0;
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_u += _d_u0;
+// CHECK-NEXT:     *_d_v += _d_v0;
 // CHECK-NEXT:  }
 
 double fn7(double u, double v) {

@@ -691,12 +691,12 @@ int main() {
 // CHECK-NEXT:     a[0] = 5;
 // CHECK-NEXT:     a[1] = y;
 // CHECK-NEXT:         std::array<double, 3> _d_b = {{.*}};
-// CHECK-NEXT:         std::array<double, 3> _b0;
-// CHECK-NEXT:     _b0[0] = x;
-// CHECK-NEXT:     _b0[1] = 0;
-// CHECK-NEXT:     _b0[2] = x * x;
+// CHECK-NEXT:         std::array<double, 3> _b;
+// CHECK-NEXT:     _b[0] = x;
+// CHECK-NEXT:     _b[1] = 0;
+// CHECK-NEXT:     _b[2] = x * x;
 // CHECK-NEXT:         std::array<double, 3> _d_b0 = {{.*}};
-// CHECK-NEXT:         const std::array<double, 3> b = _b0;
+// CHECK-NEXT:         const std::array<double, 3> b = _b;
 // Whether a.back() and b.front() are stored or read again depends on how the
 // standard library writes them: as a pure element accessor or not.
 // CHECK:                  {{.*}}front_pullback(&b, {{.*}}, &_d_b0);
@@ -705,7 +705,7 @@ int main() {
 // CHECK-NEXT:             {{.*size_type|size_t}} _r1 = {{0U|0UL}};
 // CHECK-NEXT:             {{.*}}operator_subscript_pullback(&b, 1, 1, &_d_b0, &_r1);
 // CHECK-NEXT:         }
-// CHECK:              {{.*}}constructor_pullback(_b0, &_d_b0, &_d_b);
+// CHECK:              {{.*}}constructor_pullback(_b, &_d_b0, &_d_b);
 // CHECK:                  {
 // CHECK-NEXT:             {{.*}}value_type _r_d4 = _d_b[2];
 // CHECK-NEXT:             _d_b[2] = 0.;
@@ -890,6 +890,8 @@ int main() {
 // CHECK-NEXT:  }
 
 // CHECK:      void fn14_grad(double u, double v, double *_d_u, double *_d_v) {
+// CHECK-NEXT:     double _d_u0 = *_d_u;
+// CHECK-NEXT:     *_d_u = 0.;
 // CHECK-NEXT:      int _d_i = 0;
 // CHECK-NEXT:      int i = 0;
 // CHECK-NEXT:      clad::tape<std::vector<double> > _t1 = {};
@@ -924,6 +926,7 @@ int main() {
 // CHECK-NEXT:              _d_ls = clad::pop(_t1);
 // CHECK-NEXT:          }
 // CHECK-NEXT:      }
+// CHECK-NEXT:     *_d_u += _d_u0;
 // CHECK-NEXT:  }
 
 // CHECK: void fn15_grad(double d, double e, double *_d_d, double *_d_e) {
@@ -988,6 +991,8 @@ int main() {
 
 
 // CHECK: void fn17_grad(double u, double v, double *_d_u, double *_d_v) {
+// CHECK-NEXT:     double _d_u0 = *_d_u;
+// CHECK-NEXT:     *_d_u = 0.;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     int i = 0;
 // CHECK-NEXT:     clad::tape<std::vector<double> > _t1 = {};
@@ -1020,6 +1025,7 @@ int main() {
 // CHECK-NEXT:             _d_ls = clad::pop(_t1);
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_u += _d_u0;
 // CHECK-NEXT: }
 
 // CHECK: void fn20_grad({{.*}}::iterator start, {{.*}}::iterator end, {{.*}}::iterator *_d_start, {{.*}}::iterator *_d_end) {
@@ -1125,6 +1131,8 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: void fn21_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double _t0 = x;
 // CHECK-NEXT:     std::shared_ptr<double> x_ptr = std::make_shared<double>(x);
 // CHECK-NEXT:     std::shared_ptr<double> _d_x_ptr = std::make_shared<double>(*_d_x);
@@ -1136,6 +1144,7 @@ int main() {
 // CHECK-NEXT:         x = _t0;
 // CHECK-NEXT:         clad::custom_derivatives::std::make_shared_pullback(clad::Tag<double>(), x, _d_x_ptr, _d_x);
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 // CHECK: void weak_fn_pullback(std::weak_ptr<double> x_ptr, double _d_y, std::weak_ptr<double> *_d_x_ptr) {
@@ -1152,6 +1161,8 @@ int main() {
 // CHECK-NEXT: }
 
 // CHECK: void fn22_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     double _t0 = x;
 // CHECK-NEXT:     std::shared_ptr<double> s_ptr = std::make_shared<double>(x);
 // CHECK-NEXT:     std::shared_ptr<double> _d_s_ptr = std::make_shared<double>(*_d_x);
@@ -1165,6 +1176,7 @@ int main() {
 // CHECK-NEXT:         x = _t0;
 // CHECK-NEXT:         clad::custom_derivatives::std::make_shared_pullback(clad::Tag<double>(), x, _d_s_ptr, _d_x);
 // CHECK-NEXT:     }
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 // CHECK: void foo_pullback(const std::reference_wrapper<double> *x, double _d_y, std::reference_wrapper<double> *_d_x) {

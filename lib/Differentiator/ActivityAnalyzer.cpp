@@ -13,6 +13,7 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/LLVM.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Casting.h"
@@ -155,6 +156,18 @@ void VariedAnalyzer::addVariedDeclWithAliases(const VarDecl* VD) {
   }
 }
 
+void VariedAnalyzer::markVaried(const VarDecl* VD) {
+  VarsData& curBranch = getCurBlockVarsData();
+  if (curBranch.find(VD) == curBranch.end()) {
+    if (VarData* data = getVarDataFromDecl(VD))
+      curBranch[VD] = data->copy();
+    else
+      addVar(VD, /*forceInit=*/true);
+  }
+  setIsRequired(getVarDataFromDecl(VD));
+  addVariedDeclWithAliases(VD);
+}
+
 void VariedAnalyzer::setVaried(const clang::Expr* E, bool isVaried) {
   llvm::SmallVector<ProfileID, 2> IDSequence;
   const VarDecl* VD = nullptr;
@@ -266,7 +279,48 @@ bool VariedAnalyzer::TraverseCXXOperatorCallExpr(
   m_Varied = false;
   m_Marking = false;
 
+  // A lambda writes what it captures by reference as a callee writes through
+  // a reference argument: what its body made varied stays varied after the
+  // call.
+  if (MD && MD->getParent()->isLambda())
+    for (const LambdaCapture& Cap : MD->getParent()->captures())
+      if (Cap.capturesVariable() && Cap.getCaptureKind() == LCK_ByRef) {
+        const auto* VD = cast<VarDecl>(Cap.getCapturedVar());
+        if (m_DiffReq.getVariedDecls().count(VD))
+          markVaried(VD);
+      }
+
   m_Varied = hasVariedArg || variedBefore || m_DiffReq.isVaried(baseOriginalE);
+  return false;
+}
+
+bool VariedAnalyzer::TraverseLambdaExpr(LambdaExpr* LE) {
+  // The body is a function of its own: its parameters are not variables of
+  // this one. Analyze it as clad differentiates it, with respect to every
+  // parameter, and keep what it finds varied, which includes the captured
+  // variables it writes.
+  CXXMethodDecl* CallOp = LE->getCallOperator();
+  if (!CallOp || !CallOp->hasBody())
+    return false;
+  // A lambda that captures `this` reads the members of the enclosing object,
+  // which the analysis would take for its own closure's. Clad does not
+  // differentiate such a lambda, nor one that captures a variable-length
+  // array; walk it in place, as any other statement.
+  if (llvm::any_of(LE->captures(), [](const LambdaCapture& Cap) {
+        return !Cap.capturesVariable();
+      }))
+    return RecursiveASTVisitor<VariedAnalyzer>::TraverseLambdaExpr(LE);
+  DiffRequest LambdaReq = m_DiffReq;
+  LambdaReq.Function = CallOp;
+  for (const ParmVarDecl* PVD : CallOp->parameters())
+    LambdaReq.addVariedDecl(PVD);
+  clang::CFG::BuildOptions Options;
+  AnalysisDeclContext LambdaDC(/*AnalysisDeclContextManager=*/nullptr, CallOp,
+                               Options);
+  VariedAnalyzer Nested(&LambdaDC, LambdaReq, m_ResSet);
+  Nested.Analyze();
+  for (const VarDecl* VD : LambdaReq.getVariedDecls())
+    m_DiffReq.addVariedDecl(VD);
   return false;
 }
 

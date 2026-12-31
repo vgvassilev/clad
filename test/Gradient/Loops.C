@@ -359,6 +359,8 @@ double f5(double x){
 } // == x + 10
 
 // CHECK: void f5_grad(double x, double *_d_x) {
+// CHECK-NEXT:     double _d_x0 = *_d_x;
+// CHECK-NEXT:     *_d_x = 0.;
 // CHECK-NEXT:     int _d_i = 0;
 // CHECK-NEXT:     int i = 0;
 // CHECK-NEXT:     unsigned int _t0;
@@ -366,6 +368,7 @@ double f5(double x){
 // CHECK-NEXT:         x++;
 // CHECK-NEXT:     }
 // CHECK-NEXT:     *_d_x += 1;
+// CHECK-NEXT:     *_d_x += _d_x0;
 // CHECK-NEXT: }
 
 double f_const_local(double x) {
@@ -1971,17 +1974,21 @@ double fn30(double i, double j) {
 // CHECK-NEXT:     double _d_cond0;
 // CHECK-NEXT:     _d_cond0 = 0.;
 // CHECK-NEXT:     clad::tape<bool> _cond1 = {};
+// CHECK-NEXT:     clad::tape<bool> _cond2 = {};
 // CHECK-NEXT:     double _d_res = 0.;
 // CHECK-NEXT:     double res = 0;
 // CHECK-NEXT:     unsigned {{int|long|long long}} _t0 = 0;
 // CHECK-NEXT:     for (c = 0; ; ++c) {
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {
-// CHECK-NEXT:                 clad::push(_cond1, (c == 0));
-// CHECK-NEXT:                 if (clad::back(_cond1))
-// CHECK-NEXT:                     _cond0 = (res = i * j);
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     clad::push(_cond1, (c == 0));
+// CHECK-NEXT:                     if (clad::back(_cond1))
+// CHECK-NEXT:                         _cond0 = (res = i * j);
+// CHECK-NEXT:                 }
+// CHECK-NEXT:                 clad::push(_cond2, clad::back(_cond1) && _cond0);
 // CHECK-NEXT:             }
-// CHECK-NEXT:             if (!(clad::back(_cond1) && _cond0))
+// CHECK-NEXT:             if (!clad::back(_cond2))
 // CHECK-NEXT:                 break;
 // CHECK-NEXT:         }
 // CHECK-NEXT:         _t0++;
@@ -1990,14 +1997,17 @@ double fn30(double i, double j) {
 // CHECK-NEXT:     for (;; _t0--) {
 // CHECK-NEXT:         {
 // CHECK-NEXT:             {
-// CHECK-NEXT:                 if (clad::back(_cond1)) {
-// CHECK-NEXT:                     _d_res += _d_cond0;
-// CHECK-NEXT:                     *_d_i += _d_res * j;
-// CHECK-NEXT:                     *_d_j += i * _d_res;
-// CHECK-NEXT:                     _d_res = 0.;
-// CHECK-NEXT:                     _d_cond0 = 0.;
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     if (clad::back(_cond1)) {
+// CHECK-NEXT:                         _d_res += _d_cond0;
+// CHECK-NEXT:                         *_d_i += _d_res * j;
+// CHECK-NEXT:                         *_d_j += i * _d_res;
+// CHECK-NEXT:                         _d_res = 0.;
+// CHECK-NEXT:                         _d_cond0 = 0.;
+// CHECK-NEXT:                     }
+// CHECK-NEXT:                     clad::pop(_cond1);
 // CHECK-NEXT:                 }
-// CHECK-NEXT:                 clad::pop(_cond1);
+// CHECK-NEXT:                 clad::pop(_cond2);
 // CHECK-NEXT:             }
 // CHECK-NEXT:             if (!_t0)
 // CHECK-NEXT:                 break;
@@ -2231,12 +2241,11 @@ double fn33(double i, double j) {
 //CHECK-NEXT:        switch (clad::pop(_t1)) {
 //CHECK-NEXT:          case {{3U|3UL|3ULL}}:
 //CHECK-NEXT:            ;
-//CHECK-NEXT:            {
+//CHECK-NEXT:            if (!clad::back(_cond2)) {
 //CHECK-NEXT:                if (clad::back(_cond5)) {
 //CHECK-NEXT:                  case {{2U|2UL|2ULL}}:
 //CHECK-NEXT:                    ;
 //CHECK-NEXT:                }
-//CHECK-NEXT:                clad::pop(_cond5);
 //CHECK-NEXT:                {
 //CHECK-NEXT:                    {
 //CHECK-NEXT:                        if (clad::back(_cond4)) {
@@ -2247,6 +2256,7 @@ double fn33(double i, double j) {
 //CHECK-NEXT:                        }
 //CHECK-NEXT:                        clad::pop(_cond4);
 //CHECK-NEXT:                    }
+//CHECK-NEXT:                    clad::pop(_cond5);
 //CHECK-NEXT:                }
 //CHECK-NEXT:            }
 //CHECK-NEXT:            {
@@ -2254,7 +2264,6 @@ double fn33(double i, double j) {
 //CHECK-NEXT:                  case {{1U|1UL|1ULL}}:
 //CHECK-NEXT:                    ;
 //CHECK-NEXT:                }
-//CHECK-NEXT:                clad::pop(_cond2);
 //CHECK-NEXT:                {
 //CHECK-NEXT:                    {
 //CHECK-NEXT:                        if (clad::back(_cond1))
@@ -2265,6 +2274,7 @@ double fn33(double i, double j) {
 //CHECK-NEXT:                            *_d_j += i * _d_res;
 //CHECK-NEXT:                        }
 //CHECK-NEXT:                    }
+//CHECK-NEXT:                    clad::pop(_cond2);
 //CHECK-NEXT:                }
 //CHECK-NEXT:            }
 //CHECK-NEXT:        }
@@ -3368,6 +3378,175 @@ double fn56(const double* x) {
 //CHECK:         i--;
 //CHECK-NEXT:         a = -x[i];
 
+double fn59(double x) {
+  double a[2] = {x, x * x};
+  double s = 0;
+  int j = 0;
+  for (int i = 0; i < 2; ++i, s += a[j++] * x)
+    ;
+  return s * s;
+}
+
+double fn60(double x) {
+  double s = 1;
+  for (int i = 0; i < 3; ++i, s *= x * i + s)
+    ;
+  return s;
+}
+
+// CHECK: void fn59_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     double _d_a[2] = {0};
+// CHECK-NEXT:     double a[2] = {x, x * x};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     int _d_j = 0;
+// CHECK-NEXT:     int j = 0;
+// CHECK-NEXT:     unsigned int _t0;
+// CHECK-NEXT:     for (i = 0; i < 2; clad::push(_t1, a[j++]) , (++i , s += clad::back(_t1) * x)) {
+// CHECK-NEXT:         ;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         _d_s += 1 * s;
+// CHECK-NEXT:         _d_s += s * 1;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     for (_t0 = 2U; _t0; _t0--) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             double _r_d0 = _d_s;
+// CHECK-NEXT:             j--;
+// CHECK-NEXT:             _d_a[j] += _r_d0 * x;
+// CHECK-NEXT:             *_d_x += clad::back(_t1) * _r_d0;
+// CHECK-NEXT:             clad::pop(_t1);
+// CHECK-NEXT:             _d_i += 0;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         ;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_a[0];
+// CHECK-NEXT:         *_d_x += _d_a[1] * x;
+// CHECK-NEXT:         *_d_x += x * _d_a[1];
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+// CHECK: void fn60_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     clad::tape<double> _t1 = {};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 1;
+// CHECK-NEXT:     unsigned int _t0;
+// CHECK-NEXT:     for (i = 0; i < 3; clad::push(_t1, s) , (++i , s *= x * i + s)) {
+// CHECK-NEXT:         ;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (_t0 = 3U; _t0; _t0--) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             s = clad::pop(_t1);
+// CHECK-NEXT:             double _r_d0 = _d_s;
+// CHECK-NEXT:             _d_s = 0.;
+// CHECK-NEXT:             _d_s += _r_d0 * (x * i + s);
+// CHECK-NEXT:             *_d_x += s * _r_d0 * i;
+// CHECK-NEXT:             _d_i += x * s * _r_d0;
+// CHECK-NEXT:             _d_s += s * _r_d0;
+// CHECK-NEXT:             _d_i += 0;
+// CHECK-NEXT:             --i;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         ;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double fn67(double x) {
+  double a[2] = {x, x * x};
+  double s = 1;
+  for (int i = 0; i < 2; ++i) {
+    double t = a[i] * x;
+    int j = 0;
+    for (int k = 0; k < 2; ++k, s += a[j++] * t)
+      t *= x;
+    s *= t;
+  }
+  return s;
+}
+
+// CHECK: void fn67_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     double _t1[2];
+// CHECK-NEXT:     double _d_t = 0.;
+// CHECK-NEXT:     double t = 0.;
+// CHECK-NEXT:     int _t2[2];
+// CHECK-NEXT:     int _d_j = 0;
+// CHECK-NEXT:     int j = 0;
+// CHECK-NEXT:     unsigned int _t3;
+// CHECK-NEXT:     int _d_k = 0;
+// CHECK-NEXT:     int k = 0;
+// CHECK-NEXT:     clad::tape<double> _t4 = {};
+// CHECK-NEXT:     double _t5[2][2];
+// CHECK-NEXT:     double _t6[2];
+// CHECK-NEXT:     double _d_a[2] = {0};
+// CHECK-NEXT:     double a[2] = {x, x * x};
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 1;
+// CHECK-NEXT:     unsigned int _t0;
+// CHECK-NEXT:     for (i = 0; i < 2; ++i) {
+// CHECK-NEXT:         _t1[i] = t , t = a[i] * x;
+// CHECK-NEXT:         _t2[i] = j , j = 0;
+// CHECK-NEXT:         for (k = 0; k < 2; clad::push(_t4, a[j++]) , (++k , s += clad::back(_t4) * t)) {
+// CHECK-NEXT:             _t5[i][k] = t;
+// CHECK-NEXT:             t *= x;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _t6[i] = s;
+// CHECK-NEXT:         s *= t;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (_t0 = 2U; _t0; _t0--) {
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         {
+// CHECK-NEXT:             s = _t6[i];
+// CHECK-NEXT:             double _r_d2 = _d_s;
+// CHECK-NEXT:             _d_s = 0.;
+// CHECK-NEXT:             _d_s += _r_d2 * t;
+// CHECK-NEXT:             _d_t += s * _r_d2;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         {
+// CHECK-NEXT:             for (k = 2 , _t3 = 2U; _t3; _t3--) {
+// CHECK-NEXT:                 --k;
+// CHECK-NEXT:                 {
+// CHECK-NEXT:                     double _r_d0 = _d_s;
+// CHECK-NEXT:                     j--;
+// CHECK-NEXT:                     _d_a[j] += _r_d0 * t;
+// CHECK-NEXT:                     _d_t += clad::back(_t4) * _r_d0;
+// CHECK-NEXT:                     clad::pop(_t4);
+// CHECK-NEXT:                     _d_k += 0;
+// CHECK-NEXT:                 }
+// CHECK-NEXT:                 t = _t5[i][k];
+// CHECK-NEXT:                 double _r_d1 = _d_t;
+// CHECK-NEXT:                 _d_t = 0.;
+// CHECK-NEXT:                 _d_t += _r_d1 * x;
+// CHECK-NEXT:                 *_d_x += t * _r_d1;
+// CHECK-NEXT:             }
+// CHECK-NEXT:             _d_k = 0;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_j = 0;
+// CHECK-NEXT:             j = _t2[i];
+// CHECK-NEXT:         }
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _d_a[i] += _d_t * x;
+// CHECK-NEXT:             *_d_x += a[i] * _d_t;
+// CHECK-NEXT:             _d_t = 0.;
+// CHECK-NEXT:             t = _t1[i];
+// CHECK-NEXT:         }
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         *_d_x += _d_a[0];
+// CHECK-NEXT:         *_d_x += _d_a[1] * x;
+// CHECK-NEXT:         *_d_x += x * _d_a[1];
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
 double fn57(double x) {
   double a[4] = {x, x * x, 2 * x, 3 * x};
   double s = 0;
@@ -3649,6 +3828,183 @@ double fn66(double x) {
   return s;
 }
 
+double fn68(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (i > 0 && i != 2) * x;
+  return s;
+}
+
+// CHECK: void fn68_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     bool _cond0;
+// CHECK-NEXT:     double _d_cond0;
+// CHECK-NEXT:     _d_cond0 = 0.;
+// CHECK-NEXT:     bool _cond1[4];
+// CHECK-NEXT:     bool _cond2[4];
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _cond1[i] = i > 0;
+// CHECK-NEXT:             if (_cond1[i])
+// CHECK-NEXT:                 _cond0 = i != 2;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _cond2[i] = _cond1[i] && _cond0;
+// CHECK-NEXT:         s += _cond2[i] * x;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         if (_cond1[i])
+// CHECK-NEXT:             _d_cond0 = 0.;
+// CHECK-NEXT:         *_d_x += _cond2[i] * _d_s;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double fn69(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += ((i > 0 && i != 2) || i == 0) * x;
+  return s;
+}
+
+// CHECK: void fn69_grad(double x, double *_d_x) {
+// CHECK-NEXT:     int _d_i = 0;
+// CHECK-NEXT:     int i = 0;
+// CHECK-NEXT:     bool _cond0;
+// CHECK-NEXT:     double _d_cond0;
+// CHECK-NEXT:     _d_cond0 = 0.;
+// CHECK-NEXT:     bool _cond1[4];
+// CHECK-NEXT:     bool _cond2[4];
+// CHECK-NEXT:     double _d_s = 0.;
+// CHECK-NEXT:     double s = 0;
+// CHECK-NEXT:     unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:     for (i = 0; i < 4; ++i) {
+// CHECK-NEXT:         {
+// CHECK-NEXT:             _cond1[i] = i > 0;
+// CHECK-NEXT:             if (_cond1[i])
+// CHECK-NEXT:                 _cond0 = i != 2;
+// CHECK-NEXT:         }
+// CHECK-NEXT:         _cond2[i] = _cond1[i] && _cond0;
+// CHECK-NEXT:         s += (_cond2[i] || i == 0) * x;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _d_s += 1;
+// CHECK-NEXT:     for (_t0 = 4U; _t0; _t0--) {
+// CHECK-NEXT:         --i;
+// CHECK-NEXT:         if (_cond1[i])
+// CHECK-NEXT:             _d_cond0 = 0.;
+// CHECK-NEXT:         *_d_x += (_cond2[i] || i == 0) * _d_s;
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+
+double fn70(double x) {
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    s += (!(i > 0 && i != 2) + ((i > 0 && i != 2) == (i == 3))) * x;
+  return s;
+}
+
+// CHECK: void fn70_grad(double x, double *_d_x) {
+// CHECK-NEXT:    int _d_i = 0;
+// CHECK-NEXT:    int i = 0;
+// CHECK-NEXT:    bool _cond0;
+// CHECK-NEXT:    double _d_cond0;
+// CHECK-NEXT:    _d_cond0 = 0.;
+// CHECK-NEXT:    bool _cond1[4];
+// CHECK-NEXT:    bool _cond2[4];
+// CHECK-NEXT:    bool _cond3;
+// CHECK-NEXT:    double _d_cond3;
+// CHECK-NEXT:    _d_cond3 = 0.;
+// CHECK-NEXT:    bool _cond4[4];
+// CHECK-NEXT:    bool _cond5[4];
+// CHECK-NEXT:    double _d_s = 0.;
+// CHECK-NEXT:    double s = 0;
+// CHECK-NEXT:    unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:    for (i = 0; i < 4; ++i) {
+// CHECK-NEXT:        {
+// CHECK-NEXT:            _cond1[i] = i > 0;
+// CHECK-NEXT:            if (_cond1[i])
+// CHECK-NEXT:                _cond0 = i != 2;
+// CHECK-NEXT:        }
+// CHECK-NEXT:        _cond2[i] = _cond1[i] && _cond0;
+// CHECK-NEXT:        {
+// CHECK-NEXT:            _cond4[i] = i > 0;
+// CHECK-NEXT:            if (_cond4[i])
+// CHECK-NEXT:                _cond3 = i != 2;
+// CHECK-NEXT:        }
+// CHECK-NEXT:        _cond5[i] = _cond4[i] && _cond3;
+// CHECK-NEXT:        s += (!_cond2[i] + (_cond5[i] == (i == 3))) * x;
+// CHECK-NEXT:    }
+// CHECK-NEXT:    _d_s += 1;
+// CHECK-NEXT:    for (_t0 = 4U; _t0; _t0--) {
+// CHECK-NEXT:        --i;
+// CHECK-NEXT:        if (_cond1[i])
+// CHECK-NEXT:            _d_cond0 = 0.;
+// CHECK-NEXT:        if (_cond4[i])
+// CHECK-NEXT:            _d_cond3 = 0.;
+// CHECK-NEXT:        *_d_x += (!_cond2[i] + (_cond5[i] == (i == 3))) * _d_s;
+// CHECK-NEXT:    }
+// CHECK-NEXT:}
+
+double fn71(double x) {
+  double s = 0;
+  int i = 0;
+  while (i < 4) {
+    s += (i > 0 && i != 2) ? x : 2 * x;
+    ++i;
+  }
+  return s;
+}
+
+// CHECK: void fn71_grad(double x, double *_d_x) {
+// CHECK-NEXT:    bool _cond0;
+// CHECK-NEXT:    double _d_cond0;
+// CHECK-NEXT:    _d_cond0 = 0.;
+// CHECK-NEXT:    clad::tape<bool> _cond1 = {};
+// CHECK-NEXT:    clad::tape<bool> _cond2 = {};
+// CHECK-NEXT:    double _d_s = 0.;
+// CHECK-NEXT:    double s = 0;
+// CHECK-NEXT:    int _d_i = 0;
+// CHECK-NEXT:    int i = 0;
+// CHECK-NEXT:    unsigned {{int|long|long long}} _t0 = 0;
+// CHECK-NEXT:    while (i < 4)
+// CHECK-NEXT:        {
+// CHECK-NEXT:            _t0++;
+// CHECK-NEXT:            {
+// CHECK-NEXT:                clad::push(_cond1, i > 0);
+// CHECK-NEXT:                if (clad::back(_cond1))
+// CHECK-NEXT:                    _cond0 = i != 2;
+// CHECK-NEXT:            }
+// CHECK-NEXT:            clad::push(_cond2, clad::back(_cond1) && _cond0);
+// CHECK-NEXT:            s += clad::back(_cond2) ? x : 2 * x;
+// CHECK-NEXT:            ++i;
+// CHECK-NEXT:        }
+// CHECK-NEXT:    _d_s += 1;
+// CHECK-NEXT:    while (_t0)
+// CHECK-NEXT:        {
+// CHECK-NEXT:            {
+// CHECK-NEXT:                {
+// CHECK-NEXT:                    if (clad::back(_cond2))
+// CHECK-NEXT:                        *_d_x += _d_s;
+// CHECK-NEXT:                    else
+// CHECK-NEXT:                        *_d_x += 2 * _d_s;
+// CHECK-NEXT:                    {
+// CHECK-NEXT:                        {
+// CHECK-NEXT:                            if (clad::back(_cond1))
+// CHECK-NEXT:                                _d_cond0 = 0.;
+// CHECK-NEXT:                            clad::pop(_cond1);
+// CHECK-NEXT:                        }
+// CHECK-NEXT:                        clad::pop(_cond2);
+// CHECK-NEXT:                    }
+// CHECK-NEXT:                }
+// CHECK-NEXT:            }
+// CHECK-NEXT:            _t0--;
+// CHECK-NEXT:        }
+// CHECK-NEXT:}
+
 int main() {
   double result[5] = {};
   TEST(f1, 3); // CHECK-EXEC: {27.00}
@@ -3828,6 +4184,9 @@ int main() {
   double x56[3] = {0.5, 1.5, 1.2}, d56[3] = {0};
   clad::gradient(fn56).execute(x56, d56);
   printf("{%.2f, %.2f, %.2f}\n", d56[0], d56[1], d56[2]); // CHECK-EXEC: {0.01, -279.10, -139.48}
+  TEST(fn59, 1); // CHECK-EXEC: {20.00}
+  TEST(fn60, 0.5); // CHECK-EXEC: {74.25}
+  TEST(fn67, 2); // CHECK-EXEC: {331008.00}
 
   TEST(fn57, 3); // CHECK-EXEC: {57.00}
   TEST(fn58, 3); // CHECK-EXEC: {165.00}
@@ -3837,4 +4196,8 @@ int main() {
   TEST(fn64, 3); // CHECK-EXEC: {69.00}
   TEST(fn65, 3); // CHECK-EXEC: {141.00}
   TEST(fn66, 3); // CHECK-EXEC: {57.00}
+  TEST(fn68, 3); // CHECK-EXEC: {2.00}
+  TEST(fn69, 3); // CHECK-EXEC: {3.00}
+  TEST(fn70, 3); // CHECK-EXEC: {5.00}
+  TEST(fn71, 3); // CHECK-EXEC: {6.00}
 }
