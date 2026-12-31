@@ -982,6 +982,105 @@ double f28(double x, double y) {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 
+// The right operand of || runs only if the left one is false, and so does its
+// reverse.
+double f32(double x, double y) {
+  double t = x;
+  if (x > 2 || (t = x * y))
+    return t * t;
+  return t;
+}
+
+// CHECK: void f32_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:    bool _cond0 = false;
+// CHECK-NEXT:    bool _cond1;
+// CHECK-NEXT:    bool _cond2 = false;
+// CHECK-NEXT:    double _d_t = 0.;
+// CHECK-NEXT:    double t = x;
+// CHECK-NEXT:    clad::forward_sweep([&] {
+// CHECK-NEXT:        {
+// CHECK-NEXT:            _cond0 = !(x > 2);
+// CHECK-NEXT:            if (_cond0)
+// CHECK-NEXT:                _cond1 = (t = x * y);
+// CHECK-NEXT:            _cond2 = !_cond0 || _cond1;
+// CHECK-NEXT:            if (_cond2)
+// CHECK-NEXT:                return;
+// CHECK-NEXT:        }
+// CHECK-NEXT:        _d_t += 1;
+// CHECK-NEXT:    });
+// CHECK-NEXT:    {
+// CHECK-NEXT:        if (_cond2) {
+// CHECK-NEXT:            _d_t += 1 * t;
+// CHECK-NEXT:            _d_t += t * 1;
+// CHECK-NEXT:        }
+// CHECK-NEXT:        {
+// CHECK-NEXT:            if (_cond0) {
+// CHECK-NEXT:                *_d_x += _d_t * y;
+// CHECK-NEXT:                *_d_y += x * _d_t;
+// CHECK-NEXT:                _d_t = 0.;
+// CHECK-NEXT:            }
+// CHECK-NEXT:        }
+// CHECK-NEXT:    }
+// CHECK-NEXT:    *_d_x += _d_t;
+// CHECK-NEXT:}
+
+double f33(double x, double y) {
+  double t = x, r = 0;
+  for (int i = 0; i < 3; ++i)
+    if (i == 1 || (t *= y) > 20)
+      r += t;
+  return r;
+}
+
+// CHECK: void f33_grad(double x, double y, double *_d_x, double *_d_y) {
+// CHECK-NEXT:    int _d_i = 0;
+// CHECK-NEXT:    int i = 0;
+// CHECK-NEXT:    double _t1[3];
+// CHECK-NEXT:    bool _cond0[3];
+// CHECK-NEXT:    bool _cond1;
+// CHECK-NEXT:    bool _cond2[3];
+// CHECK-NEXT:    double _d_t = 0., _d_r = 0.;
+// CHECK-NEXT:    double t = x, r = 0;
+// CHECK-NEXT:    unsigned {{int|long|long long}} _t0;
+// CHECK-NEXT:    for (i = 0; i < 3; ++i) {
+// CHECK-NEXT:        {
+// CHECK-NEXT:            _cond0[i] = !(i == 1);
+// CHECK-NEXT:            if (_cond0[i]) {
+// CHECK-NEXT:                _t1[i] = t;
+// CHECK-NEXT:                _cond1 = (t *= y) > 20;
+// CHECK-NEXT:            }
+// CHECK-NEXT:            _cond2[i] = !_cond0[i] || _cond1;
+// CHECK-NEXT:            if (_cond2[i])
+// CHECK-NEXT:                r += t;
+// CHECK-NEXT:        }
+// CHECK-NEXT:    }
+// CHECK-NEXT:    _d_r += 1;
+// CHECK-NEXT:    for (_t0 = 3{{U|UL|ULL}}; _t0; _t0--) {
+// CHECK-NEXT:        --i;
+// CHECK-NEXT:        if (_cond2[i])
+// CHECK-NEXT:            _d_t += _d_r;
+// CHECK-NEXT:        {
+// CHECK-NEXT:            if (_cond0[i]) {
+// CHECK-NEXT:                t = _t1[i];
+// CHECK-NEXT:                double _r_d0 = _d_t;
+// CHECK-NEXT:                _d_t = 0.;
+// CHECK-NEXT:                _d_t += _r_d0 * y;
+// CHECK-NEXT:                *_d_y += t * _r_d0;
+// CHECK-NEXT:            }
+// CHECK-NEXT:        }
+// CHECK-NEXT:    }
+// CHECK-NEXT:    *_d_x += _d_t;
+// CHECK-NEXT:}
+
+// The nested && must not read through p when !p is true.
+double f34(double x, double y) {
+  double a[2] = {x, y};
+  double* p = x > 2 ? nullptr : a;
+  if (!p || (p[0] > 0 && p[1] > 0))
+    return a[0] * a[1];
+  return a[1];
+}
+
 #define TEST(F, x, y)                                                          \
   {                                                                            \
     result[0] = 0;                                                             \
@@ -1078,4 +1177,11 @@ int main() {
   TEST(f27, 3, 4); // CHECK-EXEC: {5.00, 3.00}
 
   TEST(f28, 2, 3); // CHECK-EXEC: {9.00, 12.00}
+
+  TEST(f32, 3, 4); // CHECK-EXEC: {6.00, 0.00}
+  TEST(f32, 1, 2); // CHECK-EXEC: {8.00, 4.00}
+  TEST(f33, 3, 4); // CHECK-EXEC: {20.00, 27.00}
+  TEST(f33, 1, 2); // CHECK-EXEC: {2.00, 1.00}
+  TEST(f34, 3, 4); // CHECK-EXEC: {4.00, 3.00}
+  TEST(f34, 1, 2); // CHECK-EXEC: {2.00, 1.00}
 }
