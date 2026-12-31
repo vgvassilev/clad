@@ -21,9 +21,8 @@ class DerivedFnCollector {
   /// a function.
   llvm::DenseMap<const clang::FunctionDecl*, DerivedFns>
       m_DerivedFnInfoCollection;
-  /// Set to keep track of all the functions that are derivatives
-  /// functions produced by Clad.
-  DerivativeSet m_DerivativeSet;
+  /// A generated function can be found again by custom lookup.
+  llvm::DenseMap<const clang::FunctionDecl*, bool> m_IsGenerated;
 
   /// Set to keep track of all the functions that are custom derivatives
   /// functions provided by the user.
@@ -31,10 +30,10 @@ class DerivedFnCollector {
 
 public:
   /// Adds a derived function to the collection.
-  void Add(const DerivedFnInfo& DFI);
+  void Add(const DerivedFnInfo& DFI, bool IsGenerated = true);
 
-  /// Adds a function to derivative set.
-  void AddToDerivativeSet(const clang::FunctionDecl* FD);
+  void AddToDerivativeSet(const clang::FunctionDecl* FD,
+                          bool IsGenerated = true);
 
   /// Adds a function to custom derivative set.
   void AddToCustomDerivativeSet(const clang::FunctionDecl* FD);
@@ -43,8 +42,10 @@ public:
   /// given differentiation request.
   DerivedFnInfo Find(const DiffRequest& request) const;
 
-  /// Returns true if the function is a Clad-generated derivative.
+  /// Returns true if the function is in the derivative cache.
   bool IsCladDerivative(const clang::FunctionDecl* FD) const;
+
+  bool IsGeneratedDerivative(const clang::FunctionDecl* FD) const;
 
   /// Returns true if the function is a custom derivative.
   bool IsCustomDerivative(const clang::FunctionDecl* FD) const;

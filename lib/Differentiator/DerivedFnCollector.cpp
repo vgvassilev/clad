@@ -6,17 +6,18 @@
 #include "llvm/Support/Casting.h"
 
 namespace clad {
-void DerivedFnCollector::Add(const DerivedFnInfo& DFI) {
+void DerivedFnCollector::Add(const DerivedFnInfo& DFI, bool IsGenerated) {
   assert(!AlreadyExists(DFI) &&
          "We are generating same derivative more than once, or calling "
          "`DerivedFnCollector::Add` more than once for the same derivative "
          ". Ideally, we shouldn't do either.");
   m_DerivedFnInfoCollection[DFI.OriginalFn()].push_back(DFI);
-  AddToDerivativeSet(DFI.DerivedFn());
+  AddToDerivativeSet(DFI.DerivedFn(), IsGenerated);
 }
 
-void DerivedFnCollector::AddToDerivativeSet(const clang::FunctionDecl* FD) {
-  m_DerivativeSet.insert(FD);
+void DerivedFnCollector::AddToDerivativeSet(const clang::FunctionDecl* FD,
+                                            bool IsGenerated) {
+  m_IsGenerated.try_emplace(FD, IsGenerated);
 }
 
 void DerivedFnCollector::AddToCustomDerivativeSet(
@@ -66,7 +67,12 @@ DerivedFnInfo DerivedFnCollector::Find(const DiffRequest& request) const {
 }
 
 bool DerivedFnCollector::IsCladDerivative(const clang::FunctionDecl* FD) const {
-  return m_DerivativeSet.count(FD);
+  return m_IsGenerated.count(FD);
+}
+
+bool DerivedFnCollector::IsGeneratedDerivative(
+    const clang::FunctionDecl* FD) const {
+  return m_IsGenerated.lookup(FD);
 }
 
 bool DerivedFnCollector::IsCustomDerivative(
