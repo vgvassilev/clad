@@ -31,28 +31,6 @@ double fn2(double u, double v) {
     return vec[0] + vec[1];
 }
 
-namespace clad {
-    namespace custom_derivatives {
-        namespace class_functions {
-            ::std::vector<size_t> size_update_stack;
-
-            template<typename T>
-            void clear_reverse_forw(::std::vector<T> *v, ::std::vector<T> *d_v) {
-                size_update_stack.push_back(v->size());
-                v->clear();
-                d_v->clear();
-            }
-
-            template<typename T>
-            void clear_pullback(::std::vector<T> *v, ::std::vector<T> *d_v) {
-              size_t prevSz = size_update_stack.back();
-              size_update_stack.pop_back();
-              d_v->resize(prevSz, 0);
-            }
-        }
-    }
-}
-
 double fn3(double u, double v) {
   double res = 0;
   std::vector<double> vec;

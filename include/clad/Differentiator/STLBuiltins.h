@@ -578,6 +578,36 @@ void push_back_pullback(::std::vector<T>* v, U val, ::std::vector<T>* d_v,
   d_v->pop_back();
 }
 
+// The reverse sweep puts back the element pop_back removed. Its adjoint starts
+// at zero: nothing after the call used that element. Differentiating the
+// library's own pop_back instead leaves the adjoint vector with a stale
+// element, or without the element at all, depending on the library.
+template <typename T>
+void pop_back_reverse_forw(::std::vector<T>* v, ::std::vector<T>* d_v) {
+  v->pop_back();
+  d_v->pop_back();
+}
+
+template <typename T>
+void pop_back_pullback(::std::vector<T>* /*v*/, ::std::vector<T>* d_v) {
+  d_v->resize(d_v->size() + 1);
+}
+
+template <typename T>
+void clear_reverse_forw(::std::vector<T>* v, ::std::vector<T>* d_v) {
+  v->clear();
+  d_v->clear();
+}
+
+// As for pop_back, every element comes back with a zero adjoint. v has its
+// elements again by now, so it gives their number. d_v is resized in place: the
+// derivative may hold references to its elements.
+template <typename T>
+void clear_pullback(::std::vector<T>* v, ::std::vector<T>* d_v) {
+  d_v->clear();
+  d_v->resize(v->size());
+}
+
 template <typename T>
 void resize_reverse_forw(::std::vector<T>* v,
                          typename ::std::vector<T>::size_type sz,
