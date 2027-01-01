@@ -391,6 +391,33 @@ double voidReturned(double x, double y) {
 double truncated(double x) { return (int)x; }
 double intCastReturned(double x, double y) { return truncated(x) * y; }
 
+// A number declared without a value is given a vector of zeros, for what is
+// assigned to it later to fit.
+double assignedLater(double x, double y) {
+  double t;
+  t = x * y;
+  return t;
+}
+
+// CHECK: void assignedLater_dvec(double x, double y, double *_d_x, double *_d_y) {
+// CHECK: clad::array<double> _d_vector_t(clad::zero_vector<double>(indepVarCount));
+// CHECK-NEXT: double t;
+// CHECK-NEXT: _d_vector_t = _d_vector_x * y + x * _d_vector_y;
+// CHECK-NEXT: t = x * y;
+
+double assignedLaterFloat(double x, double y) {
+  float a, b;
+  a = b = x;
+  return a * b * y;
+}
+// The same in a callee's pushforward.
+double productLater(double a, double b) {
+  double t;
+  t = a * b;
+  return t;
+}
+double assignedLaterInCallee(double x, double y) { return productLater(x, y); }
+
 #define TEST(F, x, y)                                                          \
   {                                                                            \
     result[0] = 0;                                                             \
@@ -489,4 +516,10 @@ int main() {
   TEST(intCastReturned, 1, 2); // CHECK-EXEC: Result is = {0.00, 1.00}
   // 2 x y: {2 y, 2 x}.
   TEST(voidReturned, 1, 2); // CHECK-EXEC: Result is = {4.00, 2.00}
+  // x * y at (3, 2): {y, x}.
+  TEST(assignedLater, 3, 2); // CHECK-EXEC: Result is = {2.00, 3.00}
+  // x * x * y at (3, 2): {2 x y, x * x}.
+  TEST(assignedLaterFloat, 3, 2); // CHECK-EXEC: Result is = {12.00, 9.00}
+  // x * y at (3, 2): {y, x}.
+  TEST(assignedLaterInCallee, 3, 2); // CHECK-EXEC: Result is = {2.00, 3.00}
 }
