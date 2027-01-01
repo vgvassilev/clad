@@ -4066,6 +4066,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
     PreCallStmts.insert(PreCallStmts.begin(), BuildDeclStmt(VD));
   }
 
+  /// The pointer that the pointer arithmetic in \p E starts from: `p` in
+  /// `p + i - 1`, or \p E itself if there is none.
+  static const Expr* getPointerBase(const Expr* E) {
+    E = E->IgnoreParenCasts();
+    const auto* BO = dyn_cast<BinaryOperator>(E);
+    if (!BO || !BO->isAdditiveOp())
+      return E;
+    const Expr* L = BO->getLHS();
+    return getPointerBase(L->getType()->isPointerType() ? L : BO->getRHS());
+  }
+
   StmtDiff ReverseModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
     auto opCode = UnOp->getOpcode();
     Expr* valueForRevPass = nullptr;
@@ -4159,11 +4170,17 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
 
       Expr* diff_dx = diff.getExpr_dx();
       Expr* derivedE = BuildOp(UnaryOperatorKind::UO_Deref, diff_dx);
-      // Create the (target += dfdx) statement.
-      if (Expr* add_assign = BuildDiffIncrement(derivedE))
+      // Create the (target += dfdx) statement. What undoes a step of the
+      // offset, as in `*(a + i++)`, goes before it, as for an array index. What
+      // undoes a step of the pointer goes after it.
+      bool stepsPointer = getPointerBase(E)->HasSideEffects(m_Context);
+      Expr* add_assign = BuildDiffIncrement(derivedE);
+      if (add_assign && stepsPointer)
         addToCurrentBlock(add_assign, direction::reverse);
       for (Stmt* S : revBlock)
         addToCurrentBlock(S, direction::reverse);
+      if (add_assign && !stepsPointer)
+        addToCurrentBlock(add_assign, direction::reverse);
       return {cloneE, derivedE};
     } else if (opCode == UnaryOperatorKind::UO_Extension) {
       diff = Visit(E);
@@ -4700,10 +4717,13 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
         Expr* derivedL = nullptr;
         Expr* derivedR = nullptr;
         ComputeEffectiveDOperands(Ldiff, Rdiff, derivedL, derivedR);
+        // The offset moves the adjoint pointer as well. Read it as the reverse
+        // sweep does, like an array index: evaluating `i++` once more would
+        // change `i` again.
         if (derivedL == Ldiff.getExpr())
-          derivedL = CloneNode(derivedL);
+          derivedL = CloneNode(Ldiff.getRevSweepAsExpr());
         if (derivedR == Rdiff.getExpr())
-          derivedR = CloneNode(derivedR);
+          derivedR = CloneNode(Rdiff.getRevSweepAsExpr());
         if (opCode == BO_Sub)
           derivedR = BuildParens(derivedR);
         return StmtDiff(op, BuildOp(opCode, derivedL, derivedR),
