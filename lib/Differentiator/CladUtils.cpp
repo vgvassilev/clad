@@ -1215,6 +1215,9 @@ namespace clad {
         auto OpKind = UO->getOpcode();
         if (OpKind == UO_Plus || OpKind == UO_Minus)
           return UsefulToStore(UO->getSubExpr());
+        // `*(a + i)` costs what `a[i]` does.
+        if (OpKind == UO_Deref)
+          return isa<BinaryOperator>(UO->getSubExpr()->IgnoreParenCasts());
         return UO->isIncrementDecrementOp();
       }
       if (const auto* ASE = dyn_cast<ArraySubscriptExpr>(E))

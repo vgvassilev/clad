@@ -471,8 +471,17 @@ bool TBRAnalyzer::TraverseBinaryOperator(BinaryOperator* BinOp) {
   // linearity so kNonLinearMode shouldn't be changed as well. The same applies
   // to subtraction.
   if (opCode == BO_Add || opCode == BO_Sub) {
-    TraverseStmt(L);
-    TraverseStmt(R);
+    // In `p + i`, the reverse sweep reads the offset again to reach the
+    // adjoint, as it does the index in `p[i]`.
+    bool isPointerOp = BinOp->getType()->isPointerType();
+    for (Expr* Operand : {L, R}) {
+      bool isOffset = isPointerOp && !Operand->getType()->isPointerType();
+      if (isOffset)
+        setMode(Mode::kMarkingMode | Mode::kNonLinearMode);
+      TraverseStmt(Operand);
+      if (isOffset)
+        resetMode();
+    }
   } else if (opCode == BO_Mul) {
     // Multiplication results in a linear expression if and only if one of the
     // factors is constant.
