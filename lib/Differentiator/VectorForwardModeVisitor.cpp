@@ -376,7 +376,9 @@ VectorForwardModeVisitor::DifferentiateVarDecl(const VarDecl* VD) {
   VarDecl* VDClone = BuildVarDecl(VD->getType(), VD->getNameAsString(),
                                   initDiff.getExpr(), VD->isDirectInit());
   Expr* initDx = initDiff.getExpr_dx();
-  if (VD->getInit())
+  // A number declared without a value needs a vector of the right size too:
+  // assigning it an expression or another element type does not resize it.
+  if (VD->getInit() || VD->getType()->isRealType())
     initDx = asTangentVector(initDx, VD->getType());
   VarDecl* VDDerived = BuildVarDecl(
       utils::GetCladArrayOfType(m_Sema,
