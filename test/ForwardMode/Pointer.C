@@ -307,6 +307,27 @@ double fn14(double x) {
 // CHECK-NEXT:     return _d_p->v * _t1 + _t0 * _d_p->v;
 // CHECK-NEXT: }
 
+double fn15(double x) {
+  double* p = static_cast<double*>(::operator new(sizeof(double)));
+  *p = x;
+  double res = *p * x;
+  ::operator delete(p);
+  return res;
+}
+
+// CHECK: double fn15_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     {{(clad::)?}}ValueAndPushforward<void *, void *> _t0 = clad::custom_derivatives::operator_new_pushforward(sizeof(double), 0U{{L?}});
+// CHECK-NEXT:     double *_d_p = static_cast<double *>(_t0.pushforward);
+// CHECK-NEXT:     double *p = static_cast<double *>(_t0.value);
+// CHECK-NEXT:     *_d_p = _d_x;
+// CHECK-NEXT:     *p = x;
+// CHECK-NEXT:     double _d_res = *_d_p * x + *p * _d_x;
+// CHECK-NEXT:     double res = *p * x;
+// CHECK-NEXT:     clad::custom_derivatives::operator_delete_pushforward(p, _d_p);
+// CHECK-NEXT:     return _d_res;
+// CHECK-NEXT: }
+
 int main() {
   INIT_DIFFERENTIATE(fn1, "i");
   INIT_DIFFERENTIATE(fn2, "i");
@@ -349,4 +370,7 @@ int main() {
 
   INIT_DIFFERENTIATE(fn14, "x");
   TEST_DIFFERENTIATE(fn14, 3); // CHECK-EXEC: {6.00}
+
+  INIT_DIFFERENTIATE(fn15, "x");
+  TEST_DIFFERENTIATE(fn15, 3); // CHECK-EXEC: {6.00}
 }
