@@ -164,6 +164,10 @@ namespace clad {
         return "operator_call";
       case OverloadedOperatorKind::OO_Subscript:
         return "operator_subscript";
+      case OverloadedOperatorKind::OO_New:
+        return "operator_new";
+      case OverloadedOperatorKind::OO_Delete:
+        return "operator_delete";
       default:
         if (isa<CXXConstructorDecl>(FD))
           return "constructor";

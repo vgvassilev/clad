@@ -2349,6 +2349,16 @@ inline void free_pushforward(void* ptr, void* d_ptr) {
   free(d_ptr);
 }
 
+inline ValueAndPushforward<void*, void*> operator_new_pushforward(size_t sz,
+                                                                  size_t d_sz) {
+  return {::operator new(sz), ::operator new(sz)};
+}
+
+inline void operator_delete_pushforward(void* ptr, void* d_ptr) {
+  ::operator delete(ptr);
+  ::operator delete(d_ptr);
+}
+
 CLAD_ELIDABLE_REVERSE_FORW ValueAndAdjoint<void*, void*>
 malloc_reverse_forw(size_t sz, size_t d_sz);
 
