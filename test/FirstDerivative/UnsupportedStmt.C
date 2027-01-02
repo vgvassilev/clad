@@ -26,6 +26,25 @@ double fn_StmtExpr_used(double x) {
 // CHECK-NEXT:     return _d_val + _d_x;
 // CHECK-NEXT: }
 
+// A copied lambda keeps its closure type: the body it shares with the original
+// is not reported as a clad bug.
+double fn_StmtExpr_lambda(double x) {
+  double val = ({ double z = 1; [z] { return z; }(); }); // expected-warning {{statement kind 'StmtExpr' is not supported}}
+  return val + x;
+}
+
+// CHECK: double fn_StmtExpr_lambda_darg0(double x) {
+// CHECK-NEXT:     double _d_x = 1;
+// CHECK-NEXT:     double _d_val = 0.;
+// CHECK-NEXT:     double val = ({
+// CHECK-NEXT:         double z = 1;
+// CHECK-NEXT:         [z] {
+// CHECK-NEXT:             return z;
+// CHECK-NEXT:         }();
+// CHECK-NEXT:     });
+// CHECK-NEXT:     return _d_val + _d_x;
+// CHECK-NEXT: }
+
 double fn_indirect_call_init(double x, double (*fp)(double)) {
   double r = fp(x); // expected-warning {{differentiation of indirect calls is not supported}}
   return r + x;
@@ -53,6 +72,7 @@ int main() {
     clad::gradient(fn_StmtExpr);
     clad::differentiate(fn_StmtExpr, "x");
     clad::differentiate(fn_StmtExpr_used, "x");
+    clad::differentiate(fn_StmtExpr_lambda, "x");
     clad::differentiate(fn_indirect_call_init, "x");
     clad::gradient<clad::opts::disable_tbr>(fn_indirect_call);
 }
