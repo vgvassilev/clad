@@ -86,6 +86,31 @@ double fn_non_diff_new(double i, double j) {
   return i * j;
 }
 
+template <class F> non_differentiable double fn_non_diff_apply(F f, double x) {
+  return f(x);
+}
+
+// The clone captures the derivative's `r`; the original lambda stays as it is.
+double fn_non_diff_lambda(double i, double j) {
+  double r = j;
+  fn_non_diff_apply([&](double x) { r *= 2; return x; }, j);
+  return r * i;
+}
+
+double fn_non_diff_lambda_nested(double i, double j) {
+  const int n = 2;
+  double r = j;
+  double s = fn_non_diff_apply([r](double x) {
+    return fn_non_diff_apply([&](double y) { return r * y * n; }, x) * (sizeof(r) / sizeof(double));
+  }, 1);
+  return s * i;
+}
+
+double fn_non_diff_lambda_no_capture(double i, double j) {
+  fn_non_diff_apply([](double x) { x *= 2; return x; }, j);
+  return i * j;
+}
+
 #define INIT_EXPR(classname)                                                   \
   classname expr_1(2, 3);                                                      \
   classname expr_2(3, 5);
@@ -131,6 +156,14 @@ int main() {
   TEST_FUNC(fn_non_diff_call, 3, 5) // CHECK-EXEC: 5.00
 
   TEST_FUNC(fn_non_diff_new, 3, 5) // CHECK-EXEC: 5.00
+
+  TEST_FUNC(fn_non_diff_lambda, 3, 5) // CHECK-EXEC: 10.00
+  printf("%.2f\n", fn_non_diff_lambda(3, 5)); // CHECK-EXEC: 30.00
+
+  TEST_FUNC(fn_non_diff_lambda_nested, 3, 5) // CHECK-EXEC: 10.00
+  printf("%.2f\n", fn_non_diff_lambda_nested(3, 5)); // CHECK-EXEC: 30.00
+
+  TEST_FUNC(fn_non_diff_lambda_no_capture, 3, 5) // CHECK-EXEC: 5.00
 
   // CHECK: double mem_fn_1_darg0(double i, double j) {
   // CHECK-NEXT:     double _d_i = 1;
@@ -242,6 +275,44 @@ int main() {
   // CHECK-NEXT:     double _d_i = 1;
   // CHECK-NEXT:     double _d_j = 0;
   // CHECK-NEXT:     release(new (std::nothrow) int(1));
+  // CHECK-NEXT:     return _d_i * j + i * _d_j;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_lambda_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     double _d_r = _d_j;
+  // CHECK-NEXT:     double r = j;
+  // CHECK-NEXT:     fn_non_diff_apply([&](double x) {
+  // CHECK-NEXT:         r *= 2;
+  // CHECK-NEXT:         return x;
+  // CHECK-NEXT:     }, j);
+  // CHECK-NEXT:     return _d_r * i + r * _d_i;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_lambda_nested_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     const int _d_n = 0;
+  // CHECK-NEXT:     const int n = 2;
+  // CHECK-NEXT:     double _d_r = _d_j;
+  // CHECK-NEXT:     double r = j;
+  // CHECK-NEXT:     double _d_s = 0;
+  // CHECK-NEXT:     double s = fn_non_diff_apply([r](double x) {
+  // CHECK-NEXT:         return fn_non_diff_apply([&](double y) {
+  // CHECK-NEXT:             return r * y * n;
+  // CHECK-NEXT:         }, x) * (sizeof (r) / sizeof(double));
+  // CHECK-NEXT:     }, 1);
+  // CHECK-NEXT:     return _d_s * i + s * _d_i;
+  // CHECK-NEXT: }
+
+  // CHECK: double fn_non_diff_lambda_no_capture_darg0(double i, double j) {
+  // CHECK-NEXT:     double _d_i = 1;
+  // CHECK-NEXT:     double _d_j = 0;
+  // CHECK-NEXT:     fn_non_diff_apply([](double x) {
+  // CHECK-NEXT:         x *= 2;
+  // CHECK-NEXT:         return x;
+  // CHECK-NEXT:     }, j);
   // CHECK-NEXT:     return _d_i * j + i * _d_j;
   // CHECK-NEXT: }
 }
