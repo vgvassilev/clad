@@ -1406,7 +1406,7 @@ double fn34(double x, double y) {
 // CHECK: double fn34_darg0(double x, double y) {
 // CHECK-NEXT:     double _d_x = 1;
 // CHECK-NEXT:     double _d_y = 0;
-// CHECK-NEXT:     int *_d_a = new int(_d_x + _d_y);
+// CHECK-NEXT:     int *_d_a = new int(0);
 // CHECK-NEXT:     int *a = new int(x + y);
 // CHECK-NEXT:     destroy_pushforward(a, _d_a);
 // CHECK-NEXT:     TrivialDtor _d_t(_d_x);
@@ -1746,7 +1746,8 @@ int main() {
   INIT(fn34);
   TEST2(fn34, 2, 1);  // CHECK-EXEC: {5.00, 2.00}
   auto d_fn34 = clad::differentiate(fn34, "x");
-  printf("%.2f\n", d_fn34.execute(2, 1)); // CHECK-EXEC: 5.00
+  // *a = 3, an integer, is held.
+  printf("%.2f\n", d_fn34.execute(2, 1)); // CHECK-EXEC: 3.00
 
   INIT(fn35);
   TEST2(fn35, 10, 1);  // CHECK-EXEC: {-3.00, 2.00}
