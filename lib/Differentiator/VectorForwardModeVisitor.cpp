@@ -311,7 +311,7 @@ StmtDiff VectorForwardModeVisitor::VisitArraySubscriptExpr(
 StmtDiff VectorForwardModeVisitor::VisitReturnStmt(const ReturnStmt* RS) {
   const Expr* retVal = RS->getRetValue();
   QualType retType = retVal->getType();
-  StmtDiff retValDiff = Visit(retVal);
+  StmtDiff retValDiff = visitReturnValue(retVal);
   Expr* derivedRetValE = retValDiff.getExpr_dx();
   derivedRetValE = asTangentVector(derivedRetValE, retType);
   // If we are in vector mode, we need to wrap the return value in a
@@ -407,22 +407,6 @@ static bool isTangentVector(const Expr* E) {
   return Name == "clad::array" || Name == "clad::array_expression";
 }
 
-/// Whether evaluating \p E changes something: an assignment or increment,
-/// through an operator of clad::array too, which HasSideEffects counts only
-/// with every other call.
-static bool changesState(const Expr* E, const ASTContext& C) {
-  const auto* OCE = dyn_cast<CXXOperatorCallExpr>(E);
-  if (E->HasSideEffects(C, /*IncludePossibleEffects=*/false) ||
-      (OCE && (OCE->isAssignmentOp() || OCE->getOperator() == OO_PlusPlus ||
-               OCE->getOperator() == OO_MinusMinus)))
-    return true;
-  for (const Stmt* Child : E->children())
-    if (const auto* CE = dyn_cast_or_null<Expr>(Child))
-      if (changesState(CE, C))
-        return true;
-  return false;
-}
-
 /// The type of the tangents in the vector \p E where it is a clad::array<T>;
 /// \p Fallback where it is an expression of them.
 static QualType tangentElementType(const Expr* E, QualType Fallback) {
@@ -486,15 +470,6 @@ Expr* VectorForwardModeVisitor::asTangentVector(Expr* Dx, QualType T) {
   return Zeros;
 }
 
-Expr* VectorForwardModeVisitor::keepEffects(Expr* E, Expr* Value) {
-  // Discarded explicitly: what is left of an effect, such as the negation in
-  // `-(x = 2 * x, 0)`, would warn as a value with no use.
-  auto* VoidTSI = m_Context.getTrivialTypeSourceInfo(m_Context.VoidTy);
-  Expr* Discarded =
-      m_Sema.BuildCStyleCastExpr(noLoc, VoidTSI, noLoc, BuildParens(E)).get();
-  return BuildParens(BuildOp(BO_Comma, Discarded, Value));
-}
-
 void VectorForwardModeVisitor::matchBranchTangents(StmtDiff& TrueDiff,
                                                    StmtDiff& FalseDiff,
                                                    QualType T) {
@@ -527,9 +502,8 @@ Expr* VectorForwardModeVisitor::castTangent(Expr* Dx, const CastExpr* Cast) {
   // A vector of tangents is one tangent per independent variable, which a
   // cast to a number would not convert but collapse. A cast to a floating
   // type has the derivative of what it casts; one to an integer, a bool or
-  // an unscoped enumeration, zero wherever it has one. Scalar mode casts its
-  // tangent instead, truncating it. A cast to a reference names what it
-  // casts, tangent and all, and is left alone.
+  // an unscoped enumeration, zero wherever it has one. A cast to a reference
+  // names what it casts, tangent and all, and is left alone.
   QualType To = Cast->getType();
   // A complex number is not one: its tangent is not the real one's.
   if (Cast->isGLValue() || !To->isRealType() || !isTangentVector(Dx))
@@ -541,10 +515,7 @@ Expr* VectorForwardModeVisitor::castTangent(Expr* Dx, const CastExpr* Cast) {
   Expr* dCount = buildIndVarCountRef();
   Expr* Zeros = BuildCallExprToCladFunction("zero_vector", {dCount},
                                             {tangentElementType(Dx, From)});
-  // What the operand's tangent changes, as in `(int)(x *= 2)`, is kept.
-  if (changesState(Dx, m_Context))
-    return keepEffects(Dx, Zeros);
-  return Zeros;
+  return replaceTangent(Dx, Zeros);
 }
 
 StmtDiff

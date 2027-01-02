@@ -923,7 +923,7 @@ StmtDiff BaseForwardModeVisitor::VisitReturnStmt(const ReturnStmt* RS) {
     return nullptr;
   }
 
-  StmtDiff retValDiff = Visit(RS->getRetValue());
+  StmtDiff retValDiff = visitReturnValue(RS->getRetValue());
   Stmt* returnStmt =
       m_Sema.ActOnReturnStmt(noLoc, retValDiff.getExpr_dx(), getCurrentScope())
           .get();
@@ -2079,6 +2079,14 @@ StmtDiff BaseForwardModeVisitor::VisitUnaryOperator(const UnaryOperator* UnOp) {
   }
 }
 
+/// Whether \p BO computes in floating point what it stores in an integer, as
+/// `i += x` does. The conversion back is no cast in the AST.
+static bool convertsToInteger(const BinaryOperator* BO) {
+  const auto* CAO = dyn_cast<CompoundAssignOperator>(BO);
+  return CAO && CAO->getType()->isIntegralOrEnumerationType() &&
+         CAO->getComputationResultType()->isRealFloatingType();
+}
+
 StmtDiff
 BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
   StmtDiff Ldiff = Visit(BinOp->getLHS());
@@ -2195,6 +2203,14 @@ BaseForwardModeVisitor::VisitBinaryOperator(const BinaryOperator* BinOp) {
            "expr, assignment ignored")
           << L;
       opDiff = ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0);
+    } else if (Ldiff.getExpr_dx() && convertsToInteger(BinOp)) {
+      // `i += x` is `i = (int)(i + x)`, see castTangent. The literal is an int
+      // whatever the type of `i`: it fills a vector of tangents.
+      opDiff = BuildOp(
+          BO_Assign, Ldiff.getExpr_dx(),
+          ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0));
+      if (Expr* RdiffExprDx = Rdiff.getExpr_dx())
+        opDiff = replaceTangent(RdiffExprDx, opDiff);
     } else if (opCode == BO_Assign || opCode == BO_AddAssign ||
                opCode == BO_SubAssign) {
       Expr* derivedL = nullptr;
@@ -2568,6 +2584,61 @@ StmtDiff BaseForwardModeVisitor::DifferentiateDeclStmt(const DeclStmt* DS) {
   return StmtDiff(DSClone, DSDiff);
 }
 
+/// Whether evaluating \p E changes something: an assignment or increment,
+/// through an operator of clad::array too, which HasSideEffects counts only
+/// with every other call.
+static bool changesState(const Expr* E, const ASTContext& C) {
+  const auto* OCE = dyn_cast<CXXOperatorCallExpr>(E);
+  if (E->HasSideEffects(C, /*IncludePossibleEffects=*/false) ||
+      (OCE && (OCE->isAssignmentOp() || OCE->getOperator() == OO_PlusPlus ||
+               OCE->getOperator() == OO_MinusMinus)))
+    return true;
+  for (const Stmt* Child : E->children())
+    if (const auto* CE = dyn_cast_or_null<Expr>(Child))
+      if (changesState(CE, C))
+        return true;
+  return false;
+}
+
+Expr* BaseForwardModeVisitor::keepEffects(Expr* E, Expr* Value) {
+  // Discarded explicitly: what is left of an effect, such as the negation in
+  // `-(x = 2 * x, 0)`, would warn as a value with no use.
+  auto* VoidTSI = m_Context.getTrivialTypeSourceInfo(m_Context.VoidTy);
+  Expr* Discarded =
+      m_Sema.BuildCStyleCastExpr(noLoc, VoidTSI, noLoc, BuildParens(E)).get();
+  return BuildParens(BuildOp(BO_Comma, Discarded, Value));
+}
+
+Expr* BaseForwardModeVisitor::replaceTangent(Expr* Dx, Expr* Value) {
+  return changesState(Dx, m_Context) ? keepEffects(Dx, Value) : Value;
+}
+
+/// Whether \p CK drops the fraction of a floating-point value, or all of it
+/// but whether it is zero. The result is constant wherever it has a derivative.
+static bool isFloatingToInteger(CastKind CK) {
+  return CK == CK_FloatingToIntegral || CK == CK_FloatingToBoolean;
+}
+
+Expr* BaseForwardModeVisitor::castTangent(Expr* Dx, const CastExpr* Cast) {
+  if (!Dx || !isFloatingToInteger(Cast->getCastKind()))
+    return nullptr;
+  if (!changesState(Dx, m_Context))
+    return getZeroInit(Cast->getType());
+  // An int whatever the cast's type: clang takes `(e, 0)` for a value kept for
+  // what `e` changes, but `(e, false)` for one nobody uses, which is dropped.
+  return keepEffects(
+      Dx, ConstantFolder::synthesizeLiteral(m_Context.IntTy, m_Context, 0));
+}
+
+StmtDiff BaseForwardModeVisitor::visitReturnValue(const Expr* E) {
+  if (const auto* EWC = dyn_cast<ExprWithCleanups>(E))
+    E = EWC->getSubExpr();
+  const auto* ICE = dyn_cast<ImplicitCastExpr>(E);
+  if (ICE && isFloatingToInteger(ICE->getCastKind()))
+    E = ICE->getSubExpr();
+  return Visit(E);
+}
+
 StmtDiff
 BaseForwardModeVisitor::VisitImplicitCastExpr(const ImplicitCastExpr* ICE) {
   StmtDiff subExprDiff = Visit(ICE->getSubExpr());
@@ -2581,6 +2652,9 @@ BaseForwardModeVisitor::VisitImplicitCastExpr(const ImplicitCastExpr* ICE) {
     return StmtDiff(subExprDiff.getExpr(),
                     ConstantFolder::synthesizeLiteral(ICE->getType(), m_Context,
                                                       /*val=*/0));
+  if (isFloatingToInteger(ICE->getCastKind()))
+    if (Expr* castDx = castTangent(subExprDiff.getExpr_dx(), ICE))
+      return StmtDiff(subExprDiff.getExpr(), castDx);
   // Casts should be handled automatically when the result is used by
   // Sema::ActOn.../Build...
   return StmtDiff(subExprDiff.getExpr(), subExprDiff.getExpr_dx());

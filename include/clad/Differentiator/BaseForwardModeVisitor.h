@@ -80,12 +80,20 @@ public:
                                    clang::QualType /*T*/) {}
 
   /// The tangent of \p Cast, whose operand's tangent is \p Dx, where it is
-  /// not \p Dx cast the same way; null otherwise. Vector mode does not cast a
-  /// vector of tangents to a number.
-  virtual clang::Expr* castTangent(clang::Expr* /*Dx*/,
-                                   const clang::CastExpr* /*Cast*/) {
-    return nullptr;
-  }
+  /// not \p Dx cast the same way; null otherwise. A floating-point value cast
+  /// to an integer or a bool has a zero one. Vector mode does not cast a vector
+  /// of tangents to a number.
+  virtual clang::Expr* castTangent(clang::Expr* Dx,
+                                   const clang::CastExpr* Cast);
+  /// \p Value, after evaluating \p E for what it changes.
+  clang::Expr* keepEffects(clang::Expr* E, clang::Expr* Value);
+  /// \p Value in place of the tangent \p Dx, keeping what evaluating \p Dx
+  /// changes, as in `(int)(x *= 2)`.
+  clang::Expr* replaceTangent(clang::Expr* Dx, clang::Expr* Value);
+  /// Visits what a function returns. Returning a floating-point value as an
+  /// integer keeps its tangent, unlike the other conversions in castTangent:
+  /// whether an integer result has a derivative is undecided, see #1551.
+  StmtDiff visitReturnValue(const clang::Expr* E);
 
   /// \returns \p read, the derivative expression dereferencing \p tangent,
   /// wrapped so that it evaluates to \p zero instead of dereferencing a null

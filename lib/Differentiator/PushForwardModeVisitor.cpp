@@ -33,7 +33,7 @@ StmtDiff PushForwardModeVisitor::VisitReturnStmt(const ReturnStmt* RS) {
     return StmtDiff(BuildReturnStmt(nullptr));
   }
 
-  StmtDiff retValDiff = Visit(RS->getRetValue());
+  StmtDiff retValDiff = visitReturnValue(RS->getRetValue());
   Expr* retVal = retValDiff.getExpr();
   Expr* retVal_dx = retValDiff.getExpr_dx();
   QualType RetTy = m_DiffReq->getReturnType();

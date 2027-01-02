@@ -59,7 +59,7 @@ VectorPushForwardModeVisitor::VisitReturnStmt(const clang::ReturnStmt* RS) {
   if (!RS->getRetValue())
     return nullptr;
 
-  StmtDiff retValDiff = Visit(RS->getRetValue());
+  StmtDiff retValDiff = visitReturnValue(RS->getRetValue());
   Expr* retVal = retValDiff.getExpr();
   // `return g(x);` in a function returning void returns what g's derivative
   // does: nothing, so there is no value or tangent to pair. Only for a call:

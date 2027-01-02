@@ -97,10 +97,7 @@ double vecExprs(double x, double y) { return cube(x * y) + mul2(x * y, y); }
 
 
 // An integer passed to a double is stepped as the double it is there.
-double intPassed(double x, double y) {
-  int n = x;
-  return mul2(y, n);
-}
+double intPassed(int n, double y) { return mul2(y, n); }
 
 // An argument that calls something is evaluated once, as the call has it.
 double nextv() __asm__(LABEL(__USER_LABEL_PREFIX__, nextv_impl));
@@ -117,10 +114,7 @@ double vecHoisted(double x, double y, double z) {
 }
 
 // In vector mode, an integer's tangents do not truncate the partial.
-double vecIntPassed(double x, double y) {
-  int n = x;
-  return mul2(y, n);
-}
+double vecIntPassed(int n, double y) { return mul2(y, n) * 2; }
 
 // The arguments and their tangents are evaluated in order: x * G is read
 // before bump() changes G.
@@ -137,10 +131,7 @@ double vecScaled(double x, double y) {
   return r;
 }
 // Of integers alone, a vector of doubles.
-double vecIntArgs(double x, double y) {
-  int n = x, m = y;
-  return mul2(n, m);
-}
+double vecIntArgs(int n, int m) { return mul2(n, m); }
 // *= stores an expression of vectors as a vector of the wider floating type
 // of the two sides' tangents, or of doubles where neither is floating.
 double vecMulAssign(double x, double y) {
@@ -219,8 +210,8 @@ int main() {
   clad::differentiate<clad::opts::vector_mode>(vecExprs, "x,y").execute(2, 3, &dx, &dy);
   printf("{%.0f, %.0f}\n", dx, dy); // CHECK-EXEC: {333, 228}
 
-  // y * n, with n's tangent that of x.
-  printf("%.2f\n", clad::differentiate(intPassed, "x").execute(2, 2.5)); // CHECK-EXEC: 2.50
+  // y * n at (2, 2.5): y.
+  printf("%.2f\n", clad::differentiate(intPassed, "n").execute(2, 2.5)); // CHECK-EXEC: 2.50
   // x * nextv(): the first value, from the one call.
   double dcall = clad::differentiate(callArg, "x").execute(2);
   printf("%.2f %d\n", dcall, nextvCalls); // CHECK-EXEC: 1.00 1
@@ -228,20 +219,22 @@ int main() {
   double dz = 0;
   clad::differentiate<clad::opts::vector_mode>(vecHoisted, "x,y,z").execute(2, 3, 4, &dx, &dy, &dz);
   printf("{%.0f, %.0f, %.0f}\n", dx, dy, dz); // CHECK-EXEC: {35, 10, 10}
-  // y n at (3, 2.5): {y, n}.
-  clad::differentiate<clad::opts::vector_mode>(vecIntPassed, "x,y").execute(3, 2.5, &dx, &dy);
-  printf("{%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: {2.50, 3.00}
+  // 2 y n at (3, 2.5): {2 y, 2 n}. Truncated, y would give 4.
+  int dn = 0, dm = 0;
+  clad::differentiate<clad::opts::vector_mode>(vecIntPassed, "n,y").execute(3, 2.5, &dn, &dy);
+  printf("{%d, %.2f}\n", dn, dy); // CHECK-EXEC: {5, 6.00}
   // G, as it was when x * G was evaluated.
   printf("%.2f\n", clad::differentiate(inOrder, "x").execute(3)); // CHECK-EXEC: 1.00
   // x y^2 at (3, 2): {y^2, 2 x y}.
   clad::differentiate<clad::opts::vector_mode>(vecScaled, "x,y").execute(3, 2, &dx, &dy);
   printf("{%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: {4.00, 12.00}
   // n m at (2, 3): {m, n}.
-  clad::differentiate<clad::opts::vector_mode>(vecIntArgs, "x,y").execute(2, 3, &dx, &dy);
-  printf("{%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: {3.00, 2.00}
-  // 2 x y^3 + 2 x y at (2, 3): {2 y^3 + 2 y, 6 x y^2 + 2 x}.
+  clad::differentiate<clad::opts::vector_mode>(vecIntArgs, "n,m").execute(2, 3, &dn, &dm);
+  printf("{%d, %d}\n", dn, dm); // CHECK-EXEC: {3, 2}
+  // 2 n x y^2 + 2 n k at (2, 3), with n = 3 and k = 2 held:
+  // {2 n y^2, 4 n x y}.
   clad::differentiate<clad::opts::vector_mode>(vecMulAssign, "x,y").execute(2, 3, &dx, &dy);
-  printf("{%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: {60.00, 112.00}
+  printf("{%.2f, %.2f}\n", dx, dy); // CHECK-EXEC: {54.00, 72.00}
   // 2 x y at (3, 2): 2 y.
   printf("%.2f\n", clad::differentiate(viaFloat, "x").execute(3, 2)); // CHECK-EXEC: 4.00
   printf("%.2f\n", clad::differentiate(viaMixed, "x").execute(3, 2)); // CHECK-EXEC: 4.00

@@ -469,7 +469,7 @@ double fn13_darg0(double u, double v);
 // CHECK-NEXT:               double _d_v = 0;
 // CHECK-NEXT:               double _d_res = 0;
 // CHECK-NEXT:               double res = 0;
-// CHECK-NEXT:               for (; ((_d_res = _d_u * v + u * _d_v) , (res = u * v)) && ((_d_u = 0) , (u = 0));) {
+// CHECK-NEXT:               for (; (((void)(_d_res = _d_u * v + u * _d_v) , 0) , (res = u * v)) && (((void)(_d_u = 0) , 0) , (u = 0));) {
 // CHECK-NEXT:               }
 // CHECK-NEXT:               return _d_res;
 // CHECK-NEXT:           }
@@ -493,7 +493,7 @@ double fn14_darg0(double x);
 // CHECK-NEXT:           double t = x;
 // CHECK-NEXT:           {
 // CHECK-NEXT:               int _d_i = 0;
-// CHECK-NEXT:               for (int i = 0; ((_d_r = _d_t) , (r = t)) || false; ++i) {
+// CHECK-NEXT:               for (int i = 0; (((void)(_d_r = _d_t) , 0) , (r = t)) || false; ++i) {
 // CHECK-NEXT:                   if (i == 3)
 // CHECK-NEXT:                       break;
 // CHECK-NEXT:                   _d_x += _d_r;
@@ -515,7 +515,7 @@ double fn15_darg0(double u, double v);
 // CHECK-NEXT:      double _d_v = 0;
 // CHECK-NEXT:      double _d_res = 0;
 // CHECK-NEXT:      double res = 0;
-// CHECK-NEXT:      for (; (_d_res = _d_u * v + u * _d_v) , !(res = u * v);) {
+// CHECK-NEXT:      for (; ((void)(_d_res = _d_u * v + u * _d_v) , 0) , !(res = u * v);) {
 // CHECK-NEXT:      }
 // CHECK-NEXT:      return 2 * _d_res;
 // CHECK-NEXT:  }
@@ -544,7 +544,7 @@ double fn17(double x) {
 double fn17_darg0(double x);
 // CHECK: double fn17_darg0(double x) {
 // CHECK-NEXT:     double _d_x = 1;
-// CHECK-NEXT:     while (((_d_x = 0) , (x = 0)) || false)
+// CHECK-NEXT:     while ((((void)(_d_x = 0) , 0) , (x = 0)) || false)
 // CHECK-NEXT:         {
 // CHECK-NEXT:         }
 // CHECK-NEXT:     return _d_x;
