@@ -5070,6 +5070,9 @@ Expr* ReverseModeVisitor::getStdInitListSizeExpr(const Expr* E) {
       llvm::SmallVector<Stmt*, 2> Reverses;
       for (const Stmt* Part : Parts) {
         addToCurrentBlock(Last.getStmt(), direction::forward);
+        // The caller announced one statement, which the last operand uses up.
+        if (m_ExternalSource && Part != Parts.back())
+          m_ExternalSource->ActBeforeDifferentiatingStmtInVisitCompoundStmt();
         Last = DifferentiateSingleStmt(Part,
                                        Part == Parts.back() ? dfdS : nullptr);
         Reverses.push_back(Last.getStmt_dx());
